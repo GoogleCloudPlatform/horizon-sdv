@@ -62,6 +62,7 @@ pipeline {
                 matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         # GID (1000) is set at the Pod level
         securityContext:
@@ -168,16 +169,19 @@ pipeline {
                 matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
                 - key: cloud_ws_horizon_asfp_build_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
                 - key: cloud_ws_horizon_android_studio_build_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
 
         hostname: jenkins-mirror-sync-mirror-build-pod

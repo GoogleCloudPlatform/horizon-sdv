@@ -57,21 +57,25 @@ pipeline {
                 matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
                 - key: cloud_ws_horizon_asfp_build_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
                 - key: cloud_ws_horizon_android_studio_build_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
                 - key: cloud_ws_horizon_gnome_build_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-cloud-ws-image-build-pod
         serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}

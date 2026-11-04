@@ -49,6 +49,7 @@ currentBuild.currentResult.
               matchExpressions:
                 - key: aaos_abfs_pod
                   operator: Exists
+            namespaceSelector: {}
             topologyKey: kubernetes.io/hostname
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
