@@ -35,11 +35,14 @@ const (
 	labelAppRoleParent = "parent"
 	labelAppRoleChild  = "child"
 	labelExpose        = "horizon-sdv.io/expose"
-	labelExposeVal    = "true"
+	labelExposeVal     = "true"
 
-	annPortalURL   = "horizon-sdv.io/portal-url"
-	annPortalTitle = "horizon-sdv.io/portal-title"
-	annPortalID    = "horizon-sdv.io/portal-id"
+	annPortalURL         = "horizon-sdv.io/portal-url"
+	annPortalTitle       = "horizon-sdv.io/portal-title"
+	annPortalID          = "horizon-sdv.io/portal-id"
+	annPortalDescription = "horizon-sdv.io/portal-description"
+	annPortalIcon        = "horizon-sdv.io/portal-icon"
+	annPortalLanding     = "horizon-sdv.io/portal-landing"
 )
 
 // discoverApplicationsFromArgoChildApps lists Argo CD Applications labeled as child apps of the module
@@ -81,7 +84,12 @@ func (h *Handler) discoverApplicationsFromArgoChildApps(ctx context.Context, mod
 		if title == "" {
 			title = displayTitleFromArgoAppName(item.GetName(), moduleName)
 		}
-		out = append(out, ModuleApplication{ID: id, Title: title, URL: url})
+		out = append(out, ModuleApplication{
+			ID: id, Title: title, URL: url,
+			Description: strings.TrimSpace(ann[annPortalDescription]),
+			Icon:        strings.TrimSpace(ann[annPortalIcon]),
+			Landing:     strings.TrimSpace(ann[annPortalLanding]),
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
@@ -114,7 +122,10 @@ func mergeModuleApplications(catalog []ModuleApplication, fromArgo []ModuleAppli
 		}
 		seenID[id] = struct{}{}
 		seenURL[u] = struct{}{}
-		out = append(out, ModuleApplication{ID: id, Title: a.Title, URL: u})
+		out = append(out, ModuleApplication{
+			ID: id, Title: a.Title, URL: u,
+			Description: a.Description, Icon: a.Icon, Landing: a.Landing,
+		})
 	}
 	for _, a := range catalog {
 		add(a)

@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: webhook-mtk-connect-testbench-submit
+  namespace: {{ .Values.eventsNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "8"
+spec:
+  eventBusName: default
+  template:
+    serviceAccountName: sensor-submit-workflow
+  dependencies:
+    - name: webhook-dep
+      eventSourceName: webhook
+      eventName: workflow-dispatch
+      filters:
+        data:
+          - path: body.workflowTemplateName
+            type: string
+            # Argo Events matches string filters as regular expressions, so the name is anchored.
+            value:
+              - "^mtk-connect-testbench-submit$"
+  triggers:
+    - template:
+        name: submit-mtk-connect-testbench
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: webhook-mtk-connect-testbench-submit-
+                namespace: {{ .Values.workflowNamespace }}
+              spec:
+                workflowTemplateRef:
+                  name: mtk-connect-testbench-submit
+                arguments:
+                  parameters:
+                    - name: horizonSubmittedFrom
+                    - name: action
+                    - name: testbenchName
+                    - name: publicAccess
+                    - name: tunnelPort
+                    - name: submittedBy
+                    - name: deviceCount
+          parameters:
+            # Same mapping as the other modules: the portal reads who submitted the run and from where.
+            # A value under src is the template default, used when the caller leaves the parameter out.
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedBy
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedFrom
+              dest: metadata.labels.horizon-sdv\.io/submitted-from
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedFrom
+              dest: spec.arguments.parameters.0.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.action
+                value: create
+              dest: spec.arguments.parameters.1.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.testbenchName
+              dest: spec.arguments.parameters.2.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.publicAccess
+                value: "false"
+              dest: spec.arguments.parameters.3.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.tunnelPort
+                value: "8555"
+              dest: spec.arguments.parameters.4.value
+            # Ownership / access uses the Horizon-authenticated identity (header or JWT
+            # subject), not a caller-supplied submittedBy field on the webhook body.
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedBy
+              dest: spec.arguments.parameters.5.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.deviceCount
+                value: "1"
+              dest: spec.arguments.parameters.6.value

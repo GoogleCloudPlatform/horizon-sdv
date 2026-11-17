@@ -34,5 +34,17 @@ export const JENKINS_LOGO_SRC = jenkinsLogoUrl;
 export const KEYCLOAK_LOGO_SRC = keycloakLogoUrl;
 export const MCP_GATEWAY_REGISTRY_LOGO_SRC = mcpGatewayRegistryLogoUrl;
 
+/** Bundled landing-card logos. A module icon name that is not in this map is not rendered. */
+const PORTAL_ICON_SRC: Record<string, string> = {
+  accenture: ACCENTURE_LOGO_SRC,
+};
+
+export function portalIconSrc(icon: string | undefined): string | undefined {
+  if (!icon) {
+    return undefined;
+  }
+  return PORTAL_ICON_SRC[icon];
+}
+
 /** Fired after Administration → Modules changes module state so the shell sidebar re-fetches ready modules. */
 export const READY_MODULES_REFRESH_EVENT = 'horizon-dev-portal:refresh-ready-modules';

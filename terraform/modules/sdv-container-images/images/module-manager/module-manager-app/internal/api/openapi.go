@@ -342,7 +342,10 @@ func OpenAPISpec() []byte {
           "url": {
             "type": "string",
             "description": "Public URL: site-relative path (starts with /) resolved against the Developer Portal origin, or an absolute http(s) URL"
-          }
+          },
+          "description": { "type": "string", "description": "Optional card text. From ModuleCatalog or annotation horizon-sdv.io/portal-description." },
+          "icon": { "type": "string", "description": "Optional bundled icon name (horizon-sdv.io/portal-icon), for example accenture. Clients map the name to a built-in logo and never load a URL from this value." },
+          "landing": { "type": "string", "description": "Optional landing section: developer (default) or admin. Annotation horizon-sdv.io/portal-landing." }
         }
       },
       "Module": {
@@ -369,7 +372,7 @@ func OpenAPISpec() []byte {
           "applicationNamespace": { "type": "string" },
           "applications": {
             "type": "array",
-            "description": "Developer Portal links: union of ModuleCatalog.spec.modules[].applications and Argo CD child Applications (labels horizon-sdv.io/module, horizon-sdv.io/app-role=child, horizon-sdv.io/expose=true) with annotation horizon-sdv.io/portal-url (required), optional horizon-sdv.io/portal-title and horizon-sdv.io/portal-id. Catalog rows are listed first; duplicates by id or url are dropped.",
+            "description": "Developer Portal links: union of ModuleCatalog.spec.modules[].applications and Argo CD child Applications (labels horizon-sdv.io/module, horizon-sdv.io/app-role=child, horizon-sdv.io/expose=true) with annotation horizon-sdv.io/portal-url (required), optional horizon-sdv.io/portal-title, horizon-sdv.io/portal-id, horizon-sdv.io/portal-description, horizon-sdv.io/portal-icon and horizon-sdv.io/portal-landing. Catalog rows are listed first; duplicates by id or url are dropped.",
             "items": { "$ref": "#/components/schemas/ModuleApplication" }
           },
           "hardDependentCount": { "type": "integer", "description": "Number of enabled modules that list this module as a hard dependency" },

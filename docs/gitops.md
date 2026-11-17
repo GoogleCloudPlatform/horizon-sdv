@@ -130,7 +130,7 @@ Keycloak is deployed using its official Helm chart, with an initial configuratio
 1. Automated configuration
     - Managed by post-jobs, including:
         - `keycloak-post` – Initial setup of the Horizon realm.
-        - `keycloak-post-apps` – Configures authentication for Gerrit (OpenID), Jenkins (OpenID), and MTK Connect (SAML).
+        - `keycloak-post-apps` – Configures authentication for Gerrit (OpenID) and Jenkins (OpenID). The mtk-connect module controller creates the MTK Connect (SAML) client.
     - Realm and User Setup:
         - New realm: Horizon
         - Master realm admin: admin
@@ -138,7 +138,7 @@ Keycloak is deployed using its official Helm chart, with an initial configuratio
         - Clients:
             - Gerrit (OpenID)
             - Jenkins (OpenID)
-            - MTK Connect (SAML)
+            - MTK Connect (SAML, created by the mtk-connect module when it is enabled)
         - Users:
             - horizon-admin (realm administrator)
             - gerrit-admin (service account for Gerrit)
@@ -201,7 +201,9 @@ Ex: https://demo.horizon-sdv.com/mtk-connect
 MTK Connect enables remote connections to both physical and virtual hardware using various communication protocols and a dedicated agent. It is an Accenture product and is not directly part of the Horizon SDV platform but is provided as a set of prebuilt container images.
 
 #### Installation
-MTK Connect is deployed by configuring and running its container images, which include:
+MTK Connect is installed by the `mtk-connect` module (`gitops/modules/mtk-connect-module`), enabled from Administration → Modules. The platform chart no longer deploys it. On an environment where the platform chart installed it, the PreSync hook `gitops/templates/mtk-connect-migration.yaml` keeps the server, its data and its route in place during the platform sync; enabling the module then adopts them. See the module README, section "Moving an existing environment onto the module".
+
+The module runs these container images:
 
 - router
 - authenticator
@@ -214,7 +216,7 @@ MTK Connect is deployed by configuring and running its container images, which i
 Additionally, MongoDB is installed as a dependency.
 
 #### Configuration
-To enable authentication via Keycloak, the `keycloak-post-mtk-connect` post-job is executed, integrating Keycloak with MTK Connect using SAML authentication.
+The module controller creates the Keycloak SAML client and the `mtk-connect-keycloak` Secret, and manages the admin API key.
 
 
 ### Headlamp
@@ -314,10 +316,8 @@ A collection of scripts that handle application-specific configurations when sta
 - **keycloak-post** – Initializes the Horizon realm in Keycloak, setting up the foundational authentication configuration.
 - **keycloak-post-jenkins** – Configures Jenkins authentication with Keycloak by generating and updating the necessary secret in Kubernetes for secure communication.
 - **keycloak-post-gerrit** – Prepares a gerrit-admin service account in Keycloak for Gerrit authentication.
-- **keycloak-post-mtk-connect** – Integrates Keycloak with MTK Connect using SAML for centralized authentication.
 - **keycloak-post-mcp-gateway-registry** – Configures authentication with Keycloak by creating and updating the necessary clients, admin user, groups and client mappers in Keycloak. Then generating and updating the necessary client secrets in Kubernetes for secure communication.
-- **mtk-connect-post** – Configures MTK Connect after installation, ensuring it is properly set up for use.
-- **mtk-connect-post-key** – Generates and configures necessary API keys for MTK Connect.
+- The mtk-connect module controller owns the MTK Connect Keycloak SAML client and API keys. The platform chart no longer runs `keycloak-post-mtk-connect`, `mtk-connect-post` or `mtk-connect-post-key`.
 - **gerrit-post** – Uses the gerrit-admin account to perform the initial setup and configuration of Gerrit.
 
 ## Config Connector webhook reliability

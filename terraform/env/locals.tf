@@ -89,6 +89,7 @@ EOT
   sa_templates = {
     argocd = {
       name         = "argocd"
+      account_name = "argocd"
       prefix_style = "gke"
       gke_sas = [
         { ns = "argocd", sa = "argocd-sa" }
@@ -100,6 +101,7 @@ EOT
     }
     jenkins = {
       name         = "jenkins"
+      account_name = "jenkins"
       prefix_style = "gke"
       gke_sas = [
         { ns = "jenkins", sa = "jenkins-sa" },
@@ -125,6 +127,7 @@ EOT
     }
     keycloak = {
       name         = "keycloak"
+      account_name = "keycloak"
       prefix_style = "gke"
       gke_sas = [
         { ns = "keycloak", sa = "keycloak-sa" }
@@ -136,6 +139,7 @@ EOT
     }
     gerrit = {
       name         = "gerrit"
+      account_name = "gerrit"
       prefix_style = "gke"
       gke_sas = [
         { ns = "gerrit", sa = "gerrit-sa" }
@@ -164,6 +168,7 @@ EOT
     }
     monitoring = {
       name         = "monitoring"
+      account_name = "monitoring"
       prefix_style = "plain"
       gke_sas = [
         { ns = "monitoring", sa = "monitoring-sa" }
@@ -175,6 +180,7 @@ EOT
     }
     monitoring_writer = {
       name         = "monitoring-writer"
+      account_name = "monitoring-writer"
       prefix_style = "plain"
       gke_sas = [
         { ns = "monitoring", sa = "monitoring-writer-sa" }
@@ -189,6 +195,7 @@ EOT
     }
     tf_wl = {
       name         = "tf-wl"
+      account_name = "tf-wl"
       prefix_style = "gke"
       gke_sas = [
         { ns = "jenkins", sa = "terraform-workloads-sa" }
@@ -214,6 +221,7 @@ EOT
     }
     external_dns = {
       name         = "external-dns"
+      account_name = "external-dns"
       prefix_style = "plain"
       gke_sas = [
         { ns = "external-dns", sa = "external-dns-sa" }
@@ -224,6 +232,7 @@ EOT
     }
     mcp_gateway = {
       name         = "mcp-gateway"
+      account_name = "mcp-gateway"
       prefix_style = "gke"
       gke_sas = [
         { ns = "mcp-gateway-registry", sa = "mcp-gateway-registry-sa" }
@@ -235,6 +244,7 @@ EOT
     }
     argo_workflows = {
       name         = "argo-workflows"
+      account_name = "argo-workflows"
       prefix_style = "gke"
       gke_sas = [
         { ns = "argo-workflows", sa = "argo-workflows-server" },
@@ -252,6 +262,9 @@ EOT
     }
     argo_workflows_elevated = {
       name         = "argo-workflows-elevated"
+      # Short id: gke-<env>-argo-workflows-elevated-sa is over GCP's 30-character account_id limit.
+      # gke-mtkc-argo-wf-elev-sa is 24. The main account in main.tf stays gke-argo-workflows-elevated-sa.
+      account_name = "argo-wf-elev"
       prefix_style = "gke"
       gke_sas = [
         { ns = "workflows", sa = "workflow-executor-elevated" }
@@ -281,7 +294,9 @@ EOT
     for env in keys(var.sdv_sub_env_configs) : {
       for tpl_key, tpl in local.sa_templates :
       "sa_${replace(env, "-", "_")}_${tpl_key}" => {
-        account_id   = tpl.prefix_style == "gke" ? "gke-${env}-${tpl.name}-sa" : "${env}-${tpl.name}-sa"
+        # GCP account_id max is 30. The main account gke-argo-workflows-elevated-sa is already 30,
+        # so the sub-env copy cannot insert the environment name into that id.
+        account_id   = tpl.prefix_style == "gke" ? "gke-${env}-${tpl.account_name}-sa" : "${env}-${tpl.account_name}-sa"
         display_name = "${env} ${replace(title(tpl.name), "-", " ")} SA"
         description  = "${env}-${tpl.gke_sas[0].ns}/${tpl.gke_sas[0].sa} in GKE cluster uses this account through WI"
 

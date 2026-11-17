@@ -197,7 +197,6 @@ spec:
       - {{ .Values.config.namespacePrefix }}keycloak-post-headlamp-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-jenkins-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-mcp-gateway-registry-job
-      - {{ .Values.config.namespacePrefix }}keycloak-post-mtk-connect-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-gerrit-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-grafana-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-argo-workflows-job
@@ -235,7 +234,6 @@ spec:
       - {{ .Values.config.namespacePrefix }}keycloak-post-headlamp-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-jenkins-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-mcp-gateway-registry-job
-      - {{ .Values.config.namespacePrefix }}keycloak-post-mtk-connect-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-gerrit-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-grafana-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-argo-workflows-job
@@ -276,7 +274,6 @@ spec:
       - {{ .Values.config.namespacePrefix }}keycloak-post-headlamp-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-jenkins-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-mcp-gateway-registry-job
-      - {{ .Values.config.namespacePrefix }}keycloak-post-mtk-connect-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-gerrit-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-grafana-job
       - {{ .Values.config.namespacePrefix }}keycloak-post-argo-workflows-job

@@ -36,6 +36,13 @@ pipelineJob('Android/Environment/Development Test Instance') {
     }
 
     booleanParam {
+      name('MTK_CONNECT_ENABLE')
+      defaultValue(true)
+      description('''<p>Connect the host instance to MTK Connect. The job fails when the MTK Connect module is not enabled.<br/>
+        Clear it to run the job without MTK Connect.</p>''')
+    }
+
+    booleanParam {
       name('MTK_CONNECT_PUBLIC')
       defaultValue(false)
       description('''<p>When checked, the MTK Connect testbench is visible to everyone.<br/>

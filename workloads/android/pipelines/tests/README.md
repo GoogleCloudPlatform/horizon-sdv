@@ -22,7 +22,7 @@ Scripts and Helm charts shared by **CVD Launcher** and **CTS Execution** Argo wo
 - Cuttlefish **instance template** already published (CF instance template pipeline).
 - ConfigMap **`horizon-workflow-cloud-env`** in the workflows namespace (`CLOUD_PROJECT`, region, zone, domain).
 - Workflow SA with **`computeinstances`** RBAC + GCS (**`workflow-executor-elevated`** when `spec.useElevatedWorkflowIam: true`).
-- Optional MTK: Secret **`workflow-mtk-connect-apikey`** (created by **mtk-connect-post**; rotated by **mtk-connect-post-key**).
+- Optional MTK: enable the **mtk-connect** module. Android CVD/CTS create an `MTKConnectTestbench` and use its host agent credential; they do not mount the admin API key.
 
 ## Usage (operators)
 

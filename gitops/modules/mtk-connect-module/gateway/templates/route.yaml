@@ -1,0 +1,259 @@
+# Copyright (c) 2024-2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: mtk-connect-route
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  labels:
+    gateway: gke-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - kind: Gateway
+      name: gke-gateway
+      namespace: {{ .Values.config.namespacePrefix }}gke-gateway
+      sectionName: https
+  hostnames:
+    - {{ .Values.config.domain }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mtk-connect/devices/ws
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: "/"
+      backendRefs:
+        - name: mtk-connect-websockets
+          port: 8086
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mtk-connect/ws
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: "/ws"
+      backendRefs:
+        - name: mtk-connect-wamprouter
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mtk-connect
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: "/"
+      backendRefs:
+        - name: mtk-connect-router
+          port: 8081
+---
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: mtk-connect-router-healthcheck
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  default:
+    checkIntervalSec: 15
+    timeoutSec: 15
+    healthyThreshold: 1
+    unhealthyThreshold: 2
+    logConfig:
+      enabled: true
+    config:
+      type: TCP
+      tcpHealthCheck:
+        port: 8081
+  targetRef:
+    group: ""
+    kind: Service
+    name: mtk-connect-router
+---
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: mtk-connect-wamprouter-healthcheck
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  default:
+    checkIntervalSec: 15
+    timeoutSec: 15
+    healthyThreshold: 1
+    unhealthyThreshold: 2
+    logConfig:
+      enabled: true
+    config:
+      type: TCP
+      tcpHealthCheck:
+        port: 8080
+  targetRef:
+    group: ""
+    kind: Service
+    name: mtk-connect-wamprouter
+---
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: mtk-connect-websockets-healthcheck
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  default:
+    checkIntervalSec: 15
+    timeoutSec: 15
+    healthyThreshold: 1
+    unhealthyThreshold: 2
+    logConfig:
+      enabled: true
+    config:
+      type: TCP
+      tcpHealthCheck:
+        port: 8086
+  targetRef:
+    group: ""
+    kind: Service
+    name: mtk-connect-websockets
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: mtk-connect-router-backendpolicy
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  default:
+    timeoutSec: 86400
+  targetRef:
+    group: ""
+    kind: Service
+    name: mtk-connect-router
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: mtk-connect-wamprouter-backendpolicy
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  default:
+    timeoutSec: 86400
+  targetRef:
+    group: ""
+    kind: Service
+    name: mtk-connect-wamprouter
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: mtk-connect-websockets-backendpolicy
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  default:
+    timeoutSec: 86400
+  targetRef:
+    group: ""
+    kind: Service
+    name: mtk-connect-websockets
+---
+# Allow MTK Connect ingress from Gateway
+# Security is enforced by GCP Load Balancer and HTTPRoute configuration
+{{- if .Values.config.enableNetworkPolicies }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mtk-connect-ingress-from-gateway
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mtk-connect
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - protocol: TCP
+      port: 8081  # router
+    - protocol: TCP
+      port: 8080  # wamprouter
+    - protocol: TCP
+      port: 8086  # websockets
+---
+# The server and MongoDB share this namespace. Default-deny requires both directions.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mtk-connect-egress-to-mongodb
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mtk-connect
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mtk-connect-mongodb
+      ports:
+        - protocol: TCP
+          port: 27017
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mongodb-ingress-from-mtk-connect
+  namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mtk-connect-mongodb
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mtk-connect
+      ports:
+        - protocol: TCP
+          port: 27017
+{{- end }}

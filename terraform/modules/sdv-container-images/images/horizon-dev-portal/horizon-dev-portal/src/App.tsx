@@ -58,10 +58,9 @@ import { ModulesTab } from './pages/admin/ModulesTab';
 import { SettingsTab } from './pages/admin/SettingsTab';
 import { ModulePage } from './pages/ModulePage';
 import { LandingPage } from './pages/LandingPage';
-import { apiMm } from './utils/api';
-import type { ModuleResponse, StatusResponse } from './types';
-import { deploymentStatus, isReady } from './moduleStatus';
-import { HORIZON_LOGO_SRC, READY_MODULES_REFRESH_EVENT } from './constants';
+import { HORIZON_LOGO_SRC } from './constants';
+import { ModuleCatalogProvider } from './ModuleCatalogProvider';
+import { useModuleCatalogState } from './moduleCatalog';
 import { getRouterBasename } from './utils/publicPath';
 import { config } from './utils/config';
 import * as React from 'react';
@@ -75,81 +74,14 @@ const DocumentationPage = lazy(() =>
 
 const drawerWidth = 260;
 
-/** Per-module status can be slow (large Argo apps); do not block other modules or hang the sidebar tick forever. */
-const moduleStatusFetchTimeoutMs = 25_000;
-
-/** Sidebar lists modules that are READY for use, or still tearing down (UNINSTALL IN PROGRESS) so the entry does not vanish while Argo prunes. */
-async function fetchNavModuleNameIfRelevant(m: ModuleResponse): Promise<string | null> {
-  const ctrl = new AbortController();
-  const tid = window.setTimeout(() => ctrl.abort(), moduleStatusFetchTimeoutMs);
-  try {
-    const sr = await apiMm(`/modules/${encodeURIComponent(m.name)}/status`, {
-      signal: ctrl.signal,
-    });
-    if (!sr.ok) {
-      return null;
-    }
-    const st = (await sr.json()) as StatusResponse;
-    const label = deploymentStatus(m.enabled, st);
-    if (isReady(m.enabled, st) || label === 'UNINSTALL IN PROGRESS') {
-      return m.name;
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    window.clearTimeout(tid);
-  }
-}
-
-async function fetchNavModuleNames(): Promise<string[]> {
-  const r = await apiMm('/modules');
-  if (!r.ok) {
-    return [];
-  }
-  const list = (await r.json()) as ModuleResponse[];
-  const parts = await Promise.all(list.map((m) => fetchNavModuleNameIfRelevant(m)));
-  const names = parts.filter((x): x is string => x != null);
-  return names.sort((a, b) => a.localeCompare(b));
-}
-
-function useReadyModules(): string[] {
-  const [mods, setMods] = useState<string[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    async function tick() {
-      const names = await fetchNavModuleNames();
-      if (!cancelled) {
-        setMods(names);
-      }
-    }
-    void tick();
-    const id = window.setInterval(() => void tick(), 4000);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void tick();
-      }
-    };
-    const onModulesAdminChanged = () => void tick();
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener(READY_MODULES_REFRESH_EVENT, onModulesAdminChanged);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener(READY_MODULES_REFRESH_EVENT, onModulesAdminChanged);
-    };
-  }, []);
-  return mods;
-}
-
 function ShellLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { darkMode, toggleTheme } = useThemeMode();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const location = useLocation();
-  const readyMods = useReadyModules();
+  const catalog = useModuleCatalogState();
+  const readyMods = catalog.navNames;
   const horizonVersion = config.getString('horizonVersion', '');
 
   const drawer = (
@@ -239,117 +171,119 @@ function ShellLayout() {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-      <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
-        <Toolbar>
-          <IconButton
-            color="inherit"
-            edge="start"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            sx={{ mr: 2, display: { sm: 'none' } }}
-          >
-            <MenuIcon />
-          </IconButton>
-          <Box
-            component={Link}
-            to="/"
-            sx={{
-              flexGrow: 1,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              minWidth: 0,
-              textDecoration: 'none',
-              color: 'inherit',
-            }}
-          >
-            <Box
-              component="img"
-              src={HORIZON_LOGO_SRC}
-              alt=""
-              sx={{ height: 34, width: 'auto', flexShrink: 0 }}
-            />
-            <Typography variant="h6" component="span" noWrap>
-              Horizon Developer Portal
-            </Typography>
-          </Box>
-          <Typography variant="body2" sx={{ mr: 2, display: { xs: 'none', sm: 'block' } }}>
-            {authService.getUsername()}
-          </Typography>
-          <Tooltip title={darkMode ? 'Light mode' : 'Dark mode'}>
+    <ModuleCatalogProvider value={catalog}>
+      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+        <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
+          <Toolbar>
             <IconButton
               color="inherit"
-              onClick={toggleTheme}
-              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              edge="start"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              sx={{ mr: 2, display: { sm: 'none' } }}
             >
-              {darkMode ? <Brightness7Icon /> : <Brightness4Icon />}
+              <MenuIcon />
             </IconButton>
-          </Tooltip>
-          <IconButton color="inherit" onClick={() => authService.logout()} aria-label="logout">
-            <LogoutIcon />
-          </IconButton>
-        </Toolbar>
-      </AppBar>
-      <Box component="nav" sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}>
-        <Drawer
-          variant="temporary"
-          open={mobileOpen}
-          onClose={() => setMobileOpen(false)}
-          ModalProps={{ keepMounted: true }}
-          sx={{
-            display: { xs: 'block', sm: 'none' },
-            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
-          }}
-        >
-          {drawer}
-        </Drawer>
-        <Drawer
-          variant="permanent"
-          sx={{
-            display: { xs: 'none', sm: 'block' },
-            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
-          }}
-          open
-        >
-          {drawer}
-        </Drawer>
-      </Box>
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          p: 3,
-          // Leave room for the fixed version tag so it does not cover the bottom of the page.
-          pb: 7,
-          width: { sm: `calc(100% - ${drawerWidth}px)` },
-          mt: 8,
-        }}
-      >
-        <Outlet />
-      </Box>
-      {/* Version Display: Horizon platform version (versions.yaml components.horizoncore), bottom right on every signed-in screen. */}
-      {horizonVersion ? (
-        <Box
-          sx={{
-            position: 'fixed',
-            bottom: 16,
-            right: 16,
-            px: 1.5,
-            py: 0.5,
-            borderRadius: 1,
-            backgroundColor: 'background.paper',
-            boxShadow: 2,
-            // Below the AppBar, mobile drawer and dialogs.
-            zIndex: 1000,
-            pointerEvents: 'none',
-          }}
-        >
-          <Typography variant="caption" color="text.secondary">
-            Horizon {horizonVersion}
-          </Typography>
+            <Box
+              component={Link}
+              to="/"
+              sx={{
+                flexGrow: 1,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                minWidth: 0,
+                textDecoration: 'none',
+                color: 'inherit',
+              }}
+            >
+              <Box
+                component="img"
+                src={HORIZON_LOGO_SRC}
+                alt=""
+                sx={{ height: 34, width: 'auto', flexShrink: 0 }}
+              />
+              <Typography variant="h6" component="span" noWrap>
+                Horizon Developer Portal
+              </Typography>
+            </Box>
+            <Typography variant="body2" sx={{ mr: 2, display: { xs: 'none', sm: 'block' } }}>
+              {authService.getUsername()}
+            </Typography>
+            <Tooltip title={darkMode ? 'Light mode' : 'Dark mode'}>
+              <IconButton
+                color="inherit"
+                onClick={toggleTheme}
+                aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {darkMode ? <Brightness7Icon /> : <Brightness4Icon />}
+              </IconButton>
+            </Tooltip>
+            <IconButton color="inherit" onClick={() => authService.logout()} aria-label="logout">
+              <LogoutIcon />
+            </IconButton>
+          </Toolbar>
+        </AppBar>
+        <Box component="nav" sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}>
+          <Drawer
+            variant="temporary"
+            open={mobileOpen}
+            onClose={() => setMobileOpen(false)}
+            ModalProps={{ keepMounted: true }}
+            sx={{
+              display: { xs: 'block', sm: 'none' },
+              '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
+            }}
+          >
+            {drawer}
+          </Drawer>
+          <Drawer
+            variant="permanent"
+            sx={{
+              display: { xs: 'none', sm: 'block' },
+              '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
+            }}
+            open
+          >
+            {drawer}
+          </Drawer>
         </Box>
-      ) : null}
-    </Box>
+        <Box
+          component="main"
+          sx={{
+            flexGrow: 1,
+            p: 3,
+            // Leave room for the fixed version tag so it does not cover the bottom of the page.
+            pb: 7,
+            width: { sm: `calc(100% - ${drawerWidth}px)` },
+            mt: 8,
+          }}
+        >
+          <Outlet />
+        </Box>
+        {/* Version Display: Horizon platform version (versions.yaml components.horizoncore), bottom right on every signed-in screen. */}
+        {horizonVersion ? (
+          <Box
+            sx={{
+              position: 'fixed',
+              bottom: 16,
+              right: 16,
+              px: 1.5,
+              py: 0.5,
+              borderRadius: 1,
+              backgroundColor: 'background.paper',
+              boxShadow: 2,
+              // Below the AppBar, mobile drawer and dialogs.
+              zIndex: 1000,
+              pointerEvents: 'none',
+            }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              Horizon {horizonVersion}
+            </Typography>
+          </Box>
+        ) : null}
+      </Box>
+    </ModuleCatalogProvider>
   );
 }
 

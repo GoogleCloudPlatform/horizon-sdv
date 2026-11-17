@@ -53,15 +53,9 @@ kubectl get wf <name> -n <prefix>workflows \
 
 ## MTK Connect
 
-Default **`spec.mtkConnectSecretName`**: **`workflow-mtk-connect-apikey`** in the workflows namespace, with Secret keys **`username`** / **`password`** (same shape as Jenkins **`jenkins-mtk-connect-apikey`**). The **`mtk-connect-post-job`** (`configure.sh`) creates it from the same MTK service-account key as the Jenkins secret; **`mtk-connect-api-key-config`** (`configure-key.py`) keeps it in sync when the API key rotates. The run pod maps those keys to **`MTK_CONNECT_USERNAME`** / **`MTK_CONNECT_PASSWORD`** via **`secretKeyRef`** (**`optional: true`** until the first MTK deploy/sync). Override **`mtkConnectUsernameKey`** / **`mtkConnectPasswordKey`** if your Secret uses different field names.
+Requires the **mtk-connect** module. The run pod creates an `MTKConnectTestbench` and passes the testbench registration plus host agent credential to the guest via VM metadata. It does not mount **`workflow-mtk-connect-apikey`**.
 
 **Testbench user:** Guest script sets **`MTK_CONNECT_TESTBENCH_USER`** to **`everyone`** when **`mtkConnectPublic=true`**, else **`BUILD_USER_ID`** (from **`submittedBy`**). With the default public bench, submitter id does not affect MTK ACL until operators set **`mtkConnectPublic=false`**.
-
-**Debug logs (search workflow / archived guest logs):**
-
-- **`[cvd-argo] MTK env (workflow pod → guest):`** — **`MTK_CONNECT_PUBLIC`**, **`BUILD_USER_ID`**, resolved **`MTK_CONNECT_TESTBENCH_USER`** in job env uploaded to GCS.
-- **`[cvd-argo-remote] MTK Connect --start:`** — same resolution on the guest before **`mtk_connect.sh`**.
-- **`mtk_connect.sh`** — **`Environment:`** block and **`MTK Connect Testbench User:`** on success (password redacted).
 
 ## GitOps
 
