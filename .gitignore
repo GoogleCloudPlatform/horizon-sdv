@@ -66,9 +66,6 @@ terraform/modules/sdv-container-images/images/horizon-dev-portal/horizon-dev-por
 terraform/modules/sdv-container-images/images/horizon-dev-portal/horizon-dev-portal/public/bundled-docs/
 terraform/modules/sdv-container-images/images/horizon-dev-portal/horizon-dev-portal/public/docs-images/
 
-# Staged shared Go auth library copied into Docker contexts (terraform local_file, build.sh).
-terraform/modules/sdv-container-images/images/horizon-api/horizon-api-app/shared/
-terraform/modules/sdv-container-images/images/module-manager/module-manager-app/shared/
 
 # Local CLI binaries for Windows
 tools/horizon/horizon.exe

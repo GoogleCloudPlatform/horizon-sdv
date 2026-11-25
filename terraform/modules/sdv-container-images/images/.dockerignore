@@ -1,0 +1,7 @@
+# Context of the images built from images/ (horizonauth_image_keys in ../main.tf).
+**/node_modules
+**/dist
+**/.git
+horizon-dev-portal/horizon-dev-portal/public/bundled-docs
+horizon-dev-portal/horizon-dev-portal/public/docs-images
+horizon-dev-portal/horizon-dev-portal/*.md
