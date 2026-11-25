@@ -13,8 +13,8 @@
 # limitations under the License.
 
 locals {
-  # Effective Docker build context per image (default: folder under images/).
-  docker_context = {
+  # Each image's own folder (default: folder under images/). Its files decide when the image is rebuilt.
+  image_dir = {
     for name, img in var.images : name => coalesce(try(img.context_path, null), "${path.module}/images/${img.directory}/${name}")
   }
 
@@ -28,7 +28,7 @@ locals {
   portal_image_key = "horizon-dev-portal"
 
   # Docs bundled into the portal image. local_file / terraform_data write doc-src/ at apply,
-  # so those paths must stay out of docker_context_files (fileset must match between plan and apply).
+  # so those paths must stay out of image_files (fileset must match between plan and apply).
   horizon_repo_root       = abspath("${path.module}/../../..")
   horizon_docs_root       = abspath("${path.module}/../../../docs")
   horizon_doc_files       = fileset(local.horizon_docs_root, "**/*.md")
@@ -39,14 +39,27 @@ locals {
     [for f in sort(tolist(local.horizon_doc_image_files)) : filesha1("${local.horizon_docs_root}/${f}")],
   )))
 
-  # Shared Go auth library. Each image below replaces it in go.mod with ../../shared/horizonauth,
-  # so it is copied into the image's build context as shared/horizonauth/.
+  # Shared Go auth library. Each image below replaces it in go.mod with a relative path to
+  # images/shared/horizonauth, so it is built with images/ as the Docker context, which holds both the
+  # library and the image's own folder. Its Dockerfile therefore copies paths relative to images/.
+  images_root      = "${path.module}/images"
   horizonauth_root = abspath("${path.module}/images/shared/horizonauth")
   horizonauth_files = sort([
     for f in fileset(local.horizonauth_root, "**") : f
     if !endswith(f, "_test.go") && (endswith(f, ".go") || endswith(f, ".mod") || endswith(f, ".sum"))
   ])
-  horizonauth_image_keys = toset(["horizon-api-app", "module-manager-app"])
+  horizonauth_image_keys = toset(["horizon-api-app", "module-manager-app", local.portal_image_key])
+
+  docker_context = {
+    for name, img in var.images : name => contains(local.horizonauth_image_keys, name) ? local.images_root : local.image_dir[name]
+  }
+  # An image built from images/ uses the Dockerfile in its own folder, given relative to images/.
+  dockerfile = {
+    for name, img in var.images : name => coalesce(
+      try(img.dockerfile_path, null),
+      contains(local.horizonauth_image_keys, name) ? "${trimprefix(abspath(local.image_dir[name]), "${abspath(local.images_root)}/")}/Dockerfile" : "Dockerfile",
+    )
+  }
 
   # The portal's cli/ is written during apply by local_file.horizon_cli_docker_src, so it must never be listed:
   # Terraform fails when fileset() returns a different result at apply than at plan.
@@ -55,27 +68,16 @@ locals {
   portal_context_patterns = ["*", "proxy/**", "public/**", "scripts/**", "src/**"]
 
   # When context_path is set, skip hashing paths that match local npm/build artifacts (like .dockerignore).
-  docker_context_files = {
+  image_files = {
     for name, img in var.images : name => sort([
       for f in setunion([
-        for p in(name == local.portal_image_key ? local.portal_context_patterns : ["**"]) : fileset(local.docker_context[name], p)
+        for p in(name == local.portal_image_key ? local.portal_context_patterns : ["**"]) : fileset(local.image_dir[name], p)
       ]...) : f
-      # shared/ is written during apply by local_file.horizonauth_docker_src; hashed via horizonauth_files instead.
-      if !(contains(local.horizonauth_image_keys, name) && startswith(f, "shared/")) && (try(img.context_path, null) == null ? true : !(
+      if try(img.context_path, null) == null ? true : !(
         startswith(f, "node_modules/") || startswith(f, "dist/") || startswith(f, ".git/") || startswith(f, "cli/") || startswith(f, "doc-src/") || startswith(f, "public/bundled-docs/") || startswith(f, "public/docs-images/")
-      ))
+      )
     ])
   }
-}
-
-resource "local_file" "horizonauth_docker_src" {
-  for_each = {
-    for pair in setproduct(setintersection(local.horizonauth_image_keys, keys(var.images)), local.horizonauth_files) :
-    "${pair[0]}/${pair[1]}" => { image = pair[0], file = pair[1] }
-  }
-
-  content  = file("${local.horizonauth_root}/${each.value.file}")
-  filename = "${local.docker_context[each.value.image]}/shared/horizonauth/${each.value.file}"
 }
 
 # Copy Horizon CLI sources into the portal Docker context (legacy builder cannot use additional_contexts).
@@ -85,25 +87,25 @@ resource "local_file" "horizon_cli_docker_src" {
   } : {}
 
   content  = file("${local.horizon_cli_root}/${each.value}")
-  filename = "${local.docker_context[local.portal_image_key]}/cli/${each.value}"
+  filename = "${local.image_dir[local.portal_image_key]}/cli/${each.value}"
 }
 
-# Copy the repo docs into the portal Docker context. The legacy builder cannot see
-# files outside the context, and .dockerignore drops *.md unless they live under doc-src/.
+# Copy the repo docs into the portal image folder. The legacy builder cannot see
+# files outside the context, and images/.dockerignore drops only top-level portal *.md files.
 resource "local_file" "horizon_portal_doc" {
   for_each = contains(keys(var.images), local.portal_image_key) ? {
     for f in local.horizon_doc_files : f => f
   } : {}
 
   content  = file("${local.horizon_docs_root}/${each.value}")
-  filename = "${local.docker_context[local.portal_image_key]}/doc-src/docs/${each.value}"
+  filename = "${local.image_dir[local.portal_image_key]}/doc-src/docs/${each.value}"
 }
 
 resource "local_file" "horizon_portal_release_notes" {
   count = contains(keys(var.images), local.portal_image_key) ? 1 : 0
 
   content  = file("${local.horizon_repo_root}/release-notes.md")
-  filename = "${local.docker_context[local.portal_image_key]}/doc-src/release-notes.md"
+  filename = "${local.image_dir[local.portal_image_key]}/doc-src/release-notes.md"
 }
 
 # local_file corrupts binary images. Copy the image directory with the shell instead.
@@ -122,7 +124,7 @@ resource "terraform_data" "horizon_portal_doc_images" {
     # present the value is the constant "staged" (one extra re-copy follows, then the plan is stable).
     staged = alltrue([
       for f in local.horizon_doc_image_files :
-      fileexists("${local.docker_context[local.portal_image_key]}/doc-src/docs/${f}")
+      fileexists("${local.image_dir[local.portal_image_key]}/doc-src/docs/${f}")
     ]) ? "staged" : plantimestamp()
   }
 
@@ -133,7 +135,7 @@ resource "terraform_data" "horizon_portal_doc_images" {
     command     = <<-EOT
       set -euo pipefail
       src='${replace(local.horizon_docs_root, "\\", "/")}'
-      dest='${replace(abspath(local.docker_context[local.portal_image_key]), "\\", "/")}/doc-src/docs'
+      dest='${replace(abspath(local.image_dir[local.portal_image_key]), "\\", "/")}/doc-src/docs'
       mkdir -p "$dest"
       find "$dest" -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.gif' -o -name '*.svg' -o -name '*.webp' \) -delete
       cd "$src"
@@ -156,7 +158,6 @@ resource "docker_image" "sdv-container-images" {
 
   depends_on = [
     local_file.horizon_cli_docker_src,
-    local_file.horizonauth_docker_src,
     local_file.horizon_portal_doc,
     local_file.horizon_portal_release_notes,
     terraform_data.horizon_portal_doc_images,
@@ -171,15 +172,15 @@ resource "docker_image" "sdv-container-images" {
     tag        = ["${var.gcp_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/${each.key}:${each.value.version}"]
     build_args = each.value.build_args
 
-    # Default "Dockerfile" in context; override with absolute path when context is external.
-    dockerfile = coalesce(try(each.value.dockerfile_path, null), "Dockerfile")
+    dockerfile = local.dockerfile[each.key]
     platform   = try(each.value.platform, null)
   }
 
   triggers = {
     dir_sha1 = sha1(join("", concat(
-      [for f in local.docker_context_files[each.key] : filesha1("${local.docker_context[each.key]}/${f}")],
+      [for f in local.image_files[each.key] : filesha1("${local.image_dir[each.key]}/${f}")],
       contains(local.horizonauth_image_keys, each.key) ? [for f in local.horizonauth_files : filesha1("${local.horizonauth_root}/${f}")] : [],
+      contains(local.horizonauth_image_keys, each.key) ? [filesha1("${local.images_root}/.dockerignore")] : [],
     )))
 
     build_args_sha = sha1(jsonencode(each.value.build_args))
