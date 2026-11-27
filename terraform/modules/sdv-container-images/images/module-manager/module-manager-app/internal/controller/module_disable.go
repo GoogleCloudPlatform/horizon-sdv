@@ -97,6 +97,25 @@ func PerformModuleDisable(ctx context.Context, c client.Client, stateStore State
 		return fmt.Errorf("perform module disable: complete cloud-workstations core drain: %w", err)
 	}
 
+	// Drain MTK Connect testbenches while the operator is still running, so it can release their finalizers.
+	// The integration Application is paused meanwhile, so Argo CD does not recreate the MTKConnectInstance.
+	// A timeout leaves the module enabled and the parent Application untouched.
+	if err := pauseMTKConnectIntegrationForDrain(ctx, c, argocdNamespace, moduleName); err != nil {
+		return fmt.Errorf("perform module disable: %w", err)
+	}
+	if err := DrainMTKConnectModule(ctx, c, moduleName, moduleConfig); err != nil {
+		if resumeErr := resumeMTKConnectIntegrationAfterFailedDrain(ctx, c, argocdNamespace, moduleName); resumeErr != nil {
+			return fmt.Errorf("perform module disable: drain mtk-connect: %w; resume: %v", err, resumeErr)
+		}
+		return fmt.Errorf("perform module disable: drain mtk-connect: %w", err)
+	}
+	if err := completeMTKConnectIntegrationDrain(ctx, c, argocdNamespace, moduleName); err != nil {
+		if recoverErr := recoverMTKConnectIntegrationAfterIncompleteCompletion(ctx, c, argocdNamespace, moduleName); recoverErr != nil {
+			return fmt.Errorf("perform module disable: complete mtk-connect drain: %w; recover: %v", err, recoverErr)
+		}
+		return fmt.Errorf("perform module disable: complete mtk-connect drain: %w", err)
+	}
+
 	if err := TeardownPrefixedModuleChildApplication(ctx, c, argocdNamespace, moduleConfig, moduleName); err != nil {
 		return fmt.Errorf("perform module disable: teardown child Application for %q: %w", moduleName, err)
 	}

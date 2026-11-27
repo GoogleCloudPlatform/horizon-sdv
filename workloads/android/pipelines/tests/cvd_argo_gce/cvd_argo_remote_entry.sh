@@ -187,6 +187,207 @@ function _mtk_testbench_user() {
 # Start MTK Connect tunnel; record success or failure in /tmp/cvd-argo.marker.
 
 function run_mtk_start() {
+  if [[ -n "${MTK_CONNECT_REGISTRATION:-}" && -n "${MTK_CONNECT_AGENT_CREDENTIALS_B64:-}" ]]; then
+    local dir st svc cfg agent_js regname auth stale
+    umask 077
+    dir="$(mktemp -d)"
+    printf '%s' "${MTK_CONNECT_AGENT_CREDENTIALS_B64}" | base64 -d >"${dir}/credentials.json"
+    MTK_RAN=true
+    cat >/tmp/cvd-argo.marker <<'EOF'
+export MTK_RAN=true
+export MTK_CONNECT_STAGE_FAILED=false
+:
+EOF
+    set +e
+    set +x
+    export PATH="/usr/local/bin:/usr/bin:/bin"
+    st=0
+    svc=mtk-connect-agent.service
+    cfg=/opt/mtk-connect-agent/config
+    agent_js=/opt/mtk-connect-agent/src/index.js
+    regname="${MTK_CONNECT_REGISTRATION}"
+    # The install mtk_connect.sh does: get-agent, with this testbench's own key as AUTH. It puts the
+    # agent under /opt/mtk-connect-agent and starts it as the systemd service mtk-connect-agent.
+    if [[ ! -f "${agent_js}" ]]; then
+      echo "[cvd-argo-remote] Installing the MTK Connect host agent" >&2
+      auth="$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["username"]+":"+c["password"], end="")' "${dir}/credentials.json" | base64 -w 0)"
+      curl -fsSL "https://${HORIZON_DOMAIN:?}/mtk-connect/get-agent?platform=linux" | sudo -n env PATH="${PATH}" AUTH="${auth}" bash
+      unset auth
+    fi
+    if [[ ! -f "${agent_js}" ]]; then
+      echo "[cvd-argo-remote] get-agent finished but ${agent_js} was not found" >&2
+      sudo -n find /opt/mtk-connect-agent -path '*/node_modules' -prune -o -type f -print 2>/dev/null | head -n 40 >&2 || true
+      st=1
+    else
+      # mtk_connect.sh let the agent register under a name of its own and then created the testbench
+      # for that name. Here the controller has already created the registration, so the agent is given
+      # that name and token before it registers. The agent waits a few seconds after it starts before
+      # it registers, so it is stopped first. registration.name is the file the agent keeps its name
+      # in. registration.token is the expected file for its token; that name is not confirmed, and the
+      # note below is printed when the agent source does not mention it.
+      # The agent must be able to open the two files, so they belong to the user the service runs
+      # as. The installer has just started the service, so that is the owner of its main process.
+      # The unit's User= is used when the service is not running.
+      owner=""
+      pid="$(sudo -n systemctl show -p MainPID --value "${svc}" 2>/dev/null || true)"
+      if [[ -n "${pid}" && "${pid}" != "0" ]]; then
+        owner="$(ps -o uid= -o gid= -p "${pid}" 2>/dev/null | awk '{ print $1 ":" $2 }' || true)"
+      fi
+      if [[ -z "${owner}" ]]; then
+        unit_user="$(sudo -n systemctl show -p User --value "${svc}" 2>/dev/null || true)"
+        owner="${unit_user:-root}:"
+      fi
+      echo "[cvd-argo-remote] MTK Connect agent service runs as ${owner} (uid:gid, or the unit's User)" >&2
+      sudo -n systemctl stop "${svc}" || st=1
+      if ! sudo -n test -d "${cfg}"; then
+        sudo -n mkdir -p "${cfg}"
+        sudo -n chown "${owner}" "${cfg}" || st=1
+      fi
+      stale="$(sudo -n find "${cfg}" -maxdepth 1 -type f \( -name 'registration.*' -o -name '*.key' \) -printf '%f ' 2>/dev/null || true)"
+      if [[ -n "${stale}" ]]; then
+        echo "[cvd-argo-remote] Removing the registration the agent made for itself before it was stopped: ${stale}" >&2
+        sudo -n find "${cfg}" -maxdepth 1 -type f \( -name 'registration.*' -o -name '*.key' \) -delete
+      fi
+      printf '%s' "${regname}" | sudo -n tee "${cfg}/registration.name" >/dev/null
+      python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["token"].strip())' "${dir}/credentials.json" | sudo -n tee "${cfg}/registration.token" >/dev/null
+      sudo -n test -s "${cfg}/registration.name" || st=1
+      sudo -n test -s "${cfg}/registration.token" || st=1
+      sudo -n chmod 600 "${cfg}/registration.name" "${cfg}/registration.token" || st=1
+      sudo -n chown "${owner}" "${cfg}/registration.name" "${cfg}/registration.token" || st=1
+      if ! sudo -n grep -qF registration.token "${agent_js}"; then
+        echo "[cvd-argo-remote] Note: ${agent_js} does not mention registration.token, so the agent may keep its token elsewhere" >&2
+      fi
+      if [[ "${st}" -eq 0 ]]; then
+        sudo -n systemctl start "${svc}" || st=1
+      fi
+      if [[ "${st}" -eq 0 ]]; then
+        echo "[cvd-argo-remote] MTK Connect agent service started with registration ${regname}" >&2
+        # The agent is up when MTK Connect lists an online agent for this registration.
+        python3 - "${dir}/credentials.json" >"${dir}/auth.hdr" <<'PY'
+import base64, json, sys
+cred = json.load(open(sys.argv[1], encoding="utf-8"))
+raw = ("%s:%s" % (cred["username"], cred["password"])).encode()
+print("Authorization: Basic " + base64.b64encode(raw).decode())
+PY
+        st=1
+        for _ in $(seq 1 60); do
+          if curl -fsS --max-time 15 -G -H @"${dir}/auth.hdr" \
+            --data-urlencode "q={\"registration\":\"${regname}\"}" \
+            -o "${dir}/agents.json" "https://${HORIZON_DOMAIN}/mtk-connect/api/v1/agents" 2>"${dir}/lookup.err" \
+            && MTK_REG="${regname}" python3 - "${dir}/agents.json" <<'PY'
+import json, os, sys
+reg = os.environ["MTK_REG"]
+try:
+    body = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    raise SystemExit(1)
+
+def reg_name(row):
+    value = row.get("registration")
+    if isinstance(value, dict):
+        return value.get("name") or ""
+    return value or ""
+
+rows = [row for row in (body.get("data") or []) if reg_name(row) == reg]
+raise SystemExit(0 if any(bool(row.get("online")) for row in rows) else 1)
+PY
+          then
+            st=0
+            break
+          fi
+          sleep 5
+        done
+        if [[ "${st}" -ne 0 ]]; then
+          echo "[cvd-argo-remote] MTK Connect lists no online agent for ${regname} after 5 minutes" >&2
+          if [[ -s "${dir}/lookup.err" ]]; then
+            echo "[cvd-argo-remote] the last lookup failed: $(tail -n 1 "${dir}/lookup.err")" >&2
+          fi
+        fi
+      fi
+      if [[ "${st}" -ne 0 ]]; then
+        # What the agent and its service logged. Values held in the agent's config files (its token
+        # and key) are replaced before anything is printed. The two parts of the agent source show
+        # where the agent reads its token and how it checks its registration.
+        sudo -n python3 - <<'PY' >&2 || true
+import os, re, subprocess
+cfg = "/opt/mtk-connect-agent/config"
+logs = "/opt/mtk-connect-agent/logs"
+src = "/opt/mtk-connect-agent/src/index.js"
+svc = "mtk-connect-agent.service"
+nl = chr(10)
+
+def read(path):
+    try:
+        return open(path, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return ""
+
+def owner(path):
+    st = os.stat(path)
+    return "uid %d gid %d mode %o" % (st.st_uid, st.st_gid, st.st_mode & 0o7777)
+
+name = read(os.path.join(cfg, "registration.name")).strip()
+secrets = set()
+files = []
+if os.path.isdir(cfg):
+    for fn in sorted(os.listdir(cfg)):
+        path = os.path.join(cfg, fn)
+        if not os.path.isfile(path):
+            continue
+        files.append("%s (%d bytes, %s)" % (fn, os.path.getsize(path), owner(path)))
+        if fn != "registration.name":
+            secrets.update(re.findall("[A-Za-z0-9+/=_.-]{16,}", read(path)))
+    files.insert(0, ". (%s)" % owner(cfg))
+secrets.discard(name)
+
+def show(title, text):
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "<redacted>")
+    print("---- " + title + " ----")
+    print(text.rstrip() or "(empty)", flush=True)
+
+def run(cmd):
+    try:
+        done = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        return done.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "could not run %s: %s" % (cmd[0], exc.__class__.__name__)
+
+show("files in " + cfg, nl.join(files))
+show("registration.name", name)
+show("user of " + svc, run(["systemctl", "show", "-p", "User", "-p", "Group", "-p", "MainPID", svc]) + run(["ps", "-o", "uid=", "-o", "gid=", "-o", "pid=", "-o", "args=", "-C", "node"]))
+show("systemctl status " + svc, run(["systemctl", "status", svc, "--no-pager", "-l", "-n", "0"]))
+show("journal of " + svc, run(["journalctl", "-u", svc, "--no-pager", "-n", "60", "-o", "cat"]))
+if os.path.isdir(logs):
+    for fn in sorted(os.listdir(logs))[:3]:
+        if fn.endswith(".log"):
+            show(os.path.join(logs, fn), nl.join(read(os.path.join(logs, fn)).split(nl)[-80:]))
+lines = read(src).split(nl)
+for marker, before, after in (("using existing registration token", 30, 8), ("registration check with", 12, 25)):
+    for at, line in enumerate(lines):
+        if marker in line:
+            part = [text[:240] for text in lines[max(0, at - before):at + after]]
+            show("agent source near '%s' (line %d)" % (marker, at + 1), nl.join(part))
+            break
+    else:
+        show("agent source near '%s'" % marker, "(not found)")
+PY
+      fi
+    fi
+    set -e
+    rm -rf "${dir}"
+    if [[ "${st}" -ne 0 ]]; then
+      MTK_FAILED=true
+      cat >/tmp/cvd-argo.marker <<'EOF'
+export MTK_RAN=true
+export MTK_CONNECT_STAGE_FAILED=true
+:
+EOF
+      echo "[cvd-argo-remote] MTK Connect agent start failed (${st})" >&2
+      return "${st}"
+    fi
+    return 0
+  fi
   if [[ -z "${MTK_CONNECT_USERNAME:-}" ]] || [[ -z "${MTK_CONNECT_PASSWORD:-}" ]]; then
     echo "[cvd-argo-remote] MTK credentials not set; skipping MTK Connect"
     return 0
@@ -235,6 +436,10 @@ EOF
 
 function run_mtk_stop() {
   [[ "${MTK_RAN}" == "true" ]] || return 0
+  if [[ -n "${MTK_CONNECT_REGISTRATION:-}" ]]; then
+    sudo -n systemctl stop mtk-connect-agent.service || true
+    return 0
+  fi
   pushd "${WORKSPACE}/workloads/common/mtk-connect" >/dev/null || return 0
   set +e
   sudo \

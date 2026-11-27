@@ -49,15 +49,32 @@ spec:
         testbenchPolicy:
 {{ .Values.testbenchPolicy | toYaml | nindent 10 }}
         testbenchURLPath: {{ .Values.testbenchURLPath | default "" | quote }}
+        orphanOfflineGrace: {{ .Values.orphanOfflineGrace | default "2h" | quote }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .Values.config.namespacePrefix }}mtk-connect
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
+      # A drift on a CRD or admission policy must not reapply the controller Deployment.
+      - ApplyOutOfSyncOnly=true
+      # An admission controller can stamp the pod template. Reverting that stamp rolls the
+      # Deployment, and Argo reports Progressing until the new generation is observed.
+      - RespectIgnoreDifferences=true
     automated:
       prune: true
       # Module Manager pauses this Application during disable, then turns self-heal off before
       # resuming it for parent-Application pruning. Outside that drain, repair manual changes.
       selfHeal: true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: mtk-connect-module
+      jqPathExpressions:
+        - .spec.template.metadata.annotations
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+      jqPathExpressions:
+        - .status
+        - .spec.preserveUnknownFields
 {{- end }}

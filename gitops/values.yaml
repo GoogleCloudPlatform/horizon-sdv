@@ -34,8 +34,6 @@ config:
       version: "zookeeper/13.8.7"
     kubescape_operator:
       version: "1.29.11"
-    mtkconnect:
-      version: "v1.13.0"
     argoEvents:
       version: "2.3.2"
       # NATS StatefulSet size for the default EventBus. Use 1 on small/dev clusters (3 needs quorum
@@ -83,6 +81,10 @@ config:
     webhookMonitor:
       thresholdSeconds: 2592000   # 30 days
       cooldownSeconds: 86400      # 24 hours
+
+  # Image for templates/mtk-connect-migration.yaml (needs a shell and kubectl).
+  mtkConnectMigration:
+    kubectlImage: docker.io/bitnamilegacy/kubectl:1.31.4
 
   workloads:
     android:

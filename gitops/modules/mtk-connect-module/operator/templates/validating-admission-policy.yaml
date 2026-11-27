@@ -49,6 +49,12 @@ spec:
          duration(object.spec.credentialTTL) <= duration('{{ $policy.maxCredentialTTL | default "24h" }}'))
       message: >-
         spec.credentialTTL must be a positive duration of at most {{ $policy.maxCredentialTTL | default "24h" }}
+    - expression: >-
+        !has(object.spec.maxLifetime) ||
+        (duration(object.spec.maxLifetime) > duration('0s') &&
+         duration(object.spec.maxLifetime) <= duration('{{ $policy.maxLifetime | default "168h" }}'))
+      message: >-
+        spec.maxLifetime must be a positive duration of at most {{ $policy.maxLifetime | default "168h" }}
 {{- if not $policy.allowPublicAccess }}
     - expression: >-
         !has(object.spec.access) || !has(object.spec.access.public) || !object.spec.access.public
@@ -131,13 +137,14 @@ spec:
 {{- end }}
 ---
 # The testbench Role in the jenkins namespace cannot pin Secret names. This policy limits the module
-# ServiceAccount to two shapes. The credential copy is mtkc-<namespace>-<testbench>-agent and must
+# ServiceAccount to three shapes. The credential copy is mtkc-<namespace>-<testbench>-agent and must
 # already carry mtkconnect.horizon-sdv.io/jenkins-credential before it can be changed or deleted, so the
 # label cannot be added to an existing Secret and then used to delete it. The host Secret, when the
 # testbench itself is in this namespace, is <testbench>-agent. It never carries that label or
 # jenkins.io/credentials-type, which is what distinguishes it from the copy: a testbench named
-# mtkc-<name> has a host Secret that also starts with mtkc-. get is not covered: a
-# ValidatingAdmissionPolicy does not apply to it.
+# mtkc-<name> has a host Secret that also starts with mtkc-. The admin Secret named in
+# credentialDistribution for this namespace carries jenkins.io/credentials-type and is not deletable.
+# get is not covered: a ValidatingAdmissionPolicy does not apply to it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -158,7 +165,27 @@ spec:
         resources: ["secrets"]
   validations:
     - expression: >-
-        request.operation == 'CREATE'
+        (
+          request.operation != 'DELETE'
+          && has(object.metadata.name) && has(object.metadata.labels)
+          && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+          && object.metadata.labels['jenkins.io/credentials-type'] == 'usernamePassword'
+          && !('mtkconnect.horizon-sdv.io/jenkins-credential' in object.metadata.labels)
+          && (
+            false
+{{- range .Values.credentialDistribution }}
+{{- if and (eq .namespaceSuffix "jenkins") .jenkinsCredential }}
+            || object.metadata.name == {{ .secretName | quote }}
+{{- end }}
+{{- end }}
+          )
+          && (
+            request.operation == 'CREATE'
+            || (has(oldObject.metadata.labels) && !('mtkconnect.horizon-sdv.io/jenkins-credential' in oldObject.metadata.labels))
+          )
+        )
+        || (
+          request.operation == 'CREATE'
           ? has(object.metadata.name) && object.metadata.name.endsWith('-agent') && has(object.metadata.labels)
             && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
             && (
@@ -187,8 +214,9 @@ spec:
                     && !('jenkins.io/credentials-type' in oldObject.metadata.labels)
                     && !('jenkins.io/credentials-type' in object.metadata.labels))
               )
+        )
       message: >-
-        mtk-connect-module-sa may only write the Jenkins credential mtkc-<namespace>-<testbench>-agent, which must already be labelled mtkconnect.horizon-sdv.io/jenkins-credential, or the host Secret <testbench>-agent with no such label
+        mtk-connect-module-sa may only write the Jenkins credential mtkc-<namespace>-<testbench>-agent, the host Secret <testbench>-agent, or the admin Secret named in credentialDistribution for the jenkins namespace
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -208,7 +236,7 @@ spec:
 # limits that ServiceAccount to the host Secret <testbench>-agent and to the admin-key Secret named in
 # credentialDistribution. The host Secret is recognised by its labels, not by a name prefix, so a
 # testbench named mtkc-<name> is included. The admin Secret may already exist without
-# app.kubernetes.io/managed-by (the post job creates it), so an update is allowed by name. It is not
+# app.kubernetes.io/managed-by, so an update is allowed by name. It is not
 # deletable here. get is not covered.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

@@ -1,0 +1,278 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Internal template. Not exposed, so it has no Sensor. The exposed template below calls it.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: mtk-connect-testbench
+  namespace: {{ .Values.workflowNamespace }}
+  labels:
+    app.kubernetes.io/name: mtk-connect-testbench
+    horizon-sdv.io/module: mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  entrypoint: run
+  serviceAccountName: workflow-executor
+  activeDeadlineSeconds: 1200
+  arguments:
+    parameters:
+      - name: horizonSubmittedFrom
+        value: custom
+      - name: action
+        value: create
+      - name: testbenchName
+        value: ""
+      - name: publicAccess
+        value: "false"
+      - name: tunnelPort
+        value: "8555"
+      - name: submittedBy
+        value: ""
+      - name: deviceCount
+        value: "1"
+  templates:
+    - name: run
+      script:
+        image: {{ .Values.kubectlImage | quote }}
+        command: [sh]
+        # Parameters are env vars. Interpolating them into this script would run caller text as shell.
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1001
+          allowPrivilegeEscalation: false
+        env:
+          - name: MTK_ACTION
+            value: '{{ "{{workflow.parameters.action}}" }}'
+          - name: MTK_NAME
+            value: '{{ "{{workflow.parameters.testbenchName}}" }}'
+          - name: MTK_PUBLIC
+            value: '{{ "{{workflow.parameters.publicAccess}}" }}'
+          - name: MTK_PORT
+            value: '{{ "{{workflow.parameters.tunnelPort}}" }}'
+          - name: MTK_USER
+            value: '{{ "{{workflow.parameters.submittedBy}}" }}'
+          - name: MTK_COUNT
+            value: '{{ "{{workflow.parameters.deviceCount}}" }}'
+          - name: MTK_FROM
+            value: '{{ "{{workflow.parameters.horizonSubmittedFrom}}" }}'
+        source: |
+          set -eu
+          NS={{ .Values.workflowNamespace | quote }}
+          ACTION="${MTK_ACTION}"
+          NAME="${MTK_NAME}"
+          PUBLIC="${MTK_PUBLIC}"
+          PORT="${MTK_PORT}"
+          USER="${MTK_USER}"
+          COUNT="${MTK_COUNT}"
+          FROM="${MTK_FROM}"
+          # 61 leaves room for "-<index>" on the device name (63-character limit).
+          case "${NAME}" in
+            ""|*[!a-z0-9-]*|-*|*-) echo "testbenchName must be a DNS label" >&2; exit 1 ;;
+          esac
+          if [ "${#NAME}" -gt 61 ]; then
+            echo "testbenchName must be at most 61 characters" >&2
+            exit 1
+          fi
+          case "${ACTION}" in
+            create|delete) ;;
+            *) echo "action must be create or delete" >&2; exit 1 ;;
+          esac
+          case "${USER}" in
+            *[!A-Za-z0-9@._+-]*) echo "submittedBy has characters MTK Connect does not accept" >&2; exit 1 ;;
+          esac
+          # An existing testbench is changed or deleted only for its owner: the user recorded when it was
+          # created (annotation horizon-sdv.io/submitted-by) or a user in spec.access.users. The comparison
+          # ignores case. The Horizon API fills submittedBy with the signed-in user, and a caller may send a
+          # different value. So this keeps one user's testbench out of another user's request, the same way
+          # the Cloud Workstations user workflows do; it is a filter and does not replace RBAC.
+          existing="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${NAME}" -n "${NS}" --ignore-not-found -o name)"
+          if [ -n "${existing}" ]; then
+            if [ -z "${USER}" ]; then
+              echo "submittedBy is required to change or delete the existing testbench ${NAME}" >&2
+              exit 1
+            fi
+            caller="$(printf '%s' "${USER}" | tr '[:upper:]' '[:lower:]')"
+            owners="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${NAME}" -n "${NS}" \
+              -o jsonpath='{.metadata.annotations.horizon-sdv\.io/submitted-by}{"\n"}{range .spec.access.users[*]}{@}{"\n"}{end}' | tr '[:upper:]' '[:lower:]')"
+            owned=false
+            set -f
+            for owner in ${owners}; do
+              if [ "${owner}" = "${caller}" ]; then
+                owned=true
+              fi
+            done
+            set +f
+            if [ "${owned}" != "true" ]; then
+              echo "testbench ${NAME} belongs to another user: ${USER} did not create it and is not in its access list" >&2
+              exit 1
+            fi
+          fi
+          if [ "${ACTION}" = "delete" ]; then
+            if [ -z "${existing}" ]; then
+              echo "testbench ${NAME} does not exist; nothing to delete"
+              exit 0
+            fi
+            kubectl delete mtkconnectdevices.mtkconnect.horizon-sdv.io -n "${NS}" -l "mtkconnect.horizon-sdv.io/testbench=${NAME}" --wait=false || true
+            kubectl delete mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${NAME}" -n "${NS}" --wait=false || true
+            exit 0
+          fi
+          case "${PORT}" in
+            [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) ;;
+            *) echo "tunnelPort must be a number from 1024 to 65535" >&2; exit 1 ;;
+          esac
+          if [ "${PORT}" -lt 1024 ] || [ "${PORT}" -gt 65535 ]; then
+            echo "tunnelPort must be 1024-65535" >&2
+            exit 1
+          fi
+          case "${COUNT}" in
+            [1-8]) ;;
+            *) echo "deviceCount must be 1-8" >&2; exit 1 ;;
+          esac
+          case "${FROM}" in
+            ""|*[!a-z-]*|????????????????????????????????????????????????????????????????*) FROM=custom ;;
+          esac
+          case "${PUBLIC}" in
+            true|false) ;;
+            *) echo "publicAccess must be true or false" >&2; exit 1 ;;
+          esac
+          if [ "${PUBLIC}" != "true" ] && [ -z "${USER}" ]; then
+            echo "submittedBy is required when publicAccess is not true" >&2
+            exit 1
+          fi
+          {
+            echo "apiVersion: mtkconnect.horizon-sdv.io/v1alpha1"
+            echo "kind: MTKConnectTestbench"
+            echo "metadata:"
+            echo "  name: ${NAME}"
+            echo "  namespace: ${NS}"
+            echo "  labels:"
+            echo "    horizon-sdv.io/submitted-from: ${FROM}"
+            if [ -n "${USER}" ]; then
+              # The owner check above reads this when the testbench is deleted.
+              echo "  annotations:"
+              printf '    horizon-sdv.io/submitted-by: "%s"\n' "${USER}"
+            fi
+            echo "spec:"
+            echo "  displayName: ${NAME}"
+            echo "  access:"
+            echo "    public: ${PUBLIC}"
+            if [ "${PUBLIC}" != "true" ]; then
+              echo "    users:"
+              printf '      - "%s"\n' "${USER}"
+            fi
+          } | kubectl apply -f -
+          i=1
+          while [ "${i}" -le "${COUNT}" ]; do
+            {
+              echo "apiVersion: mtkconnect.horizon-sdv.io/v1alpha1"
+              echo "kind: MTKConnectDevice"
+              echo "metadata:"
+              echo "  name: ${NAME}-${i}"
+              echo "  namespace: ${NS}"
+              echo "  labels:"
+              echo "    mtkconnect.horizon-sdv.io/testbench: ${NAME}"
+              echo "spec:"
+              echo "  testbenchRef: ${NAME}"
+              echo "  index: ${i}"
+              echo "  profile: Adb"
+              echo "  adb:"
+              echo "    host: 127.0.0.1"
+              echo "    port: $((6519 + i))"
+              echo "    tunnelCallerPort: ${PORT}"
+            } | kubectl apply -f -
+            i=$((i + 1))
+          done
+          attempt=0
+          while [ "${attempt}" -lt 90 ]; do
+            phase="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${NAME}" -n "${NS}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+            case "${phase}" in
+              AwaitingAgent|Ready) exit 0 ;;
+              Failed) echo "testbench ${NAME} failed" >&2; exit 1 ;;
+            esac
+            attempt=$((attempt + 1))
+            sleep 10
+          done
+          echo "timed out waiting for ${NAME} to reach AwaitingAgent" >&2
+          exit 1
+---
+# Exposed template. The Horizon API submits this name (portal and CLI). It does not delete the testbench
+# by itself: the caller submits action=delete when it is finished, including after an abort.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: mtk-connect-testbench-submit
+  namespace: {{ .Values.workflowNamespace }}
+  labels:
+    app.kubernetes.io/name: mtk-connect-testbench-submit
+    horizon-sdv.io/expose: "true"
+    horizon-sdv.io/module: mtk-connect
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  entrypoint: submit
+  serviceAccountName: workflow-executor
+  arguments:
+    parameters:
+      - name: horizonSubmittedFrom
+        value: ""
+        description: "Where the run was submitted from. Horizon sets it; it becomes the horizon-sdv.io/submitted-from label of the testbench."
+      - name: action
+        value: create
+        enum:
+          - create
+          - delete
+        description: "create makes the testbench and its devices. delete removes them, for the user who created the testbench or a user in its access list."
+      - name: testbenchName
+        value: ""
+        description: "Name of the testbench: lower-case letters, digits and hyphens, at most 61 characters."
+      - name: publicAccess
+        value: "false"
+        enum:
+          - "true"
+          - "false"
+        description: "When true, every MTK Connect user can use the testbench. When false, only submittedBy can."
+      - name: tunnelPort
+        value: "8555"
+        description: "Local port of the MTK Connect tunnel client for ADB (1024 to 65535)."
+      - name: submittedBy
+        value: ""
+        description: "User the testbench belongs to. Left empty, Horizon fills in the signed-in user."
+      - name: deviceCount
+        value: "1"
+        description: "Number of ADB devices on the testbench (1 to 8)."
+  templates:
+    - name: submit
+      steps:
+        - - name: run
+            templateRef:
+              name: mtk-connect-testbench
+              template: run
+            arguments:
+              parameters:
+                - name: horizonSubmittedFrom
+                  value: "{{ "{{" }}workflow.parameters.horizonSubmittedFrom{{ "}}" }}"
+                - name: action
+                  value: "{{ "{{" }}workflow.parameters.action{{ "}}" }}"
+                - name: testbenchName
+                  value: "{{ "{{" }}workflow.parameters.testbenchName{{ "}}" }}"
+                - name: publicAccess
+                  value: "{{ "{{" }}workflow.parameters.publicAccess{{ "}}" }}"
+                - name: tunnelPort
+                  value: "{{ "{{" }}workflow.parameters.tunnelPort{{ "}}" }}"
+                - name: submittedBy
+                  value: "{{ "{{" }}workflow.parameters.submittedBy{{ "}}" }}"
+                - name: deviceCount
+                  value: "{{ "{{" }}workflow.parameters.deviceCount{{ "}}" }}"

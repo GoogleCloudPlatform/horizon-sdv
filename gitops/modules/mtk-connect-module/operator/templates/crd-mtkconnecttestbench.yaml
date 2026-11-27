@@ -79,6 +79,14 @@ spec:
                   description: >-
                     How long the host credential for this testbench stays valid. The controller replaces it
                     before it expires. The admission policy caps it (default 24h).
+                maxLifetime:
+                  type: string
+                  description: >-
+                    The controller deletes the testbench this long after it was created (for example 12h), up to
+                    7 days. Leave it empty to keep the testbench until someone deletes it. A pipeline that creates a
+                    testbench sets it, so a build that dies before its cleanup leaves nothing behind. Only a
+                    testbench that sets it is also deleted when its agent stays offline for the offline grace
+                    of the controller (default 2h).
                 access:
                   type: object
                   description: Who may book the testbench.

@@ -1,4 +1,4 @@
-# Copyright (c) 2024-2026 Accenture, All Rights Reserved.
+# Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,12 +16,13 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: {{ .Values.config.namespacePrefix }}mtk-connect-rwo
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
 provisioner: pd.csi.storage.gke.io
 allowVolumeExpansion: true
 volumeBindingMode: Immediate
-reclaimPolicy: Delete
+# Fixed at Retain. Kubernetes does not allow reclaimPolicy to change on an existing StorageClass, so a
+# value taken from retainData made this Application fail to sync whenever the class already existed
+# with the other value. retainData decides only whether Argo CD may delete the claims below.
+reclaimPolicy: Retain
 parameters:
   type: pd-standard
 ---
@@ -30,8 +31,10 @@ kind: PersistentVolumeClaim
 metadata:
   name: mtk-connect-artifacts
   namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  {{- if .Values.retainData }}
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+  {{- end }}
 spec:
   accessModes:
     - ReadWriteOnce
@@ -46,15 +49,15 @@ kind: PersistentVolumeClaim
 metadata:
   name: mtk-connect-mongodb
   namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  {{- if .Values.retainData }}
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+  {{- end }}
 spec:
   accessModes:
     - ReadWriteOnce
-  volumeMode: Filesystem
   resources:
     requests:
       storage: 8Gi
   storageClassName: {{ .Values.config.namespacePrefix }}mtk-connect-rwo
   volumeMode: Filesystem
-

@@ -29,9 +29,12 @@ const (
 
 // CatalogApplication is metadata for a module child application (from ModuleCatalog).
 type CatalogApplication struct {
-	ID    string `json:"id"`
-	Title string `json:"title,omitempty"`
-	URL   string `json:"url"`
+	ID          string `json:"id"`
+	Title       string `json:"title,omitempty"`
+	URL         string `json:"url"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Landing     string `json:"landing,omitempty"`
 }
 
 // CatalogEntry describes a module in the catalog (name, path, optional dependencies).

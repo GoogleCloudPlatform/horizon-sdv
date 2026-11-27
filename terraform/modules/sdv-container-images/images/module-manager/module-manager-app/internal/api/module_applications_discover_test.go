@@ -48,6 +48,17 @@ func TestMergeModuleApplications_orderAndAppend(t *testing.T) {
 	}
 }
 
+func TestMergeModuleApplications_keepsCardFields(t *testing.T) {
+	cat := []ModuleApplication{{
+		ID: "mtk-connect", Title: "MTK Connect", URL: "/mtk-connect",
+		Description: "Remote access", Icon: "accenture", Landing: "developer",
+	}}
+	got := mergeModuleApplications(cat, nil)
+	if len(got) != 1 || got[0].Description != "Remote access" || got[0].Icon != "accenture" || got[0].Landing != "developer" {
+		t.Fatalf("got %#v", got)
+	}
+}
+
 func TestMergeModuleApplications_empty(t *testing.T) {
 	if mergeModuleApplications(nil, nil) != nil {
 		t.Fatal("expected nil")

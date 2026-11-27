@@ -25,6 +25,8 @@ def ctsHooks = ctsCvdPipelineHooks()
 
 cvdPipeline(
   cleanup_container_timeout: 10,
+  // MTK Connect module off: skip the MTK Connect stage and carry on.
+  mtkConnectOptional: true,
   launcher_condition: [
     "env.CTS_TEST_LISTS_ONLY == 'false'",
     "currentBuild.currentResult == 'SUCCESS'"

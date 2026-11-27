@@ -12,21 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Build the host-side mtkc-agent binary.
-ARG GO_VERSION
-FROM --platform=linux/amd64 golang:${GO_VERSION}-alpine AS builder
-
-WORKDIR /src
-
-COPY go.mod ./
-COPY *.go ./
-
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /mtkc-agent .
-
-FROM --platform=linux/amd64 gcr.io/distroless/static-debian12:nonroot
-
-COPY --from=builder /mtkc-agent /mtkc-agent
-
-USER 65532:65532
-
-ENTRYPOINT ["/mtkc-agent"]
+config:
+  namespacePrefix: ""
+retainData: true

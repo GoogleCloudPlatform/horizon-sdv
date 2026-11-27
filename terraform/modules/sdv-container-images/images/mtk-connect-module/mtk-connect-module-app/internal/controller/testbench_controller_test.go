@@ -855,3 +855,54 @@ func TestCredentialTTLIsCapped(t *testing.T) {
 		t.Fatal("a credentialTTL above 24h must be rejected")
 	}
 }
+
+func lifetimeObject(age time.Duration, maxLife string) *unstructured.Unstructured {
+	obj := testbenchObject(publicSpec())
+	_ = unstructured.SetNestedField(obj.Object, maxLife, "spec", "maxLifetime")
+	obj.SetCreationTimestamp(metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-age)))
+	return obj
+}
+
+func TestMaxLifetimeDeletesAnExpiredTestbench(t *testing.T) {
+	e := newTbEnv(t, instanceObject(), apiKeySecret(), lifetimeObject(13*time.Hour, "12h"))
+
+	e.reconcile(t)
+
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(TestbenchGVK)
+	err := e.c.Get(context.Background(), types.NamespacedName{Namespace: tbNS, Name: tbName}, u)
+	if !apierrors.IsNotFound(err) && u.GetDeletionTimestamp().IsZero() {
+		t.Fatalf("an expired testbench must be deleted, err=%v", err)
+	}
+}
+
+func TestMaxLifetimeKeepsAYoungTestbenchAndRequeuesAtExpiry(t *testing.T) {
+	e := newTbEnv(t, instanceObject(), apiKeySecret(), lifetimeObject(11*time.Hour+59*time.Minute+50*time.Second, "12h"))
+
+	res := e.reconcile(t)
+
+	if !e.get(t).GetDeletionTimestamp().IsZero() {
+		t.Fatal("a testbench inside its lifetime must be kept")
+	}
+	if res.RequeueAfter <= 0 || res.RequeueAfter > 10*time.Second {
+		t.Fatalf("RequeueAfter %s, want at most the 10s left", res.RequeueAfter)
+	}
+}
+
+func TestMaxLifetimeIsOptional(t *testing.T) {
+	e := newTbEnv(t, instanceObject(), apiKeySecret(), testbenchObject(publicSpec()))
+	e.reconcile(t)
+	if !e.get(t).GetDeletionTimestamp().IsZero() {
+		t.Fatal("a testbench without spec.maxLifetime must never expire")
+	}
+}
+
+func TestMaxLifetimeIsValidated(t *testing.T) {
+	for _, raw := range []string{"0s", "-1h", "soon", "200h"} {
+		obj := testbenchObject(publicSpec())
+		_ = unstructured.SetNestedField(obj.Object, raw, "spec", "maxLifetime")
+		if _, err := parseTestbenchSpec(obj); err == nil {
+			t.Fatalf("maxLifetime %q must be rejected", raw)
+		}
+	}
+}

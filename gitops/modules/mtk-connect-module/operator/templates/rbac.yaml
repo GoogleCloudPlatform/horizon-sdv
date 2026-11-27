@@ -113,9 +113,10 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 rules:
+  # delete: a testbench past spec.maxLifetime is deleted by the controller (its devices go with it).
   - apiGroups: ["mtkconnect.horizon-sdv.io"]
     resources: ["mtkconnecttestbenches"]
-    verbs: ["get", "list", "watch", "patch"]
+    verbs: ["get", "list", "watch", "patch", "delete"]
   - apiGroups: ["mtkconnect.horizon-sdv.io"]
     resources: ["mtkconnecttestbenches/status"]
     verbs: ["get", "update", "patch"]
@@ -132,8 +133,9 @@ rules:
   # create and update cannot be pinned with resourceNames. A ValidatingAdmissionPolicy does not apply to
   # get, so get stays on every Secret in this namespace. This Role does not grant access to Secrets in
   # any other namespace. delete is only in the jenkins namespace. There, create, update and delete are
-  # limited by the policy mtk-connect-jenkins-credential to the credential copy and, when the testbench
-  # is in this namespace, the host Secret <name>-agent. In workflows, create and update are limited by
+  # limited by the policy mtk-connect-jenkins-credential to the credential copy, the host Secret
+  # <name>-agent when the testbench is in this namespace, and the admin Secret from
+  # credentialDistribution. In workflows, create and update are limited by
   # the policy mtk-connect-workflow-secret to <name>-agent and the credentialDistribution Secret
   # (workflow-mtk-connect-apikey). delete is absent there.
   - apiGroups: [""]
