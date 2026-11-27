@@ -53,6 +53,9 @@ spec:
         values: |
           namespacePrefix: {{ .Values.config.namespacePrefix | quote }}
           alpineImage: "{{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}"
+          # Storage Mirror soft dependency: mount the read-only mirror claim and add useLocalAospMirror / aospMirrorDirName.
+          aospMirror:
+            enabled: {{ index .Values.softFeaturesEnabled "storage-mirror" | default false }}
           scm:
             authMethod: {{ .Values.config.scm.authMethod | quote }}
           spec:

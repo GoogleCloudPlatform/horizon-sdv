@@ -18,7 +18,10 @@ Parameters after parallelSyncJobs (index 10), in the same order as
 workflowtemplates.yaml. Each maps to spec.arguments.parameters.<11 + position>.
 The standard job adds postRepoCommand. The ABFS variant adds its own list, which
 already includes postRepoCommand. aiReviewRuntime follows that list.
+With the Storage Mirror (aospMirror.enabled, non-ABFS only) useLocalAospMirror and
+aospMirrorDirName follow aiReviewRuntime.
 */}}
+{{- $mirror := eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
 {{- $tailParams := list "postRepoCommand" }}
 {{- if eq (include "aaos-builder.isAbfs" .) "true" }}
 {{- $tailParams = list "abfsServer" "abfsCachedBuild" "abfsVersion" "abfsCasfsVersion" "abfsRepository" "uploaderManifestServer" "gerritTopic" "overrideMakeCommand" "abfsCleanCache" "abfsCachemanTimeout" "postRepoCommand" "aaosParallelBuildJobs" }}
@@ -80,6 +83,12 @@ spec:
 {{- end }}
                     - name: aiReviewRuntime
                       value: {{ .Values.spec.aiReviewRuntime | default "agy" | quote }}
+{{- if $mirror }}
+                    - name: useLocalAospMirror
+                      value: {{ .Values.spec.useLocalAospMirror | default "false" | quote }}
+                    - name: aospMirrorDirName
+                      value: {{ .Values.spec.aospMirrorDirName | quote }}
+{{- end }}
           parameters:
             - src:
                 dependencyName: webhook-dep
@@ -144,3 +153,15 @@ spec:
                 dataKey: body.aiReviewRuntime
                 value: {{ .Values.spec.aiReviewRuntime | default "agy" | quote }}
               dest: spec.arguments.parameters.{{ add 11 (len $tailParams) }}.value
+{{- if $mirror }}
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.useLocalAospMirror
+                value: {{ .Values.spec.useLocalAospMirror | default "false" | quote }}
+              dest: spec.arguments.parameters.{{ add 12 (len $tailParams) }}.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.aospMirrorDirName
+                value: {{ .Values.spec.aospMirrorDirName | quote }}
+              dest: spec.arguments.parameters.{{ add 13 (len $tailParams) }}.value
+{{- end }}

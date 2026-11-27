@@ -86,6 +86,10 @@ images:
   storage-gcs-module-app: "1.0.3"
   # HORIZON_VERSION_CLOUD_WORKSTATIONS_MODULE
   cloud-workstations-module-app: "0.2.2"
+  # HORIZON_VERSION_STORAGE_MIRROR_MODULE
+  storage-mirror-module-app: "0.1.0"
+  # HORIZON_VERSION_STORAGE_MIRROR_SYNC
+  storage-mirror-sync: "0.1.0"
   # HORIZON_VERSION_GERRIT_MCP_SERVER
   gerrit-mcp-server-app: "1.0.2"
   # HORIZON_VERSION_GERRIT_POST
@@ -109,13 +113,13 @@ images:
   # HORIZON_VERSION_KEYCLOAK_POST_ARGO_WORKFLOWS
   keycloak-post-argo-workflows: "1.0.1"
   # HORIZON_VERSION_KEYCLOAK_POST_HORIZON_API
-  keycloak-post-horizon-api: "1.0.1"
+  keycloak-post-horizon-api: "1.1.0"
   # HORIZON_VERSION_MODULE_MANAGER
   module-manager-app: "0.3.8"
   # HORIZON_VERSION_WORKFLOW_NAMESPACE_DRAIN
   workflow-namespace-drain-app: "1.0.2"
   # HORIZON_VERSION_HORIZON_API
-  horizon-api-app: "1.1.2"
+  horizon-api-app: "1.2.0"
   # HORIZON_VERSION_KCC_WEBHOOK_CERT_MONITOR
   kcc-webhook-cert-monitor: "1.0.1"
 
