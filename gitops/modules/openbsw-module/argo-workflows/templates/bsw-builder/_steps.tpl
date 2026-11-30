@@ -17,8 +17,8 @@ Description:
 Templates of openbsw-bsw-builder (port of workloads/openbsw/pipelines/builds/bsw_builder/Jenkinsfile).
 
   main                  DAG below
-  check-image           does <openbsw-builder>:<imageTag> exist (or forceImageBuild)?
-  build-image           openbsw-builder-image build-defaults, only when needed
+  check-image           does <openbsw-builder>:<imageTag> exist? If not, fail: the image is only
+                        published by openbsw-builder-image with noPush=false
   fetch-pipeline        Horizon checkout onto the bsw-workspace volume
   build                 Jenkins stages Initialise .. Build NXP S32K148 Target
   ai-review             on build failure: workloads/common/agentic-ai/gemini/run_ai_review.sh (agy by default)
@@ -75,7 +75,7 @@ so storage needs them too.
   (list "NXP_S32K148_BUILD_CMDLINE" "nxpS32k148BuildCmdline")
   (list "NXP_S32K148_ARTIFACT" "nxpS32k148Artifact")
   (list "ENABLE_GEMINI_AI_ASSISTANT" "enableGeminiAiAssistant")
-  (list "OPENBSW_ARTIFACT_STORAGE_SOLUTION" "artifactStorageSolution")
+  (list "OPENBSW_ARTIFACT_STORAGE_SOLUTION" "openbswArtifactStorageSolution")
   (list "STORAGE_BUCKET_DESTINATION" "storageBucketDestination")
   (list "STORAGE_LABELS" "storageLabels")
 }}
@@ -103,41 +103,33 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
   dag:
     tasks:
 {{- if $creds }}
-{{- /* After build-image: build-defaults mints the same {{workflow.uid}}-pipeline-git-creds Secret, so running
-       in parallel could collide (userpass delete-then-create), and an app token minted before a long image
-       build can expire before fetch-pipeline (about an hour). */}}
-{{- include "openbsw.prepareGitCredsTask" (dict "root" . "depends" "build-image.Succeeded || build-image.Skipped") | nindent 6 }}
+{{- include "openbsw.prepareGitCredsTask" (dict "root" .) | nindent 6 }}
 {{- end }}
       - name: check-image
         template: check-image
-      - name: build-image
-        templateRef:
-          name: {{ .Values.builderImage.workflowTemplateName | quote }}
-          template: build-defaults
-        depends: check-image.Succeeded
-        when: >-
-          '{{ "{{" }}tasks.check-image.outputs.parameters.shouldBuild{{ "}}" }}' == "true"
-        arguments:
-          parameters:
-            - name: imageTag
-              value: '{{ "{{" }}workflow.parameters.imageTag{{ "}}" }}'
+      # Every later step prefers the node of fetch-pipeline (where the workspace volume is attached),
+      # and fetch-pipeline the node of check-image, so one build keeps one machine.
       - name: fetch-pipeline
         template: fetch-pipeline
+{{- include "openbsw.sameNodeArgument" "check-image" | nindent 8 }}
         depends: >-
 {{- if $creds }}
           prepare-pipeline-git-creds.Succeeded &&
 {{- end }}
-          (build-image.Succeeded || build-image.Skipped)
+          check-image.Succeeded
       - name: build
         template: build
+{{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
         depends: fetch-pipeline.Succeeded
       - name: ai-review
         template: ai-review
+{{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
         depends: build.Failed || build.Errored
         when: >-
           '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == "true"
       - name: storage
         template: storage
+{{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
         depends: >-
           build.Succeeded ||
           ai-review.Succeeded ||
@@ -145,9 +137,10 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
           ai-review.Errored ||
           ai-review.Skipped
         when: >-
-          '{{ "{{" }}workflow.parameters.artifactStorageSolution{{ "}}" }}' != ""
+          '{{ "{{" }}workflow.parameters.openbswArtifactStorageSolution{{ "}}" }}' != ""
       - name: retain
         template: retain
+{{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
         depends: >-
           storage.Succeeded ||
           storage.Failed ||
@@ -159,6 +152,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         # Without this the workflow ends Succeeded: ai-review and storage handle build.Failed,
         # and a successful retain hides storage.Failed when instanceRetentionTime is not 0.
         template: fail-workflow
+{{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
         depends: >-
           retain.Succeeded ||
           retain.Failed ||
@@ -185,37 +179,28 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         value: {{ include "openbsw.bswBuilder.image" . | quote }}
       - name: CLOUD_PROJECT
         value: {{ .Values.cloud.project | quote }}
-      - name: FORCE_IMAGE_BUILD
-        value: '{{ "{{" }}workflow.parameters.forceImageBuild{{ "}}" }}'
     source: |
-      if [ "${FORCE_IMAGE_BUILD}" = "true" ]; then
-        echo "forceImageBuild=true: rebuilding ${IMAGE}"
-        echo "true" > /tmp/should_build
-        exit 0
-      fi
       if gcloud --project="${CLOUD_PROJECT}" artifacts docker images describe "${IMAGE}" >/tmp/image_check.out 2>&1; then
         echo "Found ${IMAGE}"
-        echo "false" > /tmp/should_build
       else
-        echo "Image not found (or check failed), building it: ${IMAGE}"
         cat /tmp/image_check.out || true
-        echo "true" > /tmp/should_build
+        echo "ERROR: image not found (or check failed): ${IMAGE}" >&2
+        echo "Run the openbsw-builder-image workflow with noPush=false and imageTag={{ "{{" }}workflow.parameters.imageTag{{ "}}" }} to publish it, then run this workflow again." >&2
+        exit 1
       fi
-  outputs:
-    parameters:
-      - name: shouldBuild
-        valueFrom:
-          path: /tmp/should_build
 {{- end -}}
 
 {{- define "openbsw.bswBuilder.template.fetch-pipeline" -}}
 - name: fetch-pipeline
   inputs:
+    parameters:
+      - name: node
     artifacts:
       - name: pipeline-repo
         # Argo rejects a git artifact path that is also a volume mount path.
         path: /tmp/pipeline-repo-staging
 {{- include "openbsw.pipelineRepoGitArtifact" . | nindent 8 }}
+{{- include "openbsw.sameNodePodSpecPatch" . | nindent 2 }}
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: /tmp
@@ -239,6 +224,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 
 {{- define "openbsw.bswBuilder.template.build" -}}
 - name: build
+{{- include "openbsw.sameNode" . | nindent 2 }}
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: {{ include "openbsw.bswBuilder.workspacePath" . | quote }}
@@ -314,6 +300,8 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 {{- $ws := include "openbsw.bswBuilder.workspacePath" . -}}
 {{- $prompts := printf "%s/workloads/openbsw/pipelines/builds/bsw_builder/prompt/sequenced" $ws -}}
 - name: ai-review
+  serviceAccountName: {{ required "aiReviewServiceAccountName is required" .Values.aiReviewServiceAccountName | quote }}
+{{- include "openbsw.sameNode" . | nindent 2 }}
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: {{ $ws | quote }}
@@ -345,12 +333,9 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
       - name: GEMINI_LOCATION_GLOBAL
         value: {{ .Values.bswBuilder.geminiLocationGlobal | quote }}
       # gemini-cli only (agy uses workloads/common/agentic-ai/antigravity/skills/openbsw).
+      # gemini-cli also reads GEMINI_MODEL, so the default command line needs no --model.
       - name: GEMINI_COMMAND_LINE
-{{- if .Values.bswBuilder.geminiModel }}
-        value: {{ printf "gemini --model %s --yolo --output-format json" .Values.bswBuilder.geminiModel | quote }}
-{{- else }}
-        value: {{ .Values.bswBuilder.geminiCommandLine | quote }}
-{{- end }}
+        value: '{{ "{{" }}workflow.parameters.geminiCommandLine{{ "}}" }}'
       - name: GEMINI_PROMPT_FILE
         value: {{ printf "%s/step1_triage.txt" $prompts | quote }}
       - name: GEMINI_PROMPT_FILE_2
@@ -364,11 +349,20 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
     volumeMounts:
 {{- include "openbsw.bswBuilder.workspaceMounts" . | nindent 6 }}
     args:
-      - bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+      - |
+        # gemini_analysis.sh evals GEMINI_COMMAND_LINE, and this pod runs as the elevated account,
+        # so only a plain gemini invocation is accepted (no shell metacharacters or quoting).
+        gemini_re='^gemini( +[A-Za-z0-9._=:/-]+)*$'
+        if [[ "${AI_REVIEW_RUNTIME}" == "gemini-cli" && ! "${GEMINI_COMMAND_LINE}" =~ ${gemini_re} ]]; then
+          echo "ERROR: geminiCommandLine must be 'gemini' followed by plain options (letters, digits and . _ = : / -)." >&2
+          exit 1
+        fi
+        bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
 {{- end -}}
 
 {{- define "openbsw.bswBuilder.template.storage" -}}
 - name: storage
+{{- include "openbsw.sameNode" . | nindent 2 }}
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: {{ include "openbsw.bswBuilder.workspacePath" . | quote }}
@@ -391,6 +385,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 
 {{- define "openbsw.bswBuilder.template.retain" -}}
 - name: retain
+{{- include "openbsw.sameNode" . | nindent 2 }}
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: /home/builder/bsw-builds
@@ -417,6 +412,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 
 {{- define "openbsw.bswBuilder.template.fail-workflow" -}}
 - name: fail-workflow
+{{- include "openbsw.sameNode" . | nindent 2 }}
   container:
     image: {{ .Values.bswBuilder.failImage | quote }}
     command: [sh, -c]
