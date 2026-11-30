@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM --platform=linux/amd64 node:22-alpine
+# Node image tag from tools.nodejs.version in versions.yaml, passed as build-arg NODE_VERSION.
+ARG NODE_VERSION
+FROM --platform=linux/amd64 node:${NODE_VERSION}-alpine
 RUN apk update && apk upgrade && apk add --no-cache bash vim curl
 WORKDIR /home/node
 ADD --chown=node:node package.json ./
