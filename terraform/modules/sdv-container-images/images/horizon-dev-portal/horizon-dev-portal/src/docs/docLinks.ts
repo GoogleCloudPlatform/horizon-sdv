@@ -51,11 +51,11 @@ function decodeSegment(value: string): string {
   }
 }
 
-/** GitHub ref matching the installed release (tags are HORIZON_RELEASE_<x.y.z>), or main for dev builds. */
-export function horizonGitRef(horizonVersion: string): string {
-  const version = horizonVersion.trim().replace(/^v/i, '');
-  return /^\d+\.\d+(\.\d+)?$/.test(version) ? `HORIZON_RELEASE_${version}` : 'main';
-}
+/**
+ * GitHub ref for repo files linked from the guides. Always `main`: release tags (HORIZON_RELEASE_<x.y.z>)
+ * are not published for every installed version, and linking them 404s until the tag exists.
+ */
+export const DOCS_GIT_REF = 'main';
 
 /**
  * Map a Markdown link onto a bundled document, a bundled image, an in-page
@@ -101,14 +101,14 @@ export function resolveDocHref(
       imagePath: normalizeRepoPath(decodeSegment(beforeQuery.slice(1))),
     };
   }
-  if (beforeQuery.startsWith('/')) {
-    return { kind: 'external', url: trimmed };
-  }
-
-  const baseDir = fromRepoPath.includes('/')
-    ? fromRepoPath.slice(0, fromRepoPath.lastIndexOf('/'))
-    : '';
-  const decoded = decodeSegment(beforeQuery);
+  // A leading "/" is the repository root (the GitHub convention the guides use), not a portal route.
+  // Opening it as-is would load the portal's landing page.
+  const rooted = beforeQuery.startsWith('/');
+  const baseDir =
+    !rooted && fromRepoPath.includes('/')
+      ? fromRepoPath.slice(0, fromRepoPath.lastIndexOf('/'))
+      : '';
+  const decoded = decodeSegment(rooted ? beforeQuery.slice(1) : beforeQuery);
   const joined = normalizeRepoPath(baseDir ? `${baseDir}/${decoded}` : decoded);
 
   if (bundled.has(joined)) {

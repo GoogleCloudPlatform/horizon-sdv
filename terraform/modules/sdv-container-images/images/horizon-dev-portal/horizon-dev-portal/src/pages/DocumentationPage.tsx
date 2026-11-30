@@ -40,7 +40,7 @@ import {
   type PortalGuide,
 } from '../docs/catalog';
 import { loadBundledDoc, loadBundledManifest } from '../docs/bundleClient';
-import { horizonGitRef, normalizeRepoPath } from '../docs/docLinks';
+import { DOCS_GIT_REF, normalizeRepoPath } from '../docs/docLinks';
 import { documentTitle, extractHeadings, type DocHeading } from '../docs/headings';
 import { DocMarkdown } from './DocMarkdown';
 
@@ -328,7 +328,7 @@ export function DocumentationPage() {
   const pageHref = useHref({ pathname, search });
   const [load, setLoad] = useState<LoadState | null>(null);
   const horizonVersion = config.getString('horizonVersion', '');
-  const gitRef = horizonGitRef(horizonVersion);
+  const gitRef = DOCS_GIT_REF;
 
   const exact = guideForPath(docPath);
   const section = sectionForPath(docPath);
