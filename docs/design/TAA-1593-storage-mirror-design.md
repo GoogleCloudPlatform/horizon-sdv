@@ -699,7 +699,7 @@ spec:
   # git:                           # when kind: Git
   #   url: https://github.com/org/repo.git                             # immutable; https only (Q8)
   #   branches: ["main", "release/*"]
-  #   credentialsSecretRef: { name: my-git-creds }                     # basic-auth Secret in workflows ns
+  #   credentialsSecretRef: { name: storage-mirror-git-org }           # basic-auth Secret in workflows ns, storage-mirror-git-*
   lfs: Inherit                     # Inherit | Disabled | Enabled | Auto
   schedule: Inherit                # Inherit (config.schedules) | None | "<cron>"
   suspend: false
@@ -820,7 +820,8 @@ as `created_by` and in audit logs. `/health` on `:8080` is unauthenticated.
 ```
 
 Fields left out take `StorageMirrorConfig.spec.defaults`. A `git` body has `"git": {"url": "...", "branches": [..],
-"credentialsSecretName": ".."}`. Names are DNS-1123 labels of at most 63 characters.
+"credentialsSecretName": ".."}`. Names are DNS-1123 labels of at most 63 characters; credentials Secret names must
+start with `storage-mirror-git-`, so a mirror cannot send other Secrets of the workflows namespace to its upstream host.
 
 `Progress` object (used by status, CR and CLI):
 
@@ -938,8 +939,9 @@ with image `storage-mirror-sync` and the label `mirror_build_pod: "true"`, plus 
   project when `gc: Aggressive`, `git gc --auto` when `Auto`, and is skipped when `None`.
 - **`git`**: `git remote update --prune` (fetch refspecs from `branches`: `+refs/heads/<b>:refs/heads/<b>` for each
   pattern, plus `+refs/tags/*:refs/tags/*`. `excludeRefs` are deleted after the fetch.) `--progress` is forced. `gc`
-  follows the same policy on the single repository. Credentials come from `credentialsSecretRef`, mounted into a
-  `git credential-store` file that exists only for the pod's lifetime.
+  follows the same policy on the single repository. Credentials come from `credentialsSecretRef` (a `storage-mirror-git-*` Secret, also
+  checked by the agent), mounted into a `git credential-store` file that exists only for the pod's lifetime. Usernames
+  and passwords with control characters are refused, and the store line is built with URL userinfo escaping.
 
 ### 9.2 Batch, concurrency, retries, timeout
 
