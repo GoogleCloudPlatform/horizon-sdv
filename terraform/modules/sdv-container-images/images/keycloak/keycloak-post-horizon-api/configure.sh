@@ -39,7 +39,10 @@ wait_for_namespace() {
   done
 }
 
-npm install
+# @keycloak/keycloak-admin-client 26+ runs a postinstall that invokes pnpm (not in image).
+# Published tarballs are complete; lifecycle scripts are not needed at runtime.
+npm install --ignore-scripts
+
 node keycloak.mjs
 
 SECRET=$(tr -d '\n\r' <horizon-api-ci-client-secret)
