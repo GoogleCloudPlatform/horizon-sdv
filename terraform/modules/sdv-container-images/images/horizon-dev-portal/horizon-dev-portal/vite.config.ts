@@ -170,11 +170,25 @@ function horizonDocsDevApi(): Plugin {
         images: path.join(server.config.publicDir, 'docs-images'),
       };
       server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
+        const pathOnly = (req.url ?? '').split('?')[0];
+        // Vite serves public/ without auth, so the bundle must be reachable only through /api/docs,
+        // as in the proxy (isDocsStaticPath). Decoded and case-folded because the static server
+        // decodes URLs and Windows file systems ignore case.
+        let decodedPath = pathOnly;
+        try {
+          decodedPath = decodeURIComponent(pathOnly);
+        } catch {
+          // keep the raw path; the static server cannot resolve it either
+        }
+        const staticPath = path.posix.normalize(decodedPath.replace(/\\/g, '/')).toLowerCase();
+        if (/^\/+(bundled-docs|docs-images)(\/|$)/.test(staticPath)) {
+          sendJson(res, 404, { error: 'not found' });
+          return;
+        }
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           next();
           return;
         }
-        const pathOnly = (req.url ?? '').split('?')[0];
         const match = /\/api\/docs\/v1\/(files|images)\/(.+)$/.exec(pathOnly);
         if (!match) {
           next();
