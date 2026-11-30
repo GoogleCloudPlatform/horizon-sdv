@@ -27,7 +27,8 @@
 # /tmp/active-row names the row the tracker watches.
 # A predefined row keeps its url, branch, and file. enableGerritSupport chooses
 # its fetch-ref-spec: false skips Gerrit changes, true fetches them except meta
-# and robot-comments. AndroidCustom ignores that flag.
+# and robot-comments. The same true/false is stored on that row so the form can
+# open on it again. AndroidCustom ignores that flag.
 # The patch is written to /tmp/uploader-config-patch.json. An AndroidCustom
 # submit also writes that entry to /tmp/android-custom-saved.yaml so the form
 # shows it on the next open. The workflow log prints the previously active row
@@ -304,6 +305,7 @@ def main():
     repo_changed = False
     spec_changed = False
     predefined_spec = None
+    enabled = False
     if selection == "AndroidCustom":
         custom_repo_value = custom_repo(custom_text)
         repo_changed = custom_repo_changed(entries, custom_repo_value)
@@ -319,6 +321,8 @@ def main():
         )
     restart = (not same_row) or repo_changed or spec_changed
     chosen = apply_selection(entries, selection, custom_repo_value, restart, predefined_spec)
+    if selection != "AndroidCustom" and isinstance(chosen, dict):
+        chosen["enableGerritSupport"] = enabled
     write_patch(entries)
     write_restart_flag(restart)
     write_active_row(chosen)

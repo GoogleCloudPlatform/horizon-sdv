@@ -71,6 +71,7 @@
 {{- end }}
 {{- end }}
 {{- $savedRepo := dict }}
+{{- $liveActive := dict }}
 {{- $found := lookup "v1" "ConfigMap" .Values.horizonNamespace .Values.uploaderConfigMapName }}
 {{- $tableText := "" }}
 {{- if $found.data }}
@@ -78,6 +79,9 @@
 {{- end }}
 {{- if $tableText }}
 {{- range fromYamlArray $tableText }}
+{{- if .active }}
+{{- $liveActive = . }}
+{{- end }}
 {{- if eq .name "AndroidCustom" }}
 {{- $repo := .repo }}
 {{- if and $repo (index $repo "url") (index $repo "branch") (index $repo "file") (index $repo "fetch-ref-spec") }}
@@ -85,6 +89,23 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if $liveActive.name }}
+{{- if eq $liveActive.name "AndroidCustom" }}
+{{- $activeChoice = "AndroidCustom" }}
+{{- else }}
+{{- $liveBranch := "" }}
+{{- if $liveActive.repo }}
+{{- $liveBranch = index $liveActive.repo "branch" | default "" }}
+{{- end }}
+{{- if $liveBranch }}
+{{- $activeChoice = printf "%s (%s)" $liveActive.name $liveBranch }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $gerritValue := "false" }}
+{{- if and $liveActive.name (ne $liveActive.name "AndroidCustom") $liveActive.enableGerritSupport }}
+{{- $gerritValue = "true" }}
 {{- end }}
 {{- $shownName := $presetName }}
 {{- $showURL := .Values.uploaderConfig.manifestUrl }}
@@ -127,7 +148,7 @@ spec:
 {{- end }}
       - name: enableGerritSupport
         description: "Include Gerrit change refs when seeding this predefined row."
-        value: "false"
+        value: {{ $gerritValue | quote }}
         enum:
           - "false"
           - "true"
@@ -223,6 +244,38 @@ spec:
 {{ .Files.Get "scripts/set_active_uploader_config.py" | nindent 12 }}
             PY
             kubectl patch configmap "${UPLOADER_CONFIGMAP}" -n "${HORIZON_NAMESPACE}" --type merge --patch-file /tmp/uploader-config-patch.json
+            kubectl get workflowtemplate "${WORKFLOW_TEMPLATE}" -o json > /tmp/wft.json
+            python3 - << 'PY'
+            import json
+            import os
+            wft = json.load(open("/tmp/wft.json"))
+            params = wft.get("spec", {}).get("arguments", {}).get("parameters", [])
+
+            def index_of(name):
+                found = next((i for i, item in enumerate(params) if item.get("name") == name), None)
+                if found is None:
+                    raise SystemExit("ERROR: WorkflowTemplate is missing the %s parameter" % name)
+                return found
+
+            selection = os.environ.get("SELECTION", "").strip()
+            ops = [{
+                "op": "replace",
+                "path": "/spec/arguments/parameters/%d/value" % index_of("Android_Versions"),
+                "value": selection,
+            }]
+            if selection != "AndroidCustom":
+                flag = os.environ.get("ENABLE_GERRIT_SUPPORT", "false").strip().lower()
+                if flag not in ("true", "false"):
+                    flag = "false"
+                ops.append({
+                    "op": "replace",
+                    "path": "/spec/arguments/parameters/%d/value" % index_of("enableGerritSupport"),
+                    "value": flag,
+                })
+            json.dump(ops, open("/tmp/wft-form-defaults.patch.json", "w"))
+            print("patch form defaults selection=%r ops=%d" % (selection, len(ops)))
+            PY
+            kubectl patch workflowtemplate "${WORKFLOW_TEMPLATE}" --type json --patch-file /tmp/wft-form-defaults.patch.json
             if [[ -s /tmp/android-custom-saved.yaml ]]; then
               kubectl get workflowtemplate "${WORKFLOW_TEMPLATE}" -o json > /tmp/wft.json
               python3 - << 'PY'
