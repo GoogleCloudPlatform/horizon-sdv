@@ -965,6 +965,7 @@ function isCustomChoice(choice: string): boolean {
 const PREDEFINED_TEMPLATE_MARKER = '# predefined-template';
 const GERRIT_ENABLED_TEMPLATE_MARKER = '# gerrit-enabled-template';
 const ANDROID_CUSTOM_NOTE_MARKER = '# android-custom-note';
+const ANDROID_CUSTOM_NOTE_LEAD = 'Default configuration does not fetch gerrit changes during seed';
 const DESCRIPTION_MARKERS = [
   ANDROID_CUSTOM_NOTE_MARKER,
   PREDEFINED_TEMPLATE_MARKER,
@@ -1013,6 +1014,10 @@ function visibleParamDescription(description?: string): string | undefined {
       cut = at;
     }
   }
+  const lead = description.indexOf(ANDROID_CUSTOM_NOTE_LEAD);
+  if (lead >= 0 && lead < cut) {
+    cut = lead;
+  }
   const text = description.slice(0, cut).trim();
   return text || undefined;
 }
@@ -1027,9 +1032,28 @@ function gerritEnabledTemplate(description?: string): string {
   return markedSection(description, GERRIT_ENABLED_TEMPLATE_MARKER);
 }
 
-/** Guidance shown under Configuration when AndroidCustom is selected. */
+/** Guidance shown under Configuration when AndroidCustom is selected. Never the help tooltip. */
 function androidCustomNote(description?: string): string {
-  return markedSection(description, ANDROID_CUSTOM_NOTE_MARKER);
+  const marked = markedSection(description, ANDROID_CUSTOM_NOTE_MARKER);
+  if (marked) {
+    return marked;
+  }
+  if (!description) {
+    return '';
+  }
+  const at = description.indexOf(ANDROID_CUSTOM_NOTE_LEAD);
+  if (at < 0) {
+    return '';
+  }
+  let rest = description.slice(at);
+  let end = rest.length;
+  for (const marker of DESCRIPTION_MARKERS) {
+    const found = rest.indexOf(marker);
+    if (found >= 0 && found < end) {
+      end = found;
+    }
+  }
+  return rest.slice(0, end).trim();
 }
 
 /** Fill `name` and `branch` in the predefined template. url, file, and fetch-ref-spec stay as rendered. */
@@ -1043,6 +1067,20 @@ function configForChoice(template: string, choice: string): string {
     'branch',
     parsed.detail
   );
+}
+
+/** One repo block. Drops the other Gerrit template and any second `- name:` entry. */
+function singleRepoBlock(text: string): string {
+  let end = text.length;
+  for (const marker of DESCRIPTION_MARKERS) {
+    const at = text.indexOf(marker);
+    if (at > 0 && at < end) {
+      end = at;
+    }
+  }
+  const one = text.slice(0, end);
+  const secondName = one.indexOf('\n- name:');
+  return (secondName >= 0 ? one.slice(0, secondName) : one).trim();
 }
 
 function gerritSupportEnabled(
@@ -1109,8 +1147,8 @@ function submittedWorkflowParamValue(
   const template = gerritOn
     ? gerritEnabledTemplate(p.description) || predefinedTemplate(p.description)
     : predefinedTemplate(p.description);
-  const filled = configForChoice(template, chosen);
-  return { value: filled || (p.default ?? stored), readOnly: true };
+  const filled = singleRepoBlock(configForChoice(template, chosen));
+  return { value: filled || singleRepoBlock(p.default ?? stored), readOnly: true };
 }
 
 function SubmitDialog({
