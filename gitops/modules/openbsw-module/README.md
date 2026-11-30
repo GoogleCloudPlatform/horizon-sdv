@@ -80,10 +80,9 @@ The READMEs linked below describe the Jenkins jobs. Portal names and defaults ar
 | Portal parameter | Workflow default | Jenkins |
 |------------------|------------------|---------|
 | `imageTag` | `argowf-latest` | Seed Workloads tag `OPENBSW_IMAGE_TAG` |
-| `noPush` on `openbsw-builder-image` | `true`, so the image stays local (same as Jenkins). Passed to `common-docker-image-build` as `dryRun`. The image build inside `openbsw-bsw-builder` always pushes | `NO_PUSH`, default `true` |
+| `noPush` on `openbsw-builder-image` | `true`, so the image stays local (same as Jenkins). Passed to `common-docker-image-build` as `dryRun`. The image is only published when `openbsw-builder-image` is started with `noPush=false`; `openbsw-bsw-builder` never builds it | `NO_PUSH`, default `true` |
 | `storageBucketDestination` left empty | `gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>` | `gs://<bucket>/OpenBSW/Builds/BSW_Builder/<BUILD_NUMBER>` |
 | `dockerArtifactPathName` | workflow parameter, default `horizon-sdv/openbsw-builder` | system variable `OPENBSW_BUILD_DOCKER_ARTIFACT_PATH_NAME` |
-| `forceImageBuild` | `false`. `true` rebuilds the builder image inside `openbsw-bsw-builder` before the build | the image is built by the Docker Image Template job |
 | `submittedBy` | Horizon API sets the signed-in user | Jenkins records the user who started the job |
 | `geminiCommandLine` | `gemini --yolo --output-format json`. The model comes from chart value `bswBuilder.geminiModel` (`GEMINI_MODEL`). Only `gemini` followed by plain options is accepted, because the command line is evaluated in the elevated `ai-review` pod | `gemini --model <GEMINI_MODEL> --yolo --output-format json`, any command line |
 
@@ -93,9 +92,9 @@ Jenkins job details: [BSW Builder](../../../workloads/openbsw/pipelines/builds/b
 
 `openbsw-bsw-builder` runs these steps:
 
-1. `check-image`, then `build-image` (via `openbsw-builder-image`) when the `imageTag` image is missing or `forceImageBuild` is `true`. The image build mints its own git credentials.
-2. `prepare-pipeline-git-creds` (when `config.scm.authMethod` is `app` or `userpass`), after `build-image` succeeded or was skipped. It writes the same per-workflow Secret as the image build, so it must not overlap it, and the GitHub App token is then fresh for `fetch-pipeline`.
-3. `fetch-pipeline`: copies the Horizon repo (the module's own `repo.url` / `repo.revision`, the same ones the chart is synced from, so templates and scripts stay on one revision) onto the per-workflow volume `bsw-workspace` (`standard-rwo`, 50Gi, deleted on completion). The volume is ReadWriteOnce and reattaches to whichever node the next step lands on.
+1. `check-image`: fails when the `imageTag` image is missing, with the hint to run `openbsw-builder-image` with `noPush=false`. The build workflow never builds or publishes the image.
+2. `prepare-pipeline-git-creds` (when `config.scm.authMethod` is `app` or `userpass`), in parallel with `check-image`. `fetch-pipeline` waits for both.
+3. `fetch-pipeline`: copies the Horizon repo (the module's own `repo.url` / `repo.revision`, the same ones the chart is synced from, so templates and scripts stay on one revision) onto the per-workflow volume `bsw-workspace` (`standard-rwo`, 50Gi, deleted on completion). The volume is ReadWriteOnce. The later steps prefer the node `fetch-pipeline` ran on (see Scheduling), so it normally stays attached to one node.
 4. `build`: `bsw_initialise.sh`, then each Jenkins stage via `bsw_build.sh` in one pod, as user `builder`.
 5. `ai-review`: on build failure when `enableGeminiAiAssistant` is `true`. Runs `workloads/common/agentic-ai/gemini/run_ai_review.sh` with `AI_REVIEW_RUNTIME=aiReviewRuntime` (default `agy`, the Google Antigravity SDK, as for the AAOS builder). Skill: `workloads/common/agentic-ai/antigravity/skills/openbsw/SKILL.md`.
 6. `storage`: `bsw_storage.sh` to `gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>` unless `storageBucketDestination` is set.
@@ -163,16 +162,31 @@ spec:
               matchExpressions:
                 - key: openbsw_pod
                   operator: Exists
+                - key: workflows.argoproj.io/workflow
+                  operator: NotIn
+                  values: ["{{workflow.name}}"]
             topologyKey: kubernetes.io/hostname
+      podAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: workflows.argoproj.io/workflow
+                    operator: In
+                    values: ["{{workflow.name}}"]
+              topologyKey: kubernetes.io/hostname
 ```
 
 `argo-workflows/templates/_helpers.tpl` defines `openbsw.templateDefaults` for that block. The same selector and tolerations are in the `openbsw-workflow-scheduling` ConfigMap.
 
-Every pod on the pool carries `openbsw_pod` and refuses a node that already runs an `openbsw_pod` pod. The Jenkins OpenBSW pods use the same label and rule, so an Argo pod and a Jenkins pod do not share a node either. Resource requests and limits are capacity settings and do not reserve the node, so they keep working if the pool machine type changes. `safe-to-evict: "false"` stops a scale-down from killing a build, test or development instance.
+Every pod on the pool carries `openbsw_pod` and refuses a node that runs an `openbsw_pod` pod of another workflow (`workflows.argoproj.io/workflow` `NotIn` the own `{{workflow.name}}`). Pods of the same workflow may share a node and prefer it (`preferredDuringScheduling` pod affinity on the same label), so the pod-per-step steps of one build, including the parallel `check-image` and `prepare-pipeline-git-creds`, do not each hold a machine. Jenkins OpenBSW pods have no workflow label and the same `openbsw_pod` rule, so an Argo pod and a Jenkins pod still do not share a node. Resource requests and limits are capacity settings and do not reserve the node, so they keep working if the pool machine type changes. `safe-to-evict: "false"` stops a scale-down from killing a build, test or development instance.
 
-`openbsw-builder-image` calls `common-docker-image-build` with `openbswPool=true`, which sets the same node selector, toleration and anti-affinity on the BuildKit pod.
+The pod affinity only sees running pods, so it does not hold together steps that run one after another. In `openbsw-bsw-builder` each step therefore also gets a `podSpecPatch` with a preferred node affinity (weight 100) on `kubernetes.io/hostname`: `fetch-pipeline` prefers the node of `check-image` (`{{tasks.check-image.hostNodeName}}`), and every later step the node of `fetch-pipeline`. The preference is not required, so a step still runs when that node is gone or another workflow took it between two steps (the anti-affinity then keeps it off), instead of staying Pending.
 
-| Workflow | Pool | Privileged | Host `/lib/modules` | Own node |
+`openbsw-builder-image` calls `common-docker-image-build` with `openbswPool=true`, which sets the same node selector, toleration, anti-affinity (including the own-workflow exception) and pod affinity on the BuildKit pod.
+
+| Workflow | Pool | Privileged | Host `/lib/modules` | Own node (shared by the pods of one workflow) |
 |----------|------|------------|---------------------|----------|
 | `openbsw-bsw-builder` | OpenBSW | yes (`build`, `retain`) | read-only | yes |
 | `openbsw-builder-image` | OpenBSW | yes (BuildKit sidecar) | no | yes |

@@ -58,7 +58,8 @@ serviceAccountName: workflow-executor
 # broad project roles, so no other step uses it.
 aiReviewServiceAccountName: workflow-executor-elevated
 # OnWorkflowCompletion keeps completed step pods until the workflow ends, so their logs
-# stay live in the portal. The RWO workspace reattaches to whichever node the next step lands on.
+# stay live in the portal. Completed pods do not count for pod affinity, so openbsw-bsw-builder
+# steps prefer the node of fetch-pipeline (openbsw.sameNode).
 podGcStrategy: OnWorkflowCompletion
 # Seconds after completion before the Workflow object is deleted. Empty keeps it.
 workflowTtlSecondsAfterCompletion:
@@ -245,11 +246,7 @@ bswBuilder:
       description: "Compiler toolchain (TOOLCHAIN)."
     - name: imageTag
       value: argowf-latest
-      description: "openbsw-builder image tag to build with."
-    - name: forceImageBuild
-      value: "false"
-      enum: ["true", "false"]
-      description: "When true, rebuild the openbsw-builder image (openbsw-builder-image defaults) before the build."
+      description: "openbsw-builder image tag to build with. Must exist: publish it with openbsw-builder-image and noPush=false."
     - name: cmakeSyncJobs
       value: "7"
       description: "Parallel cmake jobs (-j)."

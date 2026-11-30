@@ -311,6 +311,15 @@ def check_workflows():
             term = defaults["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"][0]
             if term["topologyKey"] != "kubernetes.io/hostname" or term["labelSelector"]["matchExpressions"][0]["key"] != "openbsw_pod":
                 fail(f"{name} pods need required anti-affinity on openbsw_pod per node")
+            # Pods of one workflow (pod per step) must be able to share a node.
+            own = term["labelSelector"]["matchExpressions"][1]
+            if own != {"key": "workflows.argoproj.io/workflow", "operator": "NotIn", "values": ["{{workflow.name}}"]}:
+                fail(f"{name} anti-affinity must exclude only pods of other workflows, got {own}")
+            prefer = defaults["affinity"]["podAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"][0]
+            prefer_expr = prefer["podAffinityTerm"]["labelSelector"]["matchExpressions"][0]
+            if prefer["podAffinityTerm"]["topologyKey"] != "kubernetes.io/hostname" or prefer_expr != {
+                "key": "workflows.argoproj.io/workflow", "operator": "In", "values": ["{{workflow.name}}"]}:
+                fail(f"{name} pods must prefer the node of their own workflow")
         if template["spec"].get("serviceAccountName") != "workflow-executor":
             fail(f"{name} must run as workflow-executor; only ai-review uses the elevated account")
 
@@ -337,38 +346,53 @@ def check_workflows():
         if len(name_mapping) != 1 or name_mapping[0]["src"].get("dataKey") != "body.submittedBy" or name_mapping[0]["src"].get("value") != "":
             fail(f"{sensor_name} must map body.submittedBy (default \"\") to {SUBMITTED_BY_NAME_DEST}")
 
-    # build-defaults mints {{workflow.uid}}-pipeline-git-creds itself, so the builder's own creds task must
-    # run after build-image: no overlapping writes, and a token that is fresh when fetch-pipeline starts.
     def dag_tasks(template, name):
         dag = next(t for t in template["spec"]["templates"] if t["name"] == name)["dag"]
         return {task["name"]: task for task in dag["tasks"]}
 
+    # The image is only published by openbsw-builder-image with noPush=false: no nested build.
     main = dag_tasks(templates["openbsw-bsw-builder"], "main")
-    if main["prepare-pipeline-git-creds"].get("depends") != "build-image.Succeeded || build-image.Skipped":
-        fail("prepare-pipeline-git-creds must depend on build-image.Succeeded || build-image.Skipped")
-    if "prepare-pipeline-git-creds.Succeeded" not in main["fetch-pipeline"]["depends"]:
-        fail("fetch-pipeline must wait for prepare-pipeline-git-creds")
-    # The workflow-level mutex only covers standalone image runs. build-defaults is called from
-    # openbsw-bsw-builder through templateRef, so it needs the same mutex at template level.
+    if "build-image" in main:
+        fail("openbsw-bsw-builder must not build the image; check-image fails when it is missing")
+    if "depends" in main["prepare-pipeline-git-creds"]:
+        fail("prepare-pipeline-git-creds in openbsw-bsw-builder must not wait for another task")
+    for needed in ("prepare-pipeline-git-creds.Succeeded", "check-image.Succeeded"):
+        if needed not in main["fetch-pipeline"]["depends"]:
+            fail(f"fetch-pipeline must wait for {needed}")
     image_spec = templates["openbsw-builder-image"]["spec"]
-    workflow_mutex = image_spec["synchronization"]["mutex"]["name"]
-    build_defaults = next(t for t in image_spec["templates"] if t["name"] == "build-defaults")
-    if build_defaults.get("synchronization", {}).get("mutex", {}).get("name") != workflow_mutex:
-        fail("build-defaults must lock the same mutex as the openbsw-builder-image workflow")
-    if "synchronization" in next(t for t in image_spec["templates"] if t["name"] == "build"):
-        fail("the build entrypoint must not lock again: the workflow-level mutex already covers it")
-    image_tasks = dag_tasks(templates["openbsw-builder-image"], "build-defaults")
+    if image_spec.get("synchronization", {}).get("mutex", {}).get("name") != "openbsw-builder-image":
+        fail("openbsw-builder-image must lock the workflow-level mutex")
+    if [t["name"] for t in image_spec["templates"]] != ["build"]:
+        fail("openbsw-builder-image must only have the build entrypoint (no build-defaults)")
+    image_tasks = dag_tasks(templates["openbsw-builder-image"], "build")
     if "depends" in image_tasks["prepare-pipeline-git-creds"]:
         fail("prepare-pipeline-git-creds in the image build must run first")
     if image_tasks["build-image"]["depends"] != "prepare-pipeline-git-creds.Succeeded":
         fail("the image build must wait for its git credentials")
 
     steps = {t["name"]: t for t in templates["openbsw-bsw-builder"]["spec"]["templates"]}
+    # Steps run one after another, so each one prefers the node of an earlier step (hostNodeName).
+    for task_name, task in main.items():
+        if task_name in ("check-image", "prepare-pipeline-git-creds"):
+            continue
+        anchor = "check-image" if task_name == "fetch-pipeline" else "fetch-pipeline"
+        node_args = [p["value"] for p in task.get("arguments", {}).get("parameters", []) if p["name"] == "node"]
+        if node_args != [f"{{{{tasks.{anchor}.hostNodeName}}}}"]:
+            fail(f"{task_name} must pass node={{{{tasks.{anchor}.hostNodeName}}}}, got {node_args}")
+        patch = json.loads(steps[task["template"]]["podSpecPatch"])
+        preferred = patch["affinity"]["nodeAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"][0]
+        if preferred["preference"]["matchExpressions"][0] != {
+            "key": "kubernetes.io/hostname", "operator": "In", "values": ["{{inputs.parameters.node}}"]}:
+            fail(f"{task['template']} must prefer the node passed as input node")
     check_image = steps["check-image"]["script"]
     if check_image["image"] != "gcr.io/google.com/cloudsdktool/google-cloud-cli:slim" or "@sha256:" in check_image["image"]:
         fail(f"check-image must use the moving Cloud SDK tag, got {check_image['image']}")
     if "resources" not in check_image:
         fail("check-image must set resources")
+    if "openbsw-builder-image" not in check_image["source"] or "noPush=false" not in check_image["source"] or "exit 1" not in check_image["source"]:
+        fail("check-image must fail with a hint to run openbsw-builder-image with noPush=false")
+    if "forceImageBuild" in str(templates["openbsw-bsw-builder"]["spec"]["arguments"]["parameters"]):
+        fail("forceImageBuild was removed from openbsw-bsw-builder")
     fail_step = steps["fail-workflow"]["container"]
     if "openbsw-builder" in fail_step["image"] or "resources" not in fail_step:
         fail(f"fail-workflow must use a small image and set resources, got {fail_step['image']}")
@@ -381,13 +405,11 @@ def check_workflows():
     image_params = {p["name"]: p["value"] for p in image_spec["arguments"]["parameters"]}
     if image_params.get("noPush") != "true" or "dryRun" in image_params:
         fail("openbsw-builder-image must expose noPush, default true (Jenkins NO_PUSH)")
-    for template_name, push in (("build", "{{workflow.parameters.noPush}}"), ("build-defaults", "false")):
-        task = dag_tasks(templates["openbsw-builder-image"], template_name)["build-image"]
-        args = {p["name"]: p["value"] for p in task["arguments"]["parameters"]}
-        if args.get("openbswPool") != "true":
-            fail(f"openbsw-builder-image {template_name} must pass openbswPool=true")
-        if args.get("dryRun") != push:
-            fail(f"openbsw-builder-image {template_name} must pass dryRun={push}, got {args.get('dryRun')}")
+    args = {p["name"]: p["value"] for p in image_tasks["build-image"]["arguments"]["parameters"]}
+    if args.get("openbswPool") != "true":
+        fail("openbsw-builder-image must pass openbswPool=true")
+    if args.get("dryRun") != "{{workflow.parameters.noPush}}":
+        fail(f"openbsw-builder-image must pass dryRun={{{{workflow.parameters.noPush}}}}, got {args.get('dryRun')}")
     if "ai-review" not in run(["helm", "template", str(CHART / "argo-workflows"), "--set", "cloud.project=p1", *PIPELINE_REPO_SET]):
         fail("openbsw-bsw-builder must render the ai-review step")
     for missing in ("pipelineRepo.url", "pipelineRepo.revision"):

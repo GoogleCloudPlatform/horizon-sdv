@@ -16,7 +16,8 @@
 # Argo WorkflowTemplate for the OpenBSW builder image (Jenkins: OpenBSW/Environment/Docker Image Template).
 # Builds workloads/openbsw/pipelines/environment/docker_image_template/Dockerfile and pushes it to
 # <region>-docker.pkg.dev/<project>/horizon-sdv/openbsw-builder:<imageTag>.
-# Also called by openbsw-bsw-builder (template build-defaults) when the builder image is missing.
+# The image is only published by running this workflow with noPush=false; openbsw-bsw-builder
+# fails when the image is missing.
 # Argo Events: Sensor webhook-<workflowTemplateName> (sensors.yaml).
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate

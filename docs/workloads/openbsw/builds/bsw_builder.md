@@ -125,7 +125,7 @@ Specifies the name of the Docker image to be used when running this job.
 
 The Jenkins default is the `Seed Workloads` tag `OPENBSW_IMAGE_TAG`. Users may override it with a tag that describes the Linux distribution and toolchain versions.
 
-The portal workflow `openbsw-bsw-builder` uses `imageTag`, default `argowf-latest`. Set `forceImageBuild` to `true` to rebuild that image before the build.
+The portal workflow `openbsw-bsw-builder` uses `imageTag`, default `argowf-latest`. The image must already exist. If it is missing, the workflow stops at `check-image`: run `openbsw-builder-image` with `noPush=false` and the same `imageTag`, then start the build again.
 
 ### `CMAKE_SYNC_JOBS`
 
