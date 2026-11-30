@@ -125,7 +125,7 @@ Specifies the name of the Docker image to be used when running this job.
 
 The Jenkins default is the `Seed Workloads` tag `OPENBSW_IMAGE_TAG`. Users may override it with a tag that describes the Linux distribution and toolchain versions.
 
-The portal workflow `openbsw-bsw-builder` uses `imageTag`, default `argowf-latest`. Set `forceImageBuild` to `true` to rebuild that image before the build.
+The portal workflow `openbsw-bsw-builder` uses `imageTag`, default `argowf-latest`. The image must already exist. If it is missing, the workflow stops at `check-image`: run `openbsw-builder-image` with `noPush=false` and the same `imageTag`, then start the build again.
 
 ### `CMAKE_SYNC_JOBS`
 
@@ -236,6 +236,8 @@ Define storage solution used to push artifacts.
 
 Currently `GCS_BUCKET` default pushes to GCS bucket, if empty then nothing will be stored.
 
+The portal workflow `openbsw-bsw-builder` uses `openbswArtifactStorageSolution`, with the same default.
+
 ### `STORAGE_BUCKET_DESTINATION`
 
 Lets you override the default artifact storage destination. If not set, the build derives it automatically, for example:
@@ -263,7 +265,7 @@ Use this to specify settings such as the [Gemini model](https://ai.google.dev/ge
 `--debug` to include debug output.
 Note: Prompts are piped via `stdin` and output is redirected to a JSON file. Antigravity does not read this parameter.
 
-On the portal workflow this setting is chart value `bswBuilder.geminiCommandLine` (`gemini --yolo --output-format json`) in `gitops/modules/openbsw-module/argo-workflows/values.yaml`. The submit form omits it.
+The portal workflow `openbsw-bsw-builder` uses `geminiCommandLine`, default `gemini --yolo --output-format json`; the model comes from `GEMINI_MODEL`. It accepts only `gemini` followed by plain options (letters, digits and `. _ = : / -`), because the AI review step runs with elevated permissions.
 
 ### `AI_REVIEW_RUNTIME`
 

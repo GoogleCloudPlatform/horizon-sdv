@@ -18,6 +18,13 @@ Include under spec.templateDefaults:
 
   templateDefaults:
 {{ include "openbsw.templateDefaults" . | nindent 4 }}
+
+Every pod carries openbsw_pod and refuses a node that runs an openbsw_pod pod of another workflow
+(or of Jenkins, which has no workflows.argoproj.io/workflow label). Pods of the same workflow may
+share a node, and prefer to: a workflow that runs steps in parallel (pod per step) then holds one
+machine, not one per step. Argo sets workflows.argoproj.io/workflow on every pod and substitutes
+{{workflow.name}} in the template before the pod is created.
+Resource requests are capacity settings only; they do not reserve the node.
 */}}
 {{- define "openbsw.templateDefaults" -}}
 metadata:
@@ -25,22 +32,66 @@ metadata:
     cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
   labels:
     horizon-sdv.io/openbsw-workflow: "true"
+    openbsw_pod: "true"
 nodeSelector:
   workloadLabel: {{ .Values.nodeSelector.workloadLabel | quote }}
   cloud.google.com/gke-nodepool: {{ .Values.nodePool.name | quote }}
 tolerations:
 {{ .Values.tolerations | toYaml }}
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+            - key: openbsw_pod
+              operator: Exists
+            - key: workflows.argoproj.io/workflow
+              operator: NotIn
+              values:
+                - '{{ "{{" }}workflow.name{{ "}}" }}'
+        topologyKey: kubernetes.io/hostname
+  podAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: workflows.argoproj.io/workflow
+                operator: In
+                values:
+                  - '{{ "{{" }}workflow.name{{ "}}" }}'
+          topologyKey: kubernetes.io/hostname
 {{- end -}}
 
 {{/*
-Workflow pod ServiceAccount: workflow-executor-elevated when useElevatedWorkflowIam, else serviceAccountName.
+Template fields that place a step on the node of an earlier step of the same workflow. The pod
+affinity in openbsw.templateDefaults only sees running pods, so it does not keep steps that run one
+after another together. The caller passes the node as input "node", e.g.
+{{tasks.fetch-pipeline.hostNodeName}}. Preferred, not required: if that node is gone, or another
+workflow took it between two steps, the step runs elsewhere instead of staying Pending.
+Usage: include "openbsw.sameNode" . | nindent 2  (under a template without inputs; a template with
+inputs declares parameter "node" itself and includes openbsw.sameNodePodSpecPatch)
 */}}
-{{- define "openbsw.workflowServiceAccountName" -}}
-{{- if .Values.useElevatedWorkflowIam -}}
-workflow-executor-elevated
-{{- else -}}
-{{- .Values.serviceAccountName | default "workflow-executor" -}}
+{{- define "openbsw.sameNode" -}}
+inputs:
+  parameters:
+    - name: node
+{{ include "openbsw.sameNodePodSpecPatch" . }}
 {{- end -}}
+
+{{- define "openbsw.sameNodePodSpecPatch" -}}
+podSpecPatch: '{"affinity":{"nodeAffinity":{"preferredDuringSchedulingIgnoredDuringExecution":[{"weight":100,"preference":{"matchExpressions":[{"key":"kubernetes.io/hostname","operator":"In","values":["{{ "{{" }}inputs.parameters.node{{ "}}" }}"]}]}}]}}}'
+{{- end -}}
+
+{{/*
+DAG task argument for openbsw.sameNode.
+Usage: include "openbsw.sameNodeArgument" "<task>" | nindent 8  (under a DAG task)
+*/}}
+{{- define "openbsw.sameNodeArgument" -}}
+arguments:
+  parameters:
+    - name: node
+      value: '{{ "{{" }}tasks.{{ . }}.hostNodeName{{ "}}" }}'
 {{- end -}}
 
 {{/*
@@ -48,7 +99,7 @@ Common WorkflowTemplate spec fields: archiveLogs, ServiceAccount, podGC, TTL.
 */}}
 {{- define "openbsw.workflowSpecCommon" -}}
 archiveLogs: true
-serviceAccountName: {{ include "openbsw.workflowServiceAccountName" . | quote }}
+serviceAccountName: {{ .Values.serviceAccountName | default "workflow-executor" | quote }}
 {{- if .Values.podGcStrategy }}
 podGC:
   strategy: {{ .Values.podGcStrategy | quote }}
@@ -113,7 +164,9 @@ WorkflowTemplate spec.arguments.parameters: horizonSubmittedFrom, then each entr
 {{/*
 Webhook Sensor for one WorkflowTemplate. Webhook body fields map to spec.arguments.parameters by
 position, so the mapping is generated from the same list as the WorkflowTemplate parameters.
-Missing body fields fall back to the WorkflowTemplate default.
+Missing body fields fall back to the WorkflowTemplate default. body.submittedBy (the caller's
+username) also goes to the display-only annotation horizon-sdv.io/submitted-by-name, so the
+Developer Portal lists runs by username; horizon-sdv.io/submitted-by stays the owner (token subject).
 Usage: include "openbsw.webhookSensor" (dict "root" . "name" <template name> "generateName" <prefix> "params" <list>)
 */}}
 {{- define "openbsw.webhookSensor" -}}
@@ -170,6 +223,11 @@ spec:
               dest: metadata.annotations.horizon-sdv\.io/submitted-by
             - src:
                 dependencyName: webhook-dep
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
+            - src:
+                dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedFrom
               dest: metadata.labels.horizon-sdv\.io/submitted-from
             - src:
@@ -201,9 +259,8 @@ True when the pipeline repo needs per-workflow credentials (GitHub App or user/p
 {{/*
 DAG task (or step) that mints the per-workflow {{workflow.uid}}-pipeline-git-creds Secret.
 Usage: include "openbsw.prepareGitCredsTask" (dict "root" . "depends" "<expression>" "when" "<expression>")
-depends and when are optional. openbsw-bsw-builder sets depends so this task never overlaps the creds
-task that the image build runs inside build-defaults (same Secret name, same workflow uid). The MTK
-Connect exit handlers set when, and mint again because a GitHub App token expires after an hour.
+depends and when are optional. The MTK Connect exit handlers set when, and mint again because a
+GitHub App token expires after an hour.
 */}}
 {{- define "openbsw.prepareGitCredsTask" -}}
 {{- $root := .root -}}
