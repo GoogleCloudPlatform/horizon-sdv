@@ -16,11 +16,11 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
 
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -391,7 +391,7 @@ func statusChanged(old, new smv1.StorageMirrorStatus, now time.Time) bool {
 	if n.CurrentRun != nil {
 		n.CurrentRun.Progress = nil
 	}
-	if fmt.Sprintf("%+v", stripTimes(o)) != fmt.Sprintf("%+v", stripTimes(n)) {
+	if !apiequality.Semantic.DeepEqual(stripTimes(o), stripTimes(n)) {
 		return true
 	}
 	if (op == nil) != (np == nil) {
