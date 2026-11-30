@@ -57,4 +57,4 @@ activeDeadlineSeconds:
   delete: 21600
 ttlSecondsAfterSuccess: 86400
 ttlSecondsAfterFailure: 259200
-busyboxImage: busybox:stable
+busyboxImage: busybox:1.36
