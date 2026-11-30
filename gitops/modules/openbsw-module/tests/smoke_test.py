@@ -364,6 +364,10 @@ def check_workflows():
         fail("openbsw-builder-image must lock the workflow-level mutex")
     if [t["name"] for t in image_spec["templates"]] != ["build"]:
         fail("openbsw-builder-image must only have the build entrypoint (no build-defaults)")
+    # Workflow-level podMetadata also labels the BuildKit pod of common-docker-image-build, so a
+    # BSW Builder pod (or Jenkins) never lands on the node of a running image build.
+    if image_spec.get("podMetadata", {}).get("labels", {}).get("openbsw_pod") != "true":
+        fail("openbsw-builder-image must label every pod openbsw_pod=true through spec.podMetadata")
     image_tasks = dag_tasks(templates["openbsw-builder-image"], "build")
     if "depends" in image_tasks["prepare-pipeline-git-creds"]:
         fail("prepare-pipeline-git-creds in the image build must run first")

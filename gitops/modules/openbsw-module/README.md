@@ -184,7 +184,7 @@ Every pod on the pool carries `openbsw_pod` and refuses a node that runs an `ope
 
 The pod affinity only sees running pods, so it does not hold together steps that run one after another. In `openbsw-bsw-builder` each step therefore also gets a `podSpecPatch` with a preferred node affinity (weight 100) on `kubernetes.io/hostname`: `fetch-pipeline` prefers the node of `check-image` (`{{tasks.check-image.hostNodeName}}`), and every later step the node of `fetch-pipeline`. The preference is not required, so a step still runs when that node is gone or another workflow took it between two steps (the anti-affinity then keeps it off), instead of staying Pending.
 
-`openbsw-builder-image` calls `common-docker-image-build` with `openbswPool=true`, which sets the same node selector, toleration, anti-affinity (including the own-workflow exception) and pod affinity on the BuildKit pod.
+`openbsw-builder-image` calls `common-docker-image-build` with `openbswPool=true`, which sets the same node selector, toleration, anti-affinity (including the own-workflow exception) and pod affinity on the BuildKit pod. `openbsw-builder-image` also sets `spec.podMetadata.labels.openbsw_pod: "true"`, so the BuildKit pod, which comes from the ClusterWorkflowTemplate, carries the label too: a BSW Builder or Jenkins pod never lands on the node of a running image build.
 
 | Workflow | Pool | Privileged | Host `/lib/modules` | Own node (shared by the pods of one workflow) |
 |----------|------|------------|---------------------|----------|

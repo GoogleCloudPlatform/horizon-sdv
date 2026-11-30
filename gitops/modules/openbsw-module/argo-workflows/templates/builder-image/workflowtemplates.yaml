@@ -32,6 +32,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "8"
 spec:
   entrypoint: build
+  podMetadata:
+    labels:
+      openbsw_pod: "true"
 {{- include "openbsw.workflowSpecCommon" . | nindent 2 }}
 {{- if .Values.builderImage.concurrencyMutexName }}
   synchronization:
