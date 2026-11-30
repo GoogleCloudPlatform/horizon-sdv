@@ -139,10 +139,7 @@ spec:
         description: |
           Read-only unless Android_Versions is AndroidCustom.
           # android-custom-note
-          Default configuration does not fetch gerrit changes during seed,
-          due to significant impact on the workflow execution time.
-          Depending on the actual demand for gerrit support,
-          use one of the below recommendations in the config.
+          Default configuration does not fetch gerrit changes during seed, due to significant impact on the workflow execution time. Depending on the actual demand for gerrit support, use one of the below recommendations in the config.
           Recommended options to fetch gerrit changes during seed:
           ^refs/changes/*/meta
           ^refs/changes/*/robot-comments
