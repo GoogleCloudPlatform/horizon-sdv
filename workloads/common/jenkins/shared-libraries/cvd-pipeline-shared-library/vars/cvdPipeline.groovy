@@ -81,6 +81,8 @@ def call(Map config = [:]) {
     metadata:
       annotations:
         cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+      labels:
+        aaos_pod: "true"
     spec:
       serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}
       nodeSelector:
@@ -90,6 +92,14 @@ def call(Map config = [:]) {
           operator: Equal
           value: android
           effect: NoSchedule
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                - key: aaos_pod
+                  operator: Exists
+              topologyKey: kubernetes.io/hostname
       containers:
       - name: builder
         image: ${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${ANDROID_BUILD_DOCKER_ARTIFACT_PATH_NAME}:latest
