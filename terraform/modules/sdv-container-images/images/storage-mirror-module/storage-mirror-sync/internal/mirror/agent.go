@@ -21,6 +21,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"storage-mirror-sync/internal/catalog"
 	"storage-mirror-sync/internal/progress"
@@ -283,21 +285,23 @@ func (a *Agent) setupCredentials() error {
 	if dir == "" || a.Cfg.Kind != "git" {
 		return nil
 	}
+	if !strings.HasPrefix(a.Cfg.GitCredentialsSecret, gitCredentialsSecretPrefix) {
+		return fmt.Errorf("credentials Secret name must start with %s", gitCredentialsSecretPrefix)
+	}
 	user, err1 := os.ReadFile(filepath.Join(dir, "username"))
 	pass, err2 := os.ReadFile(filepath.Join(dir, "password"))
 	if err1 != nil || err2 != nil {
 		return fmt.Errorf("credentials Secret must have username and password keys")
 	}
+	line, err := credentialLine(a.Cfg.GitURL, strings.TrimSpace(string(user)), strings.TrimSpace(string(pass)))
+	if err != nil {
+		return err
+	}
 	home, err := os.MkdirTemp("", "sm-git-")
 	if err != nil {
 		return err
 	}
-	host := strings.TrimPrefix(a.Cfg.GitURL, "https://")
-	if i := strings.IndexByte(host, '/'); i >= 0 {
-		host = host[:i]
-	}
 	store := filepath.Join(home, "credentials")
-	line := fmt.Sprintf("https://%s:%s@%s\n", urlEscape(strings.TrimSpace(string(user))), urlEscape(strings.TrimSpace(string(pass))), host)
 	if err := os.WriteFile(store, []byte(line), 0o600); err != nil {
 		return err
 	}
@@ -309,9 +313,19 @@ func (a *Agent) setupCredentials() error {
 	return nil
 }
 
-func urlEscape(s string) string {
-	r := strings.NewReplacer("%", "%25", "@", "%40", ":", "%3A", "/", "%2F")
-	return r.Replace(s)
+// gitCredentialsSecretPrefix matches GitCredentialsSecretPrefix of the controller API.
+const gitCredentialsSecretPrefix = "storage-mirror-git-"
+
+// credentialLine returns the git credential store line for the host of rawURL.
+func credentialLine(rawURL, user, pass string) (string, error) {
+	if strings.ContainsFunc(user+pass, unicode.IsControl) {
+		return "", fmt.Errorf("credentials must not contain control characters")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return "", fmt.Errorf("git url must be https://host/... without user information")
+	}
+	return "https://" + url.UserPassword(user, pass).String() + "@" + u.Host + "\n", nil
 }
 
 func (a *Agent) initRepo(ctx context.Context) error {

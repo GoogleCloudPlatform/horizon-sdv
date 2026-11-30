@@ -43,6 +43,8 @@ type Config struct {
 
 	GitURL      string
 	GitBranches []string
+	// GitCredentialsSecret is the name of the mounted credentials Secret.
+	GitCredentialsSecret string
 	// GitCredentialsDir holds username and password files when a credentials Secret is mounted.
 	GitCredentialsDir string
 
@@ -93,6 +95,7 @@ func FromEnv(getenv func(string) string) Config {
 		ManifestFile:           strings.TrimSpace(getenv("SM_MANIFEST_FILE")),
 		SyncJobs:               atoi(getenv("SM_SYNC_JOBS")),
 		GitURL:                 strings.TrimSpace(getenv("SM_GIT_URL")),
+		GitCredentialsSecret:   strings.TrimSpace(getenv("SM_GIT_CREDENTIALS_SECRET")),
 		GitBranches:            csv(getenv("SM_GIT_BRANCHES")),
 		LFS:                    strings.ToLower(strings.TrimSpace(getenv("SM_LFS"))),
 		PruneRefs:              csv(getenv("SM_PRUNE_REFS")),

@@ -226,6 +226,9 @@ func BuildMirror(req CreateRequest, namespace string) (*smv1.StorageMirror, erro
 		m.Spec.Kind = smv1.KindGit
 		m.Spec.Git = &smv1.GitSpec{URL: req.Git.URL, Branches: req.Git.Branches}
 		if req.Git.CredentialsSecretName != "" {
+			if !strings.HasPrefix(req.Git.CredentialsSecretName, smv1.GitCredentialsSecretPrefix) || !dnsLabel.MatchString(req.Git.CredentialsSecretName) {
+				return nil, fmt.Errorf("git.credentialsSecretName must be a DNS-1123 label starting with %s", smv1.GitCredentialsSecretPrefix)
+			}
 			m.Spec.Git.CredentialsSecretRef = &smv1.SecretRef{Name: req.Git.CredentialsSecretName}
 		}
 	default:

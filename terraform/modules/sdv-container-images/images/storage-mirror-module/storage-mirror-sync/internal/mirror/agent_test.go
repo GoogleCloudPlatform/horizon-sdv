@@ -278,3 +278,46 @@ func TestGitBranchSubset(t *testing.T) {
 		t.Fatalf("refs:\n%s", refs)
 	}
 }
+
+func TestCredentialLine(t *testing.T) {
+	line, err := credentialLine("https://git.example.com:8443/org/repo.git", "u@s:er", "p@:/?#%")
+	if err != nil || line != "https://u%40s%3Aer:p%40%3A%2F%3F%23%25@git.example.com:8443\n" {
+		t.Fatalf("%q %v", line, err)
+	}
+	for _, c := range []struct{ url, user, pass string }{
+		{"https://git.example.com/r.git", "u", "p\nhttps://x:y@evil.example.com"},
+		{"https://git.example.com/r.git", "u\r", "p"},
+		{"https://other:pw@git.example.com/r.git", "u", "p"},
+		{"http://git.example.com/r.git", "u", "p"},
+		{"https:///r.git", "u", "p"},
+	} {
+		if _, err := credentialLine(c.url, c.user, c.pass); err == nil {
+			t.Errorf("expected rejection of %+v", c)
+		}
+	}
+}
+
+func TestSetupCredentialsNeedsPrefixedSecret(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "username"), []byte("u\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "password"), []byte("p\n"), 0o600)
+	a := &Agent{Cfg: Config{Kind: "git", GitURL: "https://git.example.com/r.git", GitCredentialsDir: dir, GitCredentialsSecret: "workflow-pipeline-git-creds"}}
+	if err := a.setupCredentials(); err == nil {
+		t.Fatal("expected rejection of a Secret without the prefix")
+	}
+	a = &Agent{Cfg: Config{Kind: "git", GitURL: "https://git.example.com/r.git", GitCredentialsDir: dir, GitCredentialsSecret: "storage-mirror-git-r"}}
+	if err := a.setupCredentials(); err != nil {
+		t.Fatal(err)
+	}
+	var cfg string
+	for _, e := range a.env {
+		if v, ok := strings.CutPrefix(e, "GIT_CONFIG_GLOBAL="); ok {
+			cfg = v
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(cfg), "credentials"))
+	if err != nil || string(b) != "https://u:p@git.example.com\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+	_ = os.RemoveAll(filepath.Dir(cfg))
+}

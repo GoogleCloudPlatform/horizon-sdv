@@ -174,9 +174,9 @@ sc_create_git_lfs() {
 
 sc_create_git_credentials() {
   # Private upstream: the credentials Secret is mounted next to the API CA (both under /etc/storage-mirror).
-  k -n workflows create secret generic e2e-git-credentials --from-literal=username=e2e \
+  k -n workflows create secret generic storage-mirror-git-e2e --from-literal=username=e2e \
     --from-literal=password="${GITEA_PASSWORD}" --dry-run=client -o yaml | k apply -f - >/dev/null
-  api POST /mirrors "{\"name\":\"private-e2e\",\"kind\":\"git\",\"git\":{\"url\":\"${GITEA}/private-repo.git\",\"credentialsSecretName\":\"e2e-git-credentials\"}}" >/dev/null
+  api POST /mirrors "{\"name\":\"private-e2e\",\"kind\":\"git\",\"git\":{\"url\":\"${GITEA}/private-repo.git\",\"credentialsSecretName\":\"storage-mirror-git-e2e\"}}" >/dev/null
   check "create git mirror with credentials: HTTP 201" test "$(status_code)" = 201
   wait_phase private-e2e Ready 600
   check "private git mirror reaches Ready (credentials Secret mounted)" test $? -eq 0

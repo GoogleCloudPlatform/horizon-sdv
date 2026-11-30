@@ -58,6 +58,10 @@ const (
 	LabelKind      = "storagemirror.horizon-sdv.io/kind"
 	LabelAccess    = "storagemirror.horizon-sdv.io/access"
 	ModuleName     = "storage-mirror"
+
+	// GitCredentialsSecretPrefix is required on credentials Secret names, so a mirror cannot mount other Secrets
+	// of the workflows namespace (the agent sends the credentials to the mirror URL host).
+	GitCredentialsSecretPrefix = "storage-mirror-git-"
 )
 
 // VolumeSpec describes the Filestore instance that holds every mirror.
@@ -300,6 +304,8 @@ type RepoSpec struct {
 
 // SecretRef names a Secret in the workflows namespace.
 type SecretRef struct {
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^storage-mirror-git-[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
 }
 
@@ -311,7 +317,8 @@ type GitSpec struct {
 	URL string `json:"url"`
 	// +optional
 	Branches []string `json:"branches,omitempty"`
-	// CredentialsSecretRef is a basic-auth Secret in the workflows namespace.
+	// CredentialsSecretRef is a basic-auth Secret in the workflows namespace whose name starts with
+	// storage-mirror-git-.
 	// +optional
 	CredentialsSecretRef *SecretRef `json:"credentialsSecretRef,omitempty"`
 }

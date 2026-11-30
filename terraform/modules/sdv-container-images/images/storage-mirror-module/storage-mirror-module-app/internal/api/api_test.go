@@ -182,13 +182,16 @@ func TestBuildMirrorValidation(t *testing.T) {
 		{Name: "r", Kind: "repo", Git: &GitRequest{URL: "https://x"}},
 		{Name: "d", Kind: "repo", Directory: "../x"},
 		{Name: "l", Kind: "repo", LFS: "sometimes"},
+		{Name: "s", Kind: "git", Git: &GitRequest{URL: "https://example.com/s.git", CredentialsSecretName: "workflow-pipeline-git-creds"}},
+		{Name: "p", Kind: "git", Git: &GitRequest{URL: "https://example.com/p.git", CredentialsSecretName: "storage-mirror-git-"}},
+		{Name: "u", Kind: "git", Git: &GitRequest{URL: "https://example.com/u.git", CredentialsSecretName: "storage-mirror-git-Bad"}},
 	} {
 		if _, err := BuildMirror(body, "horizon"); err == nil {
 			t.Errorf("expected rejection of %+v", body)
 		}
 	}
-	m, err := BuildMirror(CreateRequest{Name: "k", Kind: "git", Git: &GitRequest{URL: "https://example.com/k.git", CredentialsSecretName: "c"}, LFS: "auto"}, "horizon")
-	if err != nil || m.Spec.Kind != smv1.KindGit || m.Spec.LFS != smv1.LFSAuto || m.Spec.Git.CredentialsSecretRef.Name != "c" {
+	m, err := BuildMirror(CreateRequest{Name: "k", Kind: "git", Git: &GitRequest{URL: "https://example.com/k.git", CredentialsSecretName: "storage-mirror-git-k"}, LFS: "auto"}, "horizon")
+	if err != nil || m.Spec.Kind != smv1.KindGit || m.Spec.LFS != smv1.LFSAuto || m.Spec.Git.CredentialsSecretRef.Name != "storage-mirror-git-k" {
 		t.Fatalf("%v %+v", err, m)
 	}
 }
