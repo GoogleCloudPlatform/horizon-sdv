@@ -34,10 +34,12 @@ const (
 	testUserSubject = "c7eae7a2-0420-4942-9a83-492a87401631" // authtest default sub, username dev-alice
 	testCISubject   = "5b0e7c1d-8a44-4d0e-9a55-0c3f0a1f6e21"
 	testCIUsername  = "service-account-horizon-api-ci"
+	wipeReason      = "Wipes the shared build cache for everyone."
 )
 
-// submitCatalog returns a catalog for the enabled module "sample" with two exposed templates:
-// "launcher" declares the submittedBy parameter, "smoke" does not.
+// submitCatalog returns a catalog for the enabled module "sample" with these exposed templates:
+// "launcher" declares the submittedBy parameter, "smoke" does not, "wipe" requires admin and
+// gives wipeReason, and "release" requires maintainer, which the default role order lacks.
 func submitCatalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
 	object := func(kind, namespace, name string) *unstructured.Unstructured {
@@ -71,12 +73,20 @@ func submitCatalog(t *testing.T) *catalog.Catalog {
 		set(u, list, "spec", "arguments", "parameters")
 		return u
 	}
+	wipe := template("wipe")
+	wipe.SetAnnotations(map[string]string{
+		"horizon-sdv.io/required-role":        "admin",
+		"horizon-sdv.io/required-role-reason": wipeReason,
+	})
+	release := template("release")
+	release.SetAnnotations(map[string]string{"horizon-sdv.io/required-role": "maintainer"})
 
 	cat := catalog.New("module-manager", "workflows", "cluster", "cluster")
 	cat.InjectClient(fake.NewClientBuilder().WithScheme(runtime.NewScheme()).WithObjects(
 		state, modules,
 		template("launcher", "topology", "submittedBy"),
 		template("smoke", "note"),
+		wipe, release,
 	).Build())
 	if err := cat.Rebuild(context.Background()); err != nil {
 		t.Fatal(err)
