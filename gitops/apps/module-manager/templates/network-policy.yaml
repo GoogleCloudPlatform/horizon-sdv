@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Only the Developer Portal proxy may call the Module Manager API. Applied even when
+# config.enableNetworkPolicies is false: like the API's token check, it closes a security gap
+# rather than adding policy. The metrics port is not opened; nothing scrapes it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-module-manager-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: module-manager
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: module-manager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.config.namespacePrefix }}horizon-dev-portal
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: horizon-dev-portal
+      ports:
+        - protocol: TCP
+          port: 8082
+    # Kubelet probes come from the node IP (primary subnet), not the pods CIDR.
+    {{- range (.Values.config.probeSourceCIDRs | default (list "10.1.0.0/24" "10.2.0.0/24")) }}
+    - from:
+        - ipBlock:
+            cidr: {{ . | quote }}
+      ports:
+        - protocol: TCP
+          port: 8081
+    {{- end }}
