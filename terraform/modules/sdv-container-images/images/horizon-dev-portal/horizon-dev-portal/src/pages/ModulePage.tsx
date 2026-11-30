@@ -1056,6 +1056,11 @@ function androidCustomNote(description?: string): string {
   return rest.slice(0, end).trim();
 }
 
+/** One paragraph so the note wraps across the full width under Configuration. */
+function flowingNote(text: string): string {
+  return text.replace(/[ \t]*\n[ \t]*/g, ' ').replace(/ {2,}/g, ' ').trim();
+}
+
 /** Fill `name` and `branch` in the predefined template. url, file, and fetch-ref-spec stay as rendered. */
 function configForChoice(template: string, choice: string): string {
   const parsed = dropdownChoice(choice);
@@ -1317,9 +1322,9 @@ function SubmitDialog({
                   <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{ whiteSpace: 'pre-wrap', mt: 1, mb: 1 }}
+                    sx={{ display: 'block', width: '100%', whiteSpace: 'normal', mt: 1, mb: 1 }}
                   >
-                    {customNote}
+                    {flowingNote(customNote)}
                   </Typography>
                 ) : null}
               </Box>
