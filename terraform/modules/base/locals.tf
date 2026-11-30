@@ -29,10 +29,14 @@ locals {
   # tools.nginx.tag from the same file feeds common_nginx_version above.
   # tools.go.version is the Go image patch passed as build-arg GO_VERSION.
   # tools.kubectl.version is the kubectl release passed as build-arg KUBECTL_VERSION.
+  # tools.nodejs.version is the Node image tag passed as build-arg NODE_VERSION.
+  # tools.pip.version is the pip release passed as build-arg PIP_VERSION.
   versions             = yamldecode(file("${path.module}/../../../versions.yaml"))
   horizon_core_version = local.versions.components.horizoncore
   go_version           = local.versions.tools.go.version
   kubectl_version      = local.versions.tools.kubectl.version
+  nodejs_version       = local.versions.tools.nodejs.version
+  pip_version          = local.versions.tools.pip.version
 
   images = {
     # build_version: version of container images to be built and pushed to Artifact Registry.
