@@ -217,6 +217,19 @@ module "sdv_container_images" {
           GO_VERSION      = local.go_version
           KUBECTL_VERSION = local.kubectl_version
         },
+        contains([
+          "keycloak-post",
+          "keycloak-post-argocd",
+          "keycloak-post-argo-workflows",
+          "keycloak-post-gerrit",
+          "keycloak-post-grafana",
+          "keycloak-post-headlamp",
+          "keycloak-post-horizon-api",
+          "keycloak-post-jenkins",
+          "keycloak-post-mcp-gateway-registry",
+          "keycloak-post-mtk-connect",
+        ], name) ? { NODE_VERSION = local.nodejs_version } : {},
+        name == "mtk-connect-post-key" ? { PIP_VERSION = local.pip_version } : {},
         try(image.build_args, {}),
         name == "horizon-dev-portal" ? { HORIZON_CLI_VERSION = local.horizon_core_version } : {}
       )
