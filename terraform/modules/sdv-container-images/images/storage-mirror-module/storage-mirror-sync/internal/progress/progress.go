@@ -253,7 +253,13 @@ func atoi(s string) int64 {
 	return n
 }
 
-func atoi32(s string) int32 { return int32(atoi(s)) }
+func atoi32(s string) int32 {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		return 0
+	}
+	return int32(n)
+}
 
 func toBytes(num, unit string) int64 {
 	f, err := strconv.ParseFloat(num, 64)
