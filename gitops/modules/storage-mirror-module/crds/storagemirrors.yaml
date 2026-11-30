@@ -94,10 +94,13 @@ spec:
                       type: string
                     type: array
                   credentialsSecretRef:
-                    description: CredentialsSecretRef is a basic-auth Secret in the
-                      workflows namespace.
+                    description: |-
+                      CredentialsSecretRef is a basic-auth Secret in the workflows namespace whose name starts with
+                      storage-mirror-git-.
                     properties:
                       name:
+                        maxLength: 63
+                        pattern: ^storage-mirror-git-[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                         type: string
                     required:
                     - name

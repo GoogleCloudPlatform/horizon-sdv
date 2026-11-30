@@ -177,6 +177,8 @@ func TestMirrorCEL(t *testing.T) {
 	mustFail(t, "git kind without git", c.Create(ctx, gitNoSpec), "must match spec.kind")
 	insecure := &smv1.StorageMirror{ObjectMeta: metav1.ObjectMeta{Name: "g1", Namespace: "horizon"}, Spec: smv1.StorageMirrorSpec{Kind: smv1.KindGit, Git: &smv1.GitSpec{URL: "http://example.com/x.git"}}}
 	mustFail(t, "git over http", c.Create(ctx, insecure), "")
+	otherSecret := &smv1.StorageMirror{ObjectMeta: metav1.ObjectMeta{Name: "g2", Namespace: "horizon"}, Spec: smv1.StorageMirrorSpec{Kind: smv1.KindGit, Git: &smv1.GitSpec{URL: "https://example.com/x.git", CredentialsSecretRef: &smv1.SecretRef{Name: "workflow-pipeline-git-creds"}}}}
+	mustFail(t, "credentials Secret without prefix", c.Create(ctx, otherSecret), "")
 	reserved := repo("reserved")
 	reserved.Spec.Directory = "metadata.yaml"
 	mustFail(t, "reserved directory", c.Create(ctx, reserved), "reserved")

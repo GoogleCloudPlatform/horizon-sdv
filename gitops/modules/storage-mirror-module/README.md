@@ -107,6 +107,10 @@ out.
 | `POST /api/v1/import` | Create Retain CRs for catalog entries without one |
 | `GET/DELETE /api/v1/volume`, `GET /api/v1/config` | Volume state, two-key destroy, effective config |
 
+Private git upstreams take `"git":{"credentialsSecretName":"storage-mirror-git-<name>"}`: a Secret in the `workflows`
+namespace with `username` and `password` keys. Names without the `storage-mirror-git-` prefix are rejected (API, CRD
+and agent), so a mirror cannot send other Secrets of that namespace to its upstream host.
+
 ## Data safety
 
 | Action | Effect |

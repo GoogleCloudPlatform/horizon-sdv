@@ -82,9 +82,9 @@ func TestMirrorRunParamsDefaults(t *testing.T) {
 	if p["manifestUrl"] != cfg.Defaults.Repo.ManifestURL || p["manifestRef"] != "main" || p["manifestFile"] != "default.xml" || p["syncJobs"] != "3" || p["syncTimeout"] != "20h" || p["lfs"] != "disabled" || p["directory"] != "aosp" {
 		t.Fatalf("repo params %v", p)
 	}
-	git := &smv1.StorageMirror{ObjectMeta: metav1.ObjectMeta{Name: "k"}, Spec: smv1.StorageMirrorSpec{Kind: smv1.KindGit, Directory: "kernel", LFS: smv1.LFSAuto, Git: &smv1.GitSpec{URL: "https://example.com/k.git", CredentialsSecretRef: &smv1.SecretRef{Name: "creds"}}}}
+	git := &smv1.StorageMirror{ObjectMeta: metav1.ObjectMeta{Name: "k"}, Spec: smv1.StorageMirrorSpec{Kind: smv1.KindGit, Directory: "kernel", LFS: smv1.LFSAuto, Git: &smv1.GitSpec{URL: "https://example.com/k.git", CredentialsSecretRef: &smv1.SecretRef{Name: "storage-mirror-git-creds"}}}}
 	p = MirrorRunParams(git, cfg)
-	if p["kind"] != "git" || p["gitBranches"] != "*" || p["gitCredentialsSecret"] != "creds" || p["lfs"] != "auto" || p["syncTimeout"] != "6h" || p["directory"] != "kernel" || p["excludeRefs"] != "refs/pull/*" {
+	if p["kind"] != "git" || p["gitBranches"] != "*" || p["gitCredentialsSecret"] != "storage-mirror-git-creds" || p["lfs"] != "auto" || p["syncTimeout"] != "6h" || p["directory"] != "kernel" || p["excludeRefs"] != "refs/pull/*" {
 		t.Fatalf("git params %v", p)
 	}
 }
