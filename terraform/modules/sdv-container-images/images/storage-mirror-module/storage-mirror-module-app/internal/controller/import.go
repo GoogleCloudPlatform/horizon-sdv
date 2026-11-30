@@ -62,7 +62,10 @@ func MirrorFromEntry(dir string, e catalog.Entry, namespace string) *smv1.Storag
 		m.Spec.Git = &smv1.GitSpec{URL: e["repository_url"], Branches: splitCSV(e["branches"])}
 	} else {
 		m.Spec.Kind = smv1.KindRepo
-		jobs, _ := strconv.Atoi(e["repo_sync_jobs"])
+		jobs, err := strconv.ParseInt(e["repo_sync_jobs"], 10, 32)
+		if err != nil || jobs < 1 {
+			jobs = 0
+		}
 		m.Spec.Repo = &smv1.RepoSpec{ManifestURL: e["manifest_url"], ManifestRef: e["manifest_ref"], ManifestFile: e["manifest_file"], SyncJobs: int32(jobs)}
 	}
 	m.Labels[smv1.LabelKind] = strings.ToLower(m.Spec.Kind)
