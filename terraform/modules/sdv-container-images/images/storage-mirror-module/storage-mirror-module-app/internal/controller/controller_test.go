@@ -465,3 +465,31 @@ func TestVolumeInitLostDispatchIsResent(t *testing.T) {
 		t.Fatalf("no retry after the back-off: %d", len(d.reqs))
 	}
 }
+
+func TestStatusChangedThrottlesProgressOnly(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *metav1.Time { v := metav1.NewTime(t0.Add(d)); return &v }
+	old := smv1.StorageMirrorStatus{
+		Phase:                  smv1.PhaseSyncing,
+		LastSuccessfulSyncTime: at(-time.Hour),
+		LastRun:                &smv1.RunStatus{WorkflowName: "w0", Phase: "Succeeded", StartedAt: at(-2 * time.Hour)},
+		CurrentRun:             &smv1.RunStatus{WorkflowName: "w1", Phase: "Running", StartedAt: at(-time.Minute), Progress: &smv1.Progress{Phase: "fetch", OverallPercent: 10, UpdatedAt: at(0)}},
+	}
+	progressed := func(d time.Duration) smv1.StorageMirrorStatus {
+		n := *old.DeepCopy()
+		n.CurrentRun.Progress.OverallPercent = 20
+		n.CurrentRun.Progress.UpdatedAt = at(d)
+		return n
+	}
+	if statusChanged(old, progressed(5*time.Second), t0.Add(5*time.Second)) {
+		t.Error("progress-only change within statusWriteEvery was written")
+	}
+	if !statusChanged(old, progressed(statusWriteEvery), t0.Add(statusWriteEvery)) {
+		t.Error("progress change after statusWriteEvery was not written")
+	}
+	n := progressed(5 * time.Second)
+	n.CurrentRun.Phase = "Failed"
+	if !statusChanged(old, n, t0.Add(5*time.Second)) {
+		t.Error("run phase change was not written")
+	}
+}
