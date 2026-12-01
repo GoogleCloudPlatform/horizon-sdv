@@ -75,6 +75,7 @@ spec:
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.enableGerritSupport
+                value: "false"
               dest: spec.arguments.parameters.1.value
             - src:
                 dependencyName: webhook-dep
