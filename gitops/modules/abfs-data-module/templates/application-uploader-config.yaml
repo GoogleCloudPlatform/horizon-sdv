@@ -55,8 +55,9 @@ spec:
       - CreateNamespace=true
       - RespectIgnoreDifferences=true
     automated: {}
-  # A selection writes the ConfigMap table and the Configuration value.
-  # Ignore both so a dropdown submit stays Synced and does not revert the saved repo.
+  # A selection writes the ConfigMap table and the form defaults:
+  # Android_Versions, enableGerritSupport, and Configuration.
+  # Ignore them so a dropdown submit stays Synced and the next open shows that choice.
   ignoreDifferences:
     - kind: ConfigMap
       name: abfs-uploader-config
@@ -68,7 +69,11 @@ spec:
       name: abfs-uploader-config-select
       namespace: {{ .Values.config.namespacePrefix }}workflows
       jsonPointers:
+        - /spec/arguments/parameters/0/value
         - /spec/arguments/parameters/1/value
+        - /spec/arguments/parameters/2/value
       jqPathExpressions:
+        - '.spec.arguments.parameters[] | select(.name == "Android_Versions") | .value'
+        - '.spec.arguments.parameters[] | select(.name == "enableGerritSupport") | .value'
         - '.spec.arguments.parameters[] | select(.name == "Configuration") | .value'
 {{- end }}

@@ -155,7 +155,7 @@ Which Android manifest the uploaders seed is decided by the **active row** of Co
 1. Job `abfs-pusher-config` (sync-wave 10, after the server) reads the table, builds the pusher tree (`scripts/build_pusher_tree.sh`, `scripts/modify_pusher_config.py`) and compares its hash with the ABFS ref `config` of project `abfs-meta`. Equal hash → exit 0; different → `abfs push` the tree and point the ref at it. PreSync hook `abfs-pusher-config-presync` deletes a stale Job so a failed bootstrap can retry.
 2. Uploader init container `select-uploader-config` repeats the table read on every start; pod `-0` additionally re-runs a copy of the Job as `abfs-pusher-config-sync` (`scripts/recreate_pusher_job.py`) so a row change takes effect on restart.
 3. Init container `wait-for-server` blocks until `abfs-server` answers and the ref matches the active row; only then does the uploader start fetching.
-4. If the ConfigMap is unreadable (abfs-data disabled), `pusher.fallbackRepo` from `abfs/values.yaml` is used with a WARNING.
+4. If the ConfigMap is unreadable (abfs-data disabled), `pusher.fallbackRepo` from `abfs/values.yaml` is used with a WARNING. That fallback matches the Android15 row with Gerrit support off (`^refs/changes/*`).
 
 `pusher.workers` (200) and `pusher.concurrentUploads` (200) must be identical on every pusher. The pusher names must equal the uploader pod hostnames.
 
