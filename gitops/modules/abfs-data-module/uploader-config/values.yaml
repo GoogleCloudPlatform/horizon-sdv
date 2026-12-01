@@ -55,6 +55,6 @@ uploaderConfig:
       active: false
     # AndroidCustom starts with no repo in the ConfigMap. branch is only the form default.
     - name: AndroidCustom
-      branch: android-15.0.0_r36
+      branch: android-17.0.0_r1
       active: false
       storeRepo: false

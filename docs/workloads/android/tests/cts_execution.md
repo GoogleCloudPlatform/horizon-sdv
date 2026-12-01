@@ -34,7 +34,7 @@ The pipeline first runs CVD on the Cuttlefish VM Instance to instantiate the spe
 
 Note:
 
-- This pipeline offers the flexibility to run using a user-defined CTS suite (built by the `AAOS Builder` pipeline with `AAOS_BUILD_CTS` enabled) instead of the default Android 14, 15 and 16 CTS suites provided by google.
+- This pipeline offers the flexibility to run using a user-defined CTS suite (built by the `AAOS Builder` pipeline with `AAOS_BUILD_CTS` enabled) instead of the default Android 14, 15, 16 and 17 CTS suites provided by google.
 - It allows user to enable MTK Connect should they wish to view the virtual devices during testing (e.g. useful for UI tests).
 - It allows users to keep the cuttlefish virtual devices alive for a certain amount of time after the CTS run has completed in order to facilitate debugging via MTK Connect. MTK Connect must be enabled for this option.
 - To view Test Results in Jenkins with CSS, you may wish to lower the [content security level](https://www.jenkins.io/doc/book/security/configuring-content-security-policy/) from `Script Console`, allowing the full HTML to be accessible, e.g. `System.setProperty("hudson.model.DirectoryBrowserSupport.CSP", "")`
@@ -281,7 +281,7 @@ Maximum duration in minutes before the review is terminated. Jenkins choices are
 Refer to `docs/workloads/android/tests/cvd_launcher.md` for an example of how to create and set up a test instance and boot the Cuttlefish Virtual Devices. Once the devices are booted, CTS tests can be run as follows:
 
 ```
-ANDROID_VERSION=14 \
+ANDROID_VERSION=17 \
 ./workloads/android/pipelines/tests/cts_execution/cts_initialise.sh
 # CTS is always under /opt/android-cts (symlink to /opt/android-cts_${ANDROID_VERSION} when using baked CF images).
 CTS_TESTPLAN="cts-virtual-device-stable" \

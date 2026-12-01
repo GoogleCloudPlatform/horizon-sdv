@@ -137,7 +137,8 @@ if [ -z "${ANDROID_VERSION}" ] || [ "${ANDROID_VERSION}" = "default" ]; then
         *android-17*) ANDROID_VERSION=17 ;;
         *android-16*) ANDROID_VERSION=16 ;;
         *android-15*) ANDROID_VERSION=15 ;;
-        *) ANDROID_VERSION=14 ;;
+        *android-14*) ANDROID_VERSION=14 ;;
+        *) ANDROID_VERSION=17 ;;
     esac
 fi
 case "${ANDROID_VERSION}" in
@@ -683,12 +684,12 @@ if [[ "${ABFS_BUILDER}" == "true" ]]; then
     esac
     if [[ "${ABFS_SOONG_CHERRY_PICK}" == "true" ]]; then
         POST_REPO_COMMAND_LIST+=(
-            "cd build/soong ; git fetch https://android.googlesource.com/platform/build/soong refs/changes/90/3619490/1 && git cherry-pick FETCH_HEAD; git fetch https://android.googlesource.com/platform/build/soong refs/changes/91/3619491/1 && git cherry-pick FETCH_HEAD; git fetch https://android.googlesource.com/platform/build/soong refs/changes/92/3619492/1 && git cherry-pick FETCH_HEAD; cd -"
+            "(cd build/soong && git fetch https://android.googlesource.com/platform/build/soong refs/changes/90/3619490/1 && git cherry-pick FETCH_HEAD && git fetch https://android.googlesource.com/platform/build/soong refs/changes/91/3619491/1 && git cherry-pick FETCH_HEAD && git fetch https://android.googlesource.com/platform/build/soong refs/changes/92/3619492/1 && git cherry-pick FETCH_HEAD)"
         )
     fi
     if [[ "${ABFS_SOONG_SED}" == "true" ]]; then
         POST_REPO_COMMAND_LIST+=(
-            "cd build/soong && sed -i -e 's|Set(\"TOP\", os.Getenv(\"TOP\"))|Set(\"TOP\", config.sandboxPath(os.Getenv(\"TOP\"), os.Getenv(\"TOP\")))|' -e 's|Set(\"LOG_DIR\", config.LogsDir())|Set(\"LOG_DIR\", config.sandboxPath(os.Getenv(\"TOP\"), config.LogsDir()))|' ui/build/soong.go && grep -q 'sandboxPath(os.Getenv(\"TOP\")' ui/build/soong.go; cd -"
+            "(cd build/soong && sed -i -e 's|Set(\"TOP\", os.Getenv(\"TOP\"))|Set(\"TOP\", config.sandboxPath(os.Getenv(\"TOP\"), os.Getenv(\"TOP\")))|' -e 's|Set(\"LOG_DIR\", config.LogsDir())|Set(\"LOG_DIR\", config.sandboxPath(os.Getenv(\"TOP\"), config.LogsDir()))|' ui/build/soong.go && grep -q 'sandboxPath(os.Getenv(\"TOP\")' ui/build/soong.go)"
         )
     fi
     if [[ "${ABFS_ANDROID16_RELEASE_FIX}" == "true" ]]; then
@@ -700,7 +701,7 @@ if [[ "${ABFS_BUILDER}" == "true" ]]; then
         # envForSandbox does not rewrite it. Pass that relative to the
         # source root as well; nsjail's cwd is /src.
         POST_REPO_COMMAND_LIST+=(
-            "cd build/soong && sed -i 's|soongBuildEnv.Set(\"LOG_DIR\", config\\.LogsDir())|logsDir := config.LogsDir(); if rel, err := filepath.Rel(absPath(ctx, \".\"), logsDir); err == nil \\&\\& !strings.HasPrefix(rel, \"..\") { logsDir = rel }; soongBuildEnv.Set(\"LOG_DIR\", logsDir)|' ui/build/soong.go && grep -q 'logsDir := config.LogsDir()' ui/build/soong.go && sed -i 's|\"--log_dir\", config\\.LogsDir()|\"--log_dir\", func() string { d := config.LogsDir(); if rel, err := filepath.Rel(absPath(ctx, \".\"), d); err == nil \\&\\& !strings.HasPrefix(rel, \"..\") { return rel }; return d }()|g' ui/build/ninja.go && grep -q 'func() string { d := config.LogsDir()' ui/build/ninja.go; cd -"
+            "(cd build/soong && sed -i 's|soongBuildEnv.Set(\"LOG_DIR\", config\\.LogsDir())|logsDir := config.LogsDir(); if rel, err := filepath.Rel(absPath(ctx, \".\"), logsDir); err == nil \\&\\& !strings.HasPrefix(rel, \"..\") { logsDir = rel }; soongBuildEnv.Set(\"LOG_DIR\", logsDir)|' ui/build/soong.go && grep -q 'logsDir := config.LogsDir()' ui/build/soong.go && sed -i 's|\"--log_dir\", config\\.LogsDir()|\"--log_dir\", func() string { d := config.LogsDir(); if rel, err := filepath.Rel(absPath(ctx, \".\"), d); err == nil \\&\\& !strings.HasPrefix(rel, \"..\") { return rel }; return d }()|g' ui/build/ninja.go && grep -q 'func() string { d := config.LogsDir()' ui/build/ninja.go)"
         )
     fi
 fi
