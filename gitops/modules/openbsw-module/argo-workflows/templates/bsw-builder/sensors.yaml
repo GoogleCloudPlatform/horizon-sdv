@@ -18,4 +18,5 @@
   "root" .
   "name" .Values.bswBuilder.workflowTemplateName
   "generateName" "webhook-openbsw-bsw-builder-"
-  "params" .Values.bswBuilder.parameters) }}
+  "params" .Values.bswBuilder.parameters
+  "createWorkflow" true) }}

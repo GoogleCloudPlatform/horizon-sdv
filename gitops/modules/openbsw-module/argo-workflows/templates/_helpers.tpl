@@ -167,7 +167,9 @@ position, so the mapping is generated from the same list as the WorkflowTemplate
 Missing body fields fall back to the WorkflowTemplate default. body.submittedBy (the caller's
 username) also goes to the display-only annotation horizon-sdv.io/submitted-by-name, so the
 Developer Portal lists runs by username; horizon-sdv.io/submitted-by stays the owner (token subject).
-Usage: include "openbsw.webhookSensor" (dict "root" . "name" <template name> "generateName" <prefix> "params" <list>)
+Usage: include "openbsw.webhookSensor" (dict "root" . "name" <template name> "generateName" <prefix> "params" <list> ["createWorkflow" true])
+createWorkflow: true for a template that uses variables the Sensor image's Argo library cannot validate
+(see the comment on the k8s trigger below).
 */}}
 {{- define "openbsw.webhookSensor" -}}
 {{- $root := .root -}}
@@ -198,8 +200,17 @@ spec:
   triggers:
     - template:
         name: submit-{{ .name }}
+{{- if .createWorkflow }}
+        # k8s create instead of argoWorkflow submit: "submit" validates the Workflow client-side with
+        # the Argo library bundled in the Sensor image (Argo Events 1.7.6), which does not know
+        # {{ "{{" }}tasks.<task>.hostNodeName{{ "}}" }} and rejects the Workflow, so no Workflow was ever created. The
+        # workflow-controller (3.7) validates and runs it. Needs only create on workflows (Role argo-events-sensor-workflows).
+        k8s:
+          operation: create
+{{- else }}
         argoWorkflow:
           operation: submit
+{{- end }}
           source:
             resource:
               apiVersion: argoproj.io/v1alpha1
