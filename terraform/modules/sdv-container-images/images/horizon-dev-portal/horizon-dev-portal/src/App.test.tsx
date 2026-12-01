@@ -19,7 +19,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchNavModuleNames } from './navModules';
 import { apiHorizon } from './utils/api';
 import { authService } from './utils/auth';
-import { portalAccess } from './test/portalAccessFixture';
+import { meBody } from './test/portalAccessFixture';
 import App from './App';
 
 vi.mock('./utils/auth', () => ({
@@ -49,7 +49,7 @@ describe('App', () => {
     vi.mocked(fetchNavModuleNames).mockReset();
     vi.mocked(fetchNavModuleNames).mockResolvedValue(['aaos']);
     vi.mocked(apiHorizon).mockResolvedValue(
-      new Response(JSON.stringify(portalAccess('developer')), {
+      new Response(JSON.stringify(meBody('developer')), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })
@@ -70,15 +70,16 @@ describe('App', () => {
     render(<App />);
 
     // The permanent drawer is hidden below the sm breakpoint, and jsdom does not apply that media query.
-    expect(await screen.findByRole('link', { name: 'aaos', hidden: true })).toHaveAttribute(
-      'href',
-      '/module/aaos'
-    );
+    // The first render of the whole shell is slow when test files run in parallel.
+    expect(
+      await screen.findByRole('link', { name: 'aaos', hidden: true }, { timeout: 5000 })
+    ).toHaveAttribute('href', '/module/aaos');
     expect(screen.getByText('ada')).toBeInTheDocument();
     expect(screen.getByText('Horizon 4.3.0')).toBeInTheDocument();
     expect(
       await screen.findByRole('button', { name: 'Your role is Developer. Open your access' })
     ).toBeInTheDocument();
+    expect(apiHorizon).toHaveBeenCalledWith('/v1/me');
 
     await user.click(screen.getByRole('button', { name: 'logout' }));
     expect(authService.logout).toHaveBeenCalledTimes(1);

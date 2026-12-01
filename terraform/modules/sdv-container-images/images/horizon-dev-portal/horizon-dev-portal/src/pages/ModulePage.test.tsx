@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 // @vitest-environment jsdom
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,9 +63,23 @@ function renderModule() {
   );
 }
 
+const FORBIDDEN_BODY = {
+  error: 'forbidden',
+  requiredRole: 'admin',
+  currentRole: 'developer',
+  reason: "Aborting someone else's workflow stops their run.",
+};
+
 describe('ModulePage', () => {
+  let catalogEntry: Record<string, unknown>;
+  let detailExtra: Record<string, unknown>;
+  let postResponse: Response | null;
+
   beforeEach(() => {
     accessBox.current = portalAccess('developer');
+    catalogEntry = {};
+    detailExtra = {};
+    postResponse = null;
     vi.mocked(apiHorizon).mockReset();
     vi.mocked(apiMm).mockReset();
     vi.mocked(apiMm).mockImplementation(async (path: string) => {
@@ -77,7 +91,10 @@ describe('ModulePage', () => {
       }
       return json('missing', 404);
     });
-    vi.mocked(apiHorizon).mockImplementation(async (path: string) => {
+    vi.mocked(apiHorizon).mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && postResponse) {
+        return postResponse;
+      }
       if (path === '/v1/catalog') {
         return json({
           entries: [
@@ -86,6 +103,8 @@ describe('ModulePage', () => {
               templateName: 'aaos-builder',
               namespace: 'argo',
               parameters: [{ name: 'branch', default: 'main' }],
+              requiredRole: 'developer',
+              ...catalogEntry,
             },
           ],
         });
@@ -115,6 +134,7 @@ describe('ModulePage', () => {
           phase: 'Running',
           workflowTemplate: 'aaos-builder',
           nodes: [],
+          ...detailExtra,
         });
       }
       return json('missing', 404);
@@ -158,6 +178,167 @@ describe('ModulePage', () => {
     await user.click(screen.getByText('aaos-builder'));
     expect(await screen.findByRole('link', { name: 'Open in Argo Workflows' })).toBeInTheDocument();
     expect(screen.getByText('WT: aaos-builder')).toBeInTheDocument();
+  });
+
+  describe('template required role', () => {
+    const adminOnly = {
+      requiredRole: 'admin',
+      requiredRoleReason: 'Deletes the shared instance template for everyone.',
+    };
+
+    async function openSubmitDialog() {
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Workflow Templates' }));
+      await user.click(await screen.findByRole('button', { name: 'Configure & submit' }));
+      return {
+        user,
+        dialog: await screen.findByRole('dialog'),
+      };
+    }
+
+    it('lets a developer read an admin-only template but not submit it', async () => {
+      catalogEntry = adminOnly;
+      const { user, dialog } = await openSubmitDialog();
+
+      expect(within(dialog).getByText('Admin')).toBeInTheDocument();
+      const submit = within(dialog).getByRole('button', { name: 'SUBMIT' });
+      expect(submit).toBeDisabled();
+      await user.hover(submit.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Admin only. Deletes the shared instance template for everyone.'
+      );
+    });
+
+    it('marks the template card with the role it needs', async () => {
+      catalogEntry = adminOnly;
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Workflow Templates' }));
+      expect(await screen.findByText('Admin')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Configure & submit' })).toBeEnabled();
+    });
+
+    it('lets an admin submit an admin-only template', async () => {
+      accessBox.current = portalAccess('admin');
+      catalogEntry = adminOnly;
+      const { dialog } = await openSubmitDialog();
+      expect(within(dialog).getByRole('button', { name: 'SUBMIT' })).toBeEnabled();
+    });
+
+    it('lets a developer submit a template that needs the developer role', async () => {
+      const { dialog } = await openSubmitDialog();
+      expect(within(dialog).getByRole('button', { name: 'SUBMIT' })).toBeEnabled();
+      expect(within(dialog).queryByText('Admin')).not.toBeInTheDocument();
+    });
+
+    it('keeps a viewer from opening the form', async () => {
+      accessBox.current = portalAccess('viewer');
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Workflow Templates' }));
+      expect(await screen.findByRole('button', { name: 'Configure & submit' })).toBeDisabled();
+      expect(screen.getByText('Developer')).toBeInTheDocument();
+    });
+
+    it('shows the reason of Horizon API when it refuses the submit', async () => {
+      postResponse = new Response(
+        JSON.stringify({
+          ...FORBIDDEN_BODY,
+          reason: 'Submitting a workflow uses shared build and test capacity.',
+        }),
+        { status: 403 }
+      );
+      const { user, dialog } = await openSubmitDialog();
+      await user.click(within(dialog).getByRole('button', { name: 'SUBMIT' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Admin role required. You are signed in as Developer. Submitting a workflow uses shared build and test capacity.'
+      );
+    });
+  });
+
+  describe('abort and delete', () => {
+    async function openRunningWorkflow() {
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Running Workflows' }));
+      await user.click(await screen.findByText('aaos-builder'));
+      return user;
+    }
+
+    it('lets a developer abort a workflow they own', async () => {
+      accessBox.current = portalAccess('developer', { subject: 'sub-ada', name: 'ada' });
+      detailExtra = { owner: 'sub-ada', startedBy: 'ada' };
+      await openRunningWorkflow();
+      expect(await screen.findByRole('button', { name: 'Abort' })).toBeEnabled();
+    });
+
+    it('keeps a developer from aborting another user’s workflow', async () => {
+      accessBox.current = portalAccess('developer', { subject: 'sub-ada', name: 'ada' });
+      detailExtra = { owner: 'sub-bob', startedBy: 'bob' };
+      const user = await openRunningWorkflow();
+      const abort = await screen.findByRole('button', { name: 'Abort' });
+      expect(abort).toBeDisabled();
+      await user.hover(abort.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'You can only abort workflows you started. This one was started by bob.'
+      );
+    });
+
+    it('keeps a developer from aborting a workflow with no recorded owner', async () => {
+      accessBox.current = portalAccess('developer', { subject: 'sub-ada', name: 'ada' });
+      const user = await openRunningWorkflow();
+      const abort = await screen.findByRole('button', { name: 'Abort' });
+      expect(abort).toBeDisabled();
+      await user.hover(abort.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('no recorded owner');
+    });
+
+    it('lets an admin abort any workflow', async () => {
+      accessBox.current = portalAccess('admin', { subject: 'sub-root', name: 'root' });
+      detailExtra = { owner: 'sub-bob', startedBy: 'bob' };
+      await openRunningWorkflow();
+      expect(await screen.findByRole('button', { name: 'Abort' })).toBeEnabled();
+    });
+
+    it('shows the reason of Horizon API when it refuses the abort', async () => {
+      accessBox.current = portalAccess('developer', { subject: 'sub-ada', name: 'ada' });
+      detailExtra = { owner: 'sub-ada', startedBy: 'ada' };
+      postResponse = new Response(JSON.stringify(FORBIDDEN_BODY), { status: 403 });
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const user = await openRunningWorkflow();
+      await user.click(await screen.findByRole('button', { name: 'Abort' }));
+      expect(
+        await screen.findByText(/Admin role required\. You are signed in as Developer\./)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Aborting someone else's workflow stops their run\./)
+      ).toBeInTheDocument();
+    });
+
+    it('locks Delete for a developer and explains that it needs an admin', async () => {
+      detailExtra = { phase: 'Succeeded' };
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Running Workflows' }));
+      await user.click(await screen.findByText('aaos-builder'));
+      const del = await screen.findByRole('button', { name: 'Delete' });
+      expect(del).toBeDisabled();
+      await user.hover(del.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Admin only. Deleting removes the workflow record and its logs for everyone'
+      );
+    });
+
+    it('enables Delete for an admin', async () => {
+      accessBox.current = portalAccess('admin');
+      detailExtra = { phase: 'Succeeded' };
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Running Workflows' }));
+      await user.click(await screen.findByText('aaos-builder'));
+      expect(await screen.findByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
   });
 
   it('warns when the catalog cannot be loaded', async () => {

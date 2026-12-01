@@ -59,7 +59,6 @@ const DEFAULT_CONFIG = {
 
 const assign = vi.fn();
 const storage = new Map<string, string>();
-const cookieWrites: string[] = [];
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
 function stubBrowser(appConfig: Record<string, unknown>): void {
@@ -72,14 +71,6 @@ function stubBrowser(appConfig: Record<string, unknown>): void {
       assign,
     },
     APP_CONFIG: appConfig,
-  });
-  vi.stubGlobal('document', {
-    get cookie() {
-      return '';
-    },
-    set cookie(value: string) {
-      cookieWrites.push(value);
-    },
   });
   vi.stubGlobal('sessionStorage', {
     getItem: (k: string) => storage.get(k) ?? null,
@@ -115,16 +106,11 @@ function currentKc(): FakeKeycloak {
   return kcMock.instances[kcMock.instances.length - 1] as FakeKeycloak;
 }
 
-function lastCookie(): string {
-  return cookieWrites[cookieWrites.length - 1];
-}
-
 describe('authService', () => {
   beforeEach(() => {
     kcMock.instances.length = 0;
     kcMock.ctorArgs.length = 0;
     storage.clear();
-    cookieWrites.length = 0;
     assign.mockReset();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
@@ -157,7 +143,7 @@ describe('authService', () => {
   });
 
   describe('init', () => {
-    it('stores tokens and mirrors the access token into the proxy cookie', async () => {
+    it('stores the Keycloak tokens in session storage', async () => {
       const auth = await loadAuth();
       const kc = currentKc();
       const token = jwt({ exp: nowSec() + 600, preferred_username: 'alice' });
@@ -174,35 +160,6 @@ describe('authService', () => {
       expect(storage.get('kc-devportal-token')).toBe(token);
       expect(storage.get('kc-devportal-refresh')).toBe('refresh-1');
       expect(storage.get('kc-devportal-id-token')).toBe('id-1');
-      expect(lastCookie()).toContain(`horizon_portal_access=${encodeURIComponent(token)}`);
-      expect(lastCookie()).toContain('Path=/dev/api/horizon');
-      expect(lastCookie()).toContain('SameSite=Strict; Secure');
-    });
-
-    it('splits a long access token across cookies so Swagger can send it', async () => {
-      const auth = await loadAuth();
-      const kc = currentKc();
-      const token = jwt({ exp: nowSec() + 600, pad: 'x'.repeat(7000) });
-      expect(token.length).toBeGreaterThan(3200);
-      kc.init.mockImplementation(async () => {
-        kc.token = token;
-        kc.refreshToken = 'refresh-1';
-        kc.authenticated = true;
-        return true;
-      });
-
-      await expect(auth.init()).resolves.toBe(true);
-
-      const sets = cookieWrites.filter((write) => !write.includes('Max-Age=0'));
-      const parts = sets.map((write) => {
-        const value = write.slice(write.indexOf('=') + 1, write.indexOf(';'));
-        return decodeURIComponent(value);
-      });
-      expect(parts.length).toBeGreaterThan(1);
-      expect(parts.join('')).toBe(token);
-      expect(sets[0]).toContain('horizon_portal_access=');
-      expect(sets[1]).toContain('horizon_portal_access_1=');
-      expect(sets[0]).toContain('Path=/dev/api/horizon');
     });
 
     it('clears the stored session when Keycloak reports no login', async () => {
@@ -214,7 +171,6 @@ describe('authService', () => {
       await expect(auth.init()).resolves.toBe(false);
 
       expect(storage.has('kc-devportal-token')).toBe(false);
-      expect(lastCookie()).toContain('Max-Age=0');
     });
 
     it('treats a failing Keycloak init as signed out', async () => {

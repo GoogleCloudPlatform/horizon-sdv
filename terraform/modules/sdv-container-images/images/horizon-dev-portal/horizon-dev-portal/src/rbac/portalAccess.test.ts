@@ -13,317 +13,389 @@
 // limitations under the License.
 //
 import { describe, expect, it } from 'vitest';
+import { meBody, portalAccess } from '../test/portalAccessFixture';
 import {
   abortDecision,
   applicationAllowed,
-  applicationAudience,
   applicationGrantId,
-  buildPortalAccess,
-  findAdminTemplate,
-  functionById,
+  capabilityById,
+  CAP,
   gatedTooltip,
-  globMatch,
+  groupedCapabilities,
+  groupTitle,
   hasGrant,
-  identityFromClaims,
-  identityFromToken,
-  isOwnWorkflow,
+  parsePortalAccess,
   requiredRoleLabel,
-  resolveRole,
+  roleAtLeast,
+  roleLabel,
+  submitDecision,
 } from './portalAccess';
-import type { PortalAccess, PortalIdentity, PortalRole } from './portalAccess';
 
-const EMAIL = 'some.user@accenture.com';
+const SUBJECT = 'c7eae7a2-0420-4942-9a83-492a87401631';
 
-function identity(groups: string[], subject = EMAIL): PortalIdentity {
-  return { subject, email: subject, groups };
-}
+describe('roleLabel', () => {
+  it('capitalizes a role and tolerates an empty one', () => {
+    expect(roleLabel('developer')).toBe('Developer');
+    expect(roleLabel(' admin ')).toBe('Admin');
+    expect(roleLabel('qa-lead')).toBe('Qa-lead');
+    expect(roleLabel('')).toBe('');
+  });
 
-function accessFor(role: PortalRole, subject = EMAIL): PortalAccess {
-  const group = role === 'admin' ? 'administrators' : role === 'viewer' ? 'viewers' : 'developers';
-  return buildPortalAccess(identity([group], subject));
-}
+  it('titles the capability groups', () => {
+    expect(groupTitle('platform')).toBe('PLATFORM');
+    expect(groupTitle('workflows')).toBe('WORKFLOWS');
+    expect(groupTitle('extras')).toBe('EXTRAS');
+  });
+});
 
-function token(payload: Record<string, unknown>): string {
-  const body = btoa(JSON.stringify(payload))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-  return `header.${body}.sig`;
-}
-
-describe('resolveRole', () => {
-  it('keeps the highest matching group', () => {
-    expect(resolveRole(['/horizon-developers', 'viewers'])).toEqual({
+describe('parsePortalAccess', () => {
+  it('reads a GET /v1/me body', () => {
+    const access = parsePortalAccess(
+      meBody('developer', { subject: SUBJECT, name: 'qa-developer' })
+    );
+    expect(access).toMatchObject({
+      name: 'qa-developer',
+      subject: SUBJECT,
       role: 'developer',
-      keycloakGroup: 'developers',
-      defaulted: false,
+      roleLabel: 'Developer',
+      roles: ['viewer', 'developer', 'admin'],
+      roleChecks: true,
     });
-    expect(resolveRole(['developers', 'administrators'])).toEqual({
-      role: 'admin',
-      keycloakGroup: 'administrators',
-      defaulted: false,
-    });
-    expect(resolveRole(['admins', 'horizon-viewers'])).toEqual({
-      role: 'admin',
-      keycloakGroup: 'administrators',
-      defaulted: false,
+    expect(access?.capabilities).toHaveLength(9);
+    expect(access?.capabilities[0]).toEqual({
+      id: 'platform.view',
+      group: 'platform',
+      label: 'View modules, catalog, workflows, logs, artifacts',
+      requiredRole: 'viewer',
+      allowed: true,
     });
   });
 
-  it('accepts the mock role override before groups', () => {
-    expect(resolveRole(['administrators'], 'viewer')).toEqual({
+  it('treats every caller as admin when role checks are off, whatever the token says', () => {
+    const access = parsePortalAccess({
+      subject: SUBJECT,
       role: 'viewer',
-      keycloakGroup: 'viewers',
-      defaulted: false,
+      roles: ['viewer', 'developer', 'admin'],
+      roleChecks: false,
+      capabilities: [{ id: 'platform.view', requiredRole: 'viewer', allowed: true }],
     });
-    expect(resolveRole([], ' ADMIN ')).toEqual({
+    expect(access).toMatchObject({
       role: 'admin',
-      keycloakGroup: 'administrators',
-      defaulted: false,
+      roleLabel: 'Admin',
+      roles: ['viewer', 'developer', 'admin'],
+      roleChecks: false,
     });
   });
 
-  it('assigns Viewer when nothing matches', () => {
-    expect(resolveRole([], 'nope')).toEqual({
+  it('keeps the token role when role checks are on', () => {
+    const access = parsePortalAccess({
+      subject: SUBJECT,
       role: 'viewer',
-      keycloakGroup: 'viewers',
-      defaulted: true,
+      roles: ['viewer', 'developer', 'admin'],
+      roleChecks: true,
+      capabilities: [{ id: 'platform.view', requiredRole: 'viewer', allowed: true }],
     });
-    expect(resolveRole(['realm-admin', 'offline_access'])).toMatchObject({
+    expect(access).toMatchObject({ role: 'viewer', roleLabel: 'Viewer' });
+  });
+
+  it('falls back to the subject for the name and to the id for group and label', () => {
+    const access = parsePortalAccess({
+      subject: SUBJECT,
       role: 'viewer',
-      defaulted: true,
+      roles: ['viewer'],
+      roleChecks: false,
+      capabilities: [{ id: 'platform.view', requiredRole: 'viewer', allowed: true }],
     });
-    const access = buildPortalAccess(identity([]));
-    expect(hasGrant(access, 'workflows.submit')).toBe(false);
-    expect(hasGrant(access, 'workflows.abortOwn')).toBe(false);
-  });
-});
-
-describe('identity', () => {
-  it('reads groups and realm roles, and ignores a top-level roles array', () => {
-    const parsed = identityFromClaims({
-      email: EMAIL,
-      preferred_username: EMAIL,
-      groups: '/org/horizon-developers',
-      realm_access: { roles: ['viewers'] },
-      roles: ['administrators'],
+    expect(access?.name).toBe(SUBJECT);
+    expect(access?.capabilities[0]).toMatchObject({
+      group: 'platform',
+      label: 'platform.view',
     });
-    expect(parsed).toEqual({
-      subject: EMAIL,
-      email: EMAIL,
-      groups: ['/org/horizon-developers', 'viewers'],
-    });
-    expect(resolveRole(parsed.groups).role).toBe('developer');
   });
 
-  it('falls back through name and subject when email is missing', () => {
-    expect(identityFromClaims({ name: 'Some User', sub: 'user-1' })).toEqual({
-      subject: 'Some User',
-      email: 'Some User',
-      groups: [],
-    });
-    expect(identityFromClaims({})).toEqual({ subject: '', email: '', groups: [] });
-  });
-
-  it('decodes a bearer payload and rejects a token that is not a JWT', () => {
-    const parsed = identityFromToken(
-      token({
-        preferred_username: EMAIL,
-        email: EMAIL,
-        groups: ['horizon-administrators'],
+  it('rejects anything that is not the contract', () => {
+    const valid = meBody('admin');
+    expect(parsePortalAccess(null)).toBeNull();
+    expect(parsePortalAccess('admin')).toBeNull();
+    expect(parsePortalAccess({})).toBeNull();
+    expect(parsePortalAccess({ role: 'nope' })).toBeNull();
+    expect(parsePortalAccess({ ...valid, role: '' })).toBeNull();
+    expect(parsePortalAccess({ ...valid, roleChecks: 'yes' })).toBeNull();
+    expect(parsePortalAccess({ ...valid, roles: [] })).toBeNull();
+    expect(parsePortalAccess({ ...valid, roles: ['viewer', 3] })).toBeNull();
+    expect(parsePortalAccess({ ...valid, capabilities: 'all' })).toBeNull();
+    expect(parsePortalAccess({ ...valid, capabilities: [null] })).toBeNull();
+    expect(
+      parsePortalAccess({ ...valid, capabilities: [{ id: 'x', requiredRole: 'admin' }] })
+    ).toBeNull();
+    expect(
+      parsePortalAccess({
+        ...valid,
+        capabilities: [{ id: '', requiredRole: 'admin', allowed: true }],
       })
-    );
-    expect(parsed.groups).toEqual(['horizon-administrators']);
-    expect(resolveRole(parsed.groups).role).toBe('admin');
-    expect(identityFromToken(undefined)).toEqual({ subject: '', email: '', groups: [] });
-    expect(identityFromToken('not-a-jwt')).toEqual({ subject: '', email: '', groups: [] });
-    expect(identityFromToken('a.%%% .b')).toEqual({ subject: '', email: '', groups: [] });
+    ).toBeNull();
+  });
+
+  it('accepts a role order with more roles around the three the matrix names', () => {
+    const access = parsePortalAccess({
+      ...meBody('developer'),
+      role: 'qa',
+      roles: ['viewer', 'qa', 'developer', 'admin'],
+    });
+    expect(access?.roleLabel).toBe('Qa');
+    expect(roleAtLeast(access!.roles, 'qa', 'viewer')).toBe(true);
+    expect(roleAtLeast(access!.roles, 'qa', 'developer')).toBe(false);
   });
 });
 
-describe('buildPortalAccess', () => {
-  it('builds the mock contract for a developer', () => {
-    const access = buildPortalAccess(identity(['developers']));
-    expect(access.mock).toBe(true);
-    expect(access.role).toBe('developer');
-    expect(access.roleLabel).toBe('Developer');
-    expect(access.email).toBe(EMAIL);
-    expect(access.summary).toContain('Keycloak group: developers');
-    expect(access.sections.map((section) => section.title)).toEqual(['PLATFORM', 'WORKFLOWS']);
-    expect(access.applications.find((app) => app.id === 'grafana')?.audience).toBe('admin');
-    expect(access.applications.find((app) => app.id === 'argo-workflows')?.audience).toBe(
-      'developer'
-    );
+describe('roleAtLeast', () => {
+  const roles = ['viewer', 'developer', 'admin'];
+
+  it('compares ranks in the role order', () => {
+    expect(roleAtLeast(roles, 'admin', 'developer')).toBe(true);
+    expect(roleAtLeast(roles, 'developer', 'developer')).toBe(true);
+    expect(roleAtLeast(roles, 'viewer', 'developer')).toBe(false);
   });
 
-  it('says when the mock defaulted the role', () => {
-    const access = buildPortalAccess(identity([]));
-    expect(access.role).toBe('viewer');
-    expect(access.summary).toContain('this mock assigns Viewer');
-  });
-
-  it('lets the role override win', () => {
-    expect(buildPortalAccess(identity(['viewers']), 'admin').role).toBe('admin');
+  it('refuses a role outside the order, on either side', () => {
+    expect(roleAtLeast(roles, 'admin', 'auditor')).toBe(false);
+    expect(roleAtLeast(roles, 'auditor', 'viewer')).toBe(false);
   });
 });
 
 describe('grants', () => {
-  const ids = [
-    'platform.view',
-    'platform.modules',
-    'platform.settings',
-    'platform.adminApplications',
-    'platform.openArgoWorkflows',
-    'workflows.submit',
-    'workflows.abortOwn',
-    'workflows.abortOthers',
-    'workflows.delete',
-  ];
+  const ids = Object.values(CAP);
 
-  it('matches the role matrix', () => {
-    const expectGrant = (role: PortalRole, granted: string[]) => {
-      const access = accessFor(role);
+  it('follows the decision Horizon API made for the caller', () => {
+    const expectGrant = (role: string, granted: string[]) => {
+      const access = portalAccess(role);
       for (const id of ids) {
         expect(hasGrant(access, id), `${role} ${id}`).toBe(granted.includes(id));
       }
     };
-    expectGrant('viewer', ['platform.view', 'platform.openArgoWorkflows']);
-    expectGrant('developer', [
-      'platform.view',
-      'platform.openArgoWorkflows',
-      'workflows.submit',
-      'workflows.abortOwn',
-    ]);
+    expectGrant('viewer', [CAP.view]);
+    expectGrant('developer', [CAP.view, CAP.openArgoWorkflows, CAP.submit, CAP.abortOwn]);
     expectGrant('admin', ids);
   });
 
-  it('gives Admin every function a Developer has', () => {
-    const developer = accessFor('developer');
-    const admin = accessFor('admin');
-    for (const section of developer.sections) {
-      for (const fn of section.functions) {
-        if (fn.grants.developer) {
-          expect(hasGrant(admin, fn.id), fn.id).toBe(true);
-        }
-      }
+  it('does not recompute a decision from the role', () => {
+    const body = meBody('viewer');
+    (body.capabilities as { id: string; allowed: boolean }[]).find(
+      (capability) => capability.id === CAP.delete
+    )!.allowed = true;
+    expect(hasGrant(parsePortalAccess(body), CAP.delete)).toBe(true);
+  });
+
+  it('allows everything while role checks are off', () => {
+    const access = portalAccess('viewer', { roleChecks: false });
+    for (const id of ids) {
+      expect(hasGrant(access, id), id).toBe(true);
     }
   });
 
-  it('denies every function while access is still loading', () => {
-    expect(hasGrant(null, 'platform.view')).toBe(false);
+  it('denies every capability while access is loading or the capability is unknown', () => {
+    expect(hasGrant(null, CAP.view)).toBe(false);
+    expect(hasGrant(portalAccess('admin'), 'platform.unknown')).toBe(false);
+    expect(capabilityById(null, CAP.view)).toBeUndefined();
   });
 
   it('names the role a denied control requires', () => {
-    const developer = accessFor('developer');
-    expect(requiredRoleLabel(developer, 'workflows.submit')).toBe('Developer');
-    expect(requiredRoleLabel(developer, 'workflows.delete')).toBe('Admin');
+    const developer = portalAccess('developer');
+    expect(requiredRoleLabel(developer, CAP.submit)).toBe('Developer');
+    expect(requiredRoleLabel(developer, CAP.delete)).toBe('Admin');
     expect(requiredRoleLabel(developer, 'missing')).toBe('Admin');
   });
 
-  it('builds the denial tooltip and stays quiet when the role is granted', () => {
-    const developer = accessFor('developer');
-    const viewer = accessFor('viewer');
-    expect(gatedTooltip(developer, 'platform.view')).toBe('');
-    expect(gatedTooltip(developer, 'workflows.delete')).toBe(
-      'Admin only. Deleting removes the workflow record and its logs for everyone, including workflows you started.'
+  it('builds the denial tooltip from the reason of Horizon API', () => {
+    const developer = portalAccess('developer');
+    const viewer = portalAccess('viewer');
+    expect(gatedTooltip(developer, CAP.view)).toBe('');
+    expect(gatedTooltip(developer, CAP.delete)).toBe(
+      'Admin only. Deleting removes the workflow record and its logs for everyone, including workflows you started. You are signed in as Developer. Ask a Horizon administrator for the Admin role.'
     );
-    expect(gatedTooltip(developer, 'platform.modules')).toBe(
-      'Admin only. Enabling a module creates cloud resources that everyone shares. You are signed in as Developer. Ask a Horizon administrator to add you to the administrators group.'
+    expect(gatedTooltip(viewer, CAP.submit)).toBe(
+      'Developer only. Submitting a workflow uses shared build and test capacity. You are signed in as Viewer. Ask a Horizon administrator for the Developer role.'
     );
-    expect(gatedTooltip(viewer, 'workflows.submit')).toBe(
-      'Developer only. Submitting a workflow uses shared build and test capacity. You are signed in as Viewer. Ask a Horizon administrator to add you to the developers or administrators group.'
+    expect(gatedTooltip(viewer, 'platform.unknown')).toBe('This action is not available to you.');
+  });
+
+  it('falls back to a generic reason when Horizon API gives none', () => {
+    const body = meBody('viewer');
+    (body.capabilities as { id: string; reason?: string }[]).find(
+      (capability) => capability.id === CAP.submit
+    )!.reason = undefined;
+    expect(gatedTooltip(parsePortalAccess(body)!, CAP.submit)).toContain(
+      'This action is not included in your role.'
     );
   });
-});
 
-describe('function lookup', () => {
-  it('looks up a function by id', () => {
-    const developer = accessFor('developer');
-    expect(functionById(developer, 'workflows.delete')?.requiredRole).toBe('admin');
-    expect(functionById(developer, 'missing.function')).toBeUndefined();
-  });
-});
-
-describe('admin-only templates', () => {
-  const developer = accessFor('developer');
-
-  it('matches a template glob inside its module only', () => {
-    expect(globMatch('cf-instance-template-*-delete', 'cf-instance-template-arm64-delete')).toBe(
-      true
-    );
-    expect(globMatch('cf-instance-template-*-delete', 'aaos-builder')).toBe(false);
-    expect(globMatch('a.b', 'axb')).toBe(false);
-    expect(globMatch('', 'name')).toBe(false);
-    expect(
-      findAdminTemplate(developer, 'Workloads-Android', 'cf-instance-template-x86-delete')?.pattern
-    ).toBe('cf-instance-template-*-delete');
-    expect(
-      findAdminTemplate(developer, 'other-module', 'cf-instance-template-x86-delete')
-    ).toBeUndefined();
-    expect(findAdminTemplate(null, 'workloads-android', 'cf-instance-template-x86-delete')).toBe(
-      undefined
-    );
+  it('groups capabilities in the order Horizon API lists them', () => {
+    const groups = groupedCapabilities(portalAccess('admin'));
+    expect(groups.map((g) => [g.group, g.title, g.capabilities.length])).toEqual([
+      ['platform', 'PLATFORM', 5],
+      ['workflows', 'WORKFLOWS', 4],
+    ]);
+    expect(groups[1].capabilities.map((c) => c.id)).toEqual([
+      CAP.submit,
+      CAP.abortOwn,
+      CAP.abortOthers,
+      CAP.delete,
+    ]);
   });
 });
 
 describe('applications', () => {
-  it('uses the contract audience and the grant for that audience', () => {
-    const developer = accessFor('developer');
-    const viewer = accessFor('viewer');
-    const admin = accessFor('admin');
-    expect(applicationAudience(developer, 'keycloak', 'developer')).toBe('admin');
-    expect(applicationAudience(null, 'custom', 'developer')).toBe('developer');
+  it('uses the grant for the audience of the card', () => {
+    const developer = portalAccess('developer');
+    const viewer = portalAccess('viewer');
+    const admin = portalAccess('admin');
     expect(applicationAllowed(null, 'gerrit', 'developer')).toBe(false);
     expect(applicationAllowed(developer, 'gerrit', 'developer')).toBe(true);
     expect(applicationAllowed(developer, 'keycloak', 'admin')).toBe(false);
     expect(applicationAllowed(developer, 'argo-workflows', 'developer')).toBe(true);
     expect(applicationAllowed(viewer, 'gerrit', 'developer')).toBe(true);
-    expect(applicationAllowed(viewer, 'argo-workflows', 'developer')).toBe(true);
+    expect(applicationAllowed(viewer, 'argo-workflows', 'developer')).toBe(false);
     expect(applicationAllowed(admin, 'grafana', 'admin')).toBe(true);
-    expect(applicationGrantId('grafana', 'admin')).toBe('platform.adminApplications');
-    expect(applicationGrantId('argo-workflows', 'developer')).toBe('platform.openArgoWorkflows');
-    expect(applicationGrantId('gerrit', 'developer')).toBe('platform.view');
+    expect(applicationGrantId('grafana', 'admin')).toBe(CAP.adminApplications);
+    expect(applicationGrantId('argo-workflows', 'developer')).toBe(CAP.openArgoWorkflows);
+    expect(applicationGrantId('gerrit', 'developer')).toBe(CAP.view);
+  });
+});
+
+describe('submitDecision', () => {
+  const plain = {};
+  const adminOnly = {
+    requiredRole: 'admin',
+    requiredRoleReason: 'Deletes the shared Cuttlefish instance template for everyone.',
+  };
+
+  it('waits while access is unknown', () => {
+    expect(submitDecision(null, plain)).toEqual({
+      canOpen: false,
+      canSubmit: false,
+      badge: null,
+      tooltip: 'Checking your access…',
+    });
+  });
+
+  it('lets a developer submit a template that needs the developer role', () => {
+    expect(submitDecision(portalAccess('developer'), plain)).toEqual({
+      canOpen: true,
+      canSubmit: true,
+      badge: null,
+      tooltip: '',
+    });
+    expect(submitDecision(portalAccess('developer'), { requiredRole: 'developer' }).canSubmit).toBe(
+      true
+    );
+  });
+
+  it('keeps a viewer out and names the role the template needs', () => {
+    const decision = submitDecision(portalAccess('viewer'), plain);
+    expect(decision).toMatchObject({ canOpen: false, canSubmit: false, badge: 'Developer' });
+    expect(decision.tooltip).toContain('Developer only.');
+    expect(submitDecision(portalAccess('viewer'), adminOnly).badge).toBe('Admin');
+  });
+
+  it('opens an admin-only template for a developer but disables Submit, with the template reason', () => {
+    const decision = submitDecision(portalAccess('developer'), adminOnly);
+    expect(decision.canOpen).toBe(true);
+    expect(decision.canSubmit).toBe(false);
+    expect(decision.badge).toBe('Admin');
+    expect(decision.tooltip).toBe(
+      'Admin only. Deletes the shared Cuttlefish instance template for everyone. You can open the form and read it, but Submit is disabled for Developer. You are signed in as Developer. Ask a Horizon administrator for the Admin role.'
+    );
+  });
+
+  it('explains a template role that has no reason of its own', () => {
+    const decision = submitDecision(portalAccess('developer'), { requiredRole: 'admin' });
+    expect(decision.tooltip).toContain('This template needs the Admin role.');
+  });
+
+  it('lets an admin submit an admin-only template and still shows its role', () => {
+    expect(submitDecision(portalAccess('admin'), adminOnly)).toEqual({
+      canOpen: true,
+      canSubmit: true,
+      badge: 'Admin',
+      tooltip: '',
+    });
+  });
+
+  it('refuses every caller when the template needs a role outside the role order', () => {
+    const decision = submitDecision(portalAccess('admin'), { requiredRole: 'auditor' });
+    expect(decision.canSubmit).toBe(false);
+    expect(decision.canOpen).toBe(true);
+    expect(decision.badge).toBe('Auditor');
+  });
+
+  it('ignores the template role while role checks are off', () => {
+    const decision = submitDecision(portalAccess('viewer', { roleChecks: false }), adminOnly);
+    expect(decision.canOpen).toBe(true);
+    expect(decision.canSubmit).toBe(true);
+    expect(decision.badge).toBe('Admin');
+    expect(decision.tooltip).toBe('');
   });
 });
 
 describe('abortDecision', () => {
-  it('lets a developer abort only a workflow they started', () => {
-    const developer = accessFor('developer');
-    expect(isOwnWorkflow(developer, EMAIL)).toBe(true);
-    expect(isOwnWorkflow(developer, ' Someone@Else ')).toBe(false);
-    expect(isOwnWorkflow(developer, '  ')).toBe(false);
+  const OWN = { owner: SUBJECT, startedBy: 'qa-developer' };
+  const developer = () => portalAccess('developer', { subject: SUBJECT, name: 'qa-developer' });
 
-    expect(abortDecision(developer, EMAIL)).toEqual({
+  it('lets a developer abort only a workflow they own', () => {
+    expect(abortDecision(developer(), OWN)).toEqual({
       allowed: true,
       tooltip: 'You started this workflow, so you can abort it. Request graceful stop.',
     });
-    expect(abortDecision(developer, 'other.user@accenture.com')).toEqual({
+    expect(abortDecision(developer(), { owner: 'other-subject', startedBy: 'alice' })).toEqual({
       allowed: false,
       badge: 'Admin',
       tooltip:
-        'You can only abort workflows you started. This one was started by other.user@accenture.com. Admins can abort any workflow.',
+        'You can only abort workflows you started. This one was started by alice. Admins can abort any workflow.',
     });
-    expect(abortDecision(developer, '').tooltip).toContain('no recorded owner');
+  });
+
+  it('matches the owner by token subject, not by the name shown in the table', () => {
+    const decision = abortDecision(developer(), {
+      owner: 'other-subject',
+      startedBy: 'qa-developer',
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.tooltip).toContain('recorded under another account');
+    expect(abortDecision(developer(), { owner: 'qa-developer' }).allowed).toBe(false);
+  });
+
+  it('says so when the workflow has no recorded owner', () => {
+    for (const workflow of [undefined, {}, { owner: '  ', startedBy: 'alice' }]) {
+      const decision = abortDecision(developer(), workflow);
+      expect(decision.allowed).toBe(false);
+      expect(decision.tooltip).toContain('no recorded owner');
+    }
   });
 
   it('lets an admin abort someone else’s workflow', () => {
-    const admin = accessFor('admin');
-    expect(abortDecision(admin, 'other.user@accenture.com')).toEqual({
+    const admin = portalAccess('admin', { subject: SUBJECT });
+    expect(abortDecision(admin, { owner: 'other-subject', startedBy: 'alice' })).toEqual({
       allowed: true,
       tooltip: 'You can abort this workflow. Request graceful stop.',
     });
+    expect(abortDecision(admin, undefined).allowed).toBe(true);
   });
 
   it('denies a viewer even for their own workflow', () => {
-    const viewer = accessFor('viewer');
-    const decision = abortDecision(viewer, EMAIL);
+    const viewer = portalAccess('viewer', { subject: SUBJECT });
+    const decision = abortDecision(viewer, { owner: SUBJECT });
     expect(decision.allowed).toBe(false);
     expect(decision.badge).toBe('Developer');
     expect(decision.tooltip).toContain('Developer only.');
   });
 
+  it('allows any abort while role checks are off', () => {
+    const viewer = portalAccess('viewer', { subject: SUBJECT, roleChecks: false });
+    expect(abortDecision(viewer, { owner: 'other-subject' }).allowed).toBe(true);
+  });
+
   it('waits while access is unknown', () => {
-    expect(abortDecision(null, EMAIL)).toEqual({
+    expect(abortDecision(null, OWN)).toEqual({
       allowed: false,
       tooltip: 'Checking your access…',
     });

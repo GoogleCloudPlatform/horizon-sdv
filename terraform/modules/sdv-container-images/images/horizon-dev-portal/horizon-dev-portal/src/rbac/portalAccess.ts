@@ -13,449 +13,213 @@
 // limitations under the License.
 //
 /**
- * Contract for GET /v1/portal/access (portal path /api/horizon/v1/portal/access).
- * Horizon API will serve this in the testing phase. Until then the portal proxy
- * (and the Vite dev server) return the same payload, built from the caller's
- * Keycloak groups. The UI renders this payload; it does not hard-code the matrix.
+ * What the portal knows about the signed-in user, from Horizon API `GET /v1/me`
+ * (portal path /api/horizon/v1/me). Horizon API owns the permission matrix: it returns the
+ * caller's role, the role order, and every capability with the decision it makes for the
+ * caller. The UI renders that answer and keeps no matrix of its own, so a button is enabled
+ * only when the endpoint behind it would accept the call.
  */
 
-export type PortalRole = 'viewer' | 'developer' | 'admin';
+/** Role names are the ones in `roles`. The permission matrix names viewer, developer and admin. */
+export type PortalRole = string;
 
-export interface PortalIdentity {
-  subject: string;
-  email: string;
-  groups: string[];
-}
-
-export interface PortalFunction {
+/** One row of the permission matrix, as returned by `GET /v1/me`. */
+export interface AccessCapability {
   id: string;
+  group: string;
   label: string;
-  grants: Record<PortalRole, boolean>;
-  /** Action reason. The UI adds the role prefix and the "ask an administrator" sentence. */
-  denial?: string;
-  /** Full tooltip used when the signed-in role is not granted. Skips the generic wrapper. */
-  tooltip?: string;
-  requiredRole?: PortalRole;
-}
-
-export interface PortalSection {
-  id: string;
-  title: string;
-  functions: PortalFunction[];
-}
-
-export interface AdminOnlyTemplate {
-  module: string;
-  pattern: string;
-  label: string;
-  /** Full tooltip, including the "Admin only." prefix. */
-  denial: string;
-}
-
-export interface PortalApplication {
-  id: string;
-  audience: 'developer' | 'admin';
+  requiredRole: PortalRole;
+  /** The decision an endpoint that needs this capability makes for the caller. */
+  allowed: boolean;
+  /** Why the role is needed. Used in tooltips for a caller who is below it. */
+  reason?: string;
 }
 
 export interface PortalAccess {
-  mock?: boolean;
+  /** Username, or the token subject when the token has none. */
+  name: string;
+  /** Token subject. A workflow whose `owner` equals it is the caller's own. */
   subject: string;
-  email: string;
   role: PortalRole;
   roleLabel: string;
-  keycloakGroup: string;
-  summary: string;
-  moreAccess: string;
-  roles: { id: PortalRole; label: string }[];
-  sections: PortalSection[];
-  applications: PortalApplication[];
-  adminOnlyTemplates: AdminOnlyTemplate[];
+  /** Role order, lowest first. */
+  roles: PortalRole[];
+  /** False while Horizon API does not enforce roles: every capability is then allowed. */
+  roleChecks: boolean;
+  capabilities: AccessCapability[];
 }
 
-export const PORTAL_ROLES: { id: PortalRole; label: string }[] = [
-  { id: 'viewer', label: 'Viewer' },
-  { id: 'developer', label: 'Developer' },
-  { id: 'admin', label: 'Admin' },
-];
+/** The part of a catalog template that carries its own required role. */
+export interface TemplateRole {
+  requiredRole?: string;
+  requiredRoleReason?: string;
+}
 
-export const ROLE_LABEL: Record<PortalRole, string> = {
-  viewer: 'Viewer',
-  developer: 'Developer',
-  admin: 'Admin',
+/** Capability ids from the Horizon API permission matrix. */
+export const CAP = {
+  view: 'platform.view',
+  modules: 'platform.modules',
+  settings: 'platform.settings',
+  adminApplications: 'platform.adminApplications',
+  openArgoWorkflows: 'platform.openArgoWorkflows',
+  submit: 'workflows.submit',
+  abortOwn: 'workflows.abortOwn',
+  abortOthers: 'workflows.abortOthers',
+  delete: 'workflows.delete',
+} as const;
+
+const GROUP_TITLE: Record<string, string> = {
+  platform: 'PLATFORM',
+  workflows: 'WORKFLOWS',
 };
 
-const ROLE_RANK: Record<PortalRole, number> = { viewer: 1, developer: 2, admin: 3 };
-
-const ROLE_BY_GROUP: Record<string, PortalRole> = {
-  administrators: 'admin',
-  admins: 'admin',
-  admin: 'admin',
-  'horizon-administrators': 'admin',
-  developers: 'developer',
-  developer: 'developer',
-  'horizon-developers': 'developer',
-  viewers: 'viewer',
-  viewer: 'viewer',
-  'horizon-viewers': 'viewer',
-};
-
-const CANONICAL_GROUP: Record<PortalRole, string> = {
-  admin: 'administrators',
-  developer: 'developers',
-  viewer: 'viewers',
-};
-
-const MORE_ACCESS =
-  'Need more access? Ask a Horizon administrator to add you to the developers or administrators group.';
-
-const ADMIN_ONLY_TEMPLATES: AdminOnlyTemplate[] = [
-  {
-    module: 'workloads-android',
-    pattern: 'cf-instance-template-*-delete',
-    label: 'cf-instance-template-*-delete',
-    denial:
-      'Admin only. Deletes the shared Cuttlefish instance template for everyone. You can open the form and read it, but Submit is disabled for Developers.',
-  },
-  {
-    module: 'remotive-topology',
-    pattern: 'remotiv-instance-template-delete',
-    label: 'remotiv-instance-template-delete',
-    denial:
-      'Admin only. Deletes the shared Remotive instance template for everyone. You can open the form and read it, but Submit is disabled for Developers.',
-  },
-  {
-    module: 'remotive-topology',
-    pattern: 'remotiv-builder-image',
-    label: 'remotiv-builder-image',
-    denial:
-      'Admin only. Publishes the shared Remotive builder image for everyone. You can open the form and read it, but Submit is disabled for Developers.',
-  },
-];
-
-const APPLICATIONS: PortalApplication[] = [
-  { id: 'gerrit', audience: 'developer' },
-  { id: 'jenkins', audience: 'developer' },
-  { id: 'mtk-connect', audience: 'developer' },
-  { id: 'mcp-gateway', audience: 'developer' },
-  { id: 'argo-workflows', audience: 'developer' },
-  { id: 'keycloak', audience: 'admin' },
-  { id: 'argo-cd', audience: 'admin' },
-  { id: 'headlamp', audience: 'admin' },
-  { id: 'grafana', audience: 'admin' },
-];
-
-function normalizeGroup(raw: string): string {
-  let name = raw.trim().toLowerCase();
-  if (name.startsWith('/')) {
-    name = name.slice(1);
-  }
-  const slash = name.lastIndexOf('/');
-  if (slash >= 0) {
-    name = name.slice(slash + 1);
-  }
-  return name;
+/** `developer` becomes `Developer`. Unknown roles are shown the same way. */
+export function roleLabel(role: string): string {
+  const name = role.trim();
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : name;
 }
 
-function asRole(value: string | null | undefined): PortalRole | null {
-  const name = (value ?? '').trim().toLowerCase();
-  if (name === 'viewer' || name === 'developer' || name === 'admin') {
-    return name;
-  }
-  return null;
+export function groupTitle(group: string): string {
+  return GROUP_TITLE[group] ?? group.toUpperCase();
 }
 
-export function resolveRole(
-  groups: string[],
-  roleOverride?: string | null
-): { role: PortalRole; keycloakGroup: string; defaulted: boolean } {
-  const override = asRole(roleOverride);
-  if (override) {
-    return { role: override, keycloakGroup: CANONICAL_GROUP[override], defaulted: false };
-  }
-  let best: PortalRole | null = null;
-  for (const group of groups) {
-    const role = ROLE_BY_GROUP[normalizeGroup(group)];
-    if (!role) {
-      continue;
-    }
-    if (!best || ROLE_RANK[role] > ROLE_RANK[best]) {
-      best = role;
-    }
-  }
-  if (!best) {
-    return { role: 'viewer', keycloakGroup: 'viewers', defaulted: true };
-  }
-  return { role: best, keycloakGroup: CANONICAL_GROUP[best], defaulted: false };
-}
-
-function collectStrings(value: unknown, into: string[]): void {
-  if (typeof value === 'string') {
-    if (value.trim()) {
-      into.push(value);
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      collectStrings(item, into);
-    }
-  }
-}
-
-function claimString(claims: Record<string, unknown>, key: string): string {
-  const value = claims[key];
+function asString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export function identityFromClaims(claims: Record<string, unknown>): PortalIdentity {
-  const email = claimString(claims, 'email');
-  const subject =
-    claimString(claims, 'preferred_username') ||
-    claimString(claims, 'name') ||
-    claimString(claims, 'sub') ||
-    email;
-  const groups: string[] = [];
-  collectStrings(claims.groups, groups);
-  const realm = claims.realm_access;
-  if (realm && typeof realm === 'object') {
-    collectStrings((realm as { roles?: unknown }).roles, groups);
+function parseCapability(value: unknown): AccessCapability | null {
+  if (!value || typeof value !== 'object') {
+    return null;
   }
-  return { subject, email: email || subject, groups };
-}
-
-export function identityFromToken(token: string | undefined): PortalIdentity {
-  if (!token) {
-    return { subject: '', email: '', groups: [] };
+  const raw = value as Record<string, unknown>;
+  const id = asString(raw.id);
+  const requiredRole = asString(raw.requiredRole);
+  if (!id || !requiredRole || typeof raw.allowed !== 'boolean') {
+    return null;
   }
-  try {
-    const part = token.split('.')[1];
-    if (!part) {
-      return { subject: '', email: '', groups: [] };
-    }
-    let b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-    while (b64.length % 4) {
-      b64 += '=';
-    }
-    const json = JSON.parse(atob(b64)) as Record<string, unknown>;
-    return identityFromClaims(json);
-  } catch {
-    return { subject: '', email: '', groups: [] };
-  }
-}
-
-function summaryFor(resolved: {
-  role: PortalRole;
-  keycloakGroup: string;
-  defaulted: boolean;
-}): string {
-  if (resolved.defaulted) {
-    return 'No Keycloak group matched viewers, developers, or administrators, so this mock assigns Viewer. Admin includes everything a Developer can do.';
-  }
-  return `Your role comes from your Keycloak group: ${resolved.keycloakGroup}. Admin includes everything a Developer can do.`;
-}
-
-/** Mock payload. `roleOverride` is honored only by the mock (header or dev server). */
-export function buildPortalAccess(
-  identity: PortalIdentity,
-  roleOverride?: string | null
-): PortalAccess {
-  const resolved = resolveRole(identity.groups, roleOverride);
-  const platform: PortalSection = {
-    id: 'platform',
-    title: 'PLATFORM',
-    functions: [
-      {
-        id: 'platform.view',
-        label: 'View modules, workflows, logs, artifacts',
-        grants: { viewer: true, developer: true, admin: true },
-      },
-      {
-        id: 'platform.modules',
-        label: 'Enable, disable, pin or reset modules',
-        grants: { viewer: false, developer: false, admin: true },
-        denial: 'Enabling a module creates cloud resources that everyone shares.',
-        requiredRole: 'admin',
-      },
-      {
-        id: 'platform.settings',
-        label: 'Portal settings',
-        grants: { viewer: false, developer: false, admin: true },
-        denial: 'Portal settings change what every signed-in user sees.',
-        requiredRole: 'admin',
-      },
-      {
-        id: 'platform.adminApplications',
-        label: 'Open Admin applications',
-        grants: { viewer: false, developer: false, admin: true },
-        denial: 'Admin applications manage the whole platform.',
-        requiredRole: 'admin',
-      },
-      {
-        id: 'platform.openArgoWorkflows',
-        label: 'Open Argo Workflows',
-        grants: { viewer: true, developer: true, admin: true },
-        denial: 'Opening Argo Workflows shows every workflow on the platform.',
-      },
-    ],
-  };
-  const workflows: PortalSection = {
-    id: 'workflows',
-    title: 'WORKFLOWS',
-    functions: [
-      {
-        id: 'workflows.submit',
-        label: 'Submit workflow templates',
-        grants: { viewer: false, developer: true, admin: true },
-        denial: 'Submitting a workflow uses shared build and test capacity.',
-        requiredRole: 'developer',
-      },
-      {
-        id: 'workflows.abortOwn',
-        label: 'Abort workflows you started',
-        grants: { viewer: false, developer: true, admin: true },
-        denial: 'Aborting a workflow stops a shared run.',
-        requiredRole: 'developer',
-      },
-      {
-        id: 'workflows.abortOthers',
-        label: "Abort others' or ownerless workflows",
-        grants: { viewer: false, developer: false, admin: true },
-        denial: "Aborting someone else's workflow stops their run for everyone.",
-        requiredRole: 'admin',
-      },
-      {
-        id: 'workflows.delete',
-        label: 'Delete workflow records',
-        grants: { viewer: false, developer: false, admin: true },
-        tooltip:
-          'Admin only. Deleting removes the workflow record and its logs for everyone, including workflows you started.',
-        requiredRole: 'admin',
-      },
-    ],
-  };
+  const reason = asString(raw.reason);
   return {
-    mock: true,
-    subject: identity.subject,
-    email: identity.email || identity.subject,
-    role: resolved.role,
-    roleLabel: ROLE_LABEL[resolved.role],
-    keycloakGroup: resolved.keycloakGroup,
-    summary: summaryFor(resolved),
-    moreAccess: MORE_ACCESS,
-    roles: PORTAL_ROLES,
-    sections: [platform, workflows],
-    applications: APPLICATIONS,
-    adminOnlyTemplates: ADMIN_ONLY_TEMPLATES,
+    id,
+    group: asString(raw.group) || id.split('.')[0],
+    label: asString(raw.label) || id,
+    requiredRole,
+    allowed: raw.allowed,
+    ...(reason ? { reason } : {}),
   };
 }
 
-export function functionById(access: PortalAccess, id: string): PortalFunction | undefined {
-  for (const section of access.sections) {
-    const found = section.functions.find((fn) => fn.id === id);
-    if (found) {
-      return found;
+/**
+ * Validates a `GET /v1/me` body. Anything that is not the contract returns null, so the UI
+ * stays closed instead of guessing grants from the token.
+ */
+export function parsePortalAccess(body: unknown): PortalAccess | null {
+  if (!body || typeof body !== 'object') {
+    return null;
+  }
+  const raw = body as Record<string, unknown>;
+  const role = asString(raw.role);
+  const subject = asString(raw.subject);
+  if (
+    !role ||
+    typeof raw.roleChecks !== 'boolean' ||
+    !Array.isArray(raw.roles) ||
+    !Array.isArray(raw.capabilities)
+  ) {
+    return null;
+  }
+  const roles = raw.roles.map(asString).filter((r) => r !== '');
+  if (roles.length === 0 || roles.length !== raw.roles.length) {
+    return null;
+  }
+  const capabilities: AccessCapability[] = [];
+  for (const item of raw.capabilities) {
+    const capability = parseCapability(item);
+    if (!capability) {
+      return null;
     }
+    capabilities.push(capability);
   }
-  return undefined;
+  // With role checks off (Horizon API roleChecks: false, set in gitops/values.yaml) every caller
+  // is treated as the highest role, admin, whatever the token says. The roles list is ordered
+  // lowest first, so the highest role is the last entry.
+  const effectiveRole = raw.roleChecks ? role : roles[roles.length - 1];
+  return {
+    name: asString(raw.name) || subject,
+    subject,
+    role: effectiveRole,
+    roleLabel: roleLabel(effectiveRole),
+    roles,
+    roleChecks: raw.roleChecks,
+    capabilities,
+  };
 }
 
+export function capabilityById(
+  access: PortalAccess | null,
+  id: string
+): AccessCapability | undefined {
+  return access?.capabilities.find((capability) => capability.id === id);
+}
+
+/** Capabilities of one group, in the order Horizon API lists them. */
+export function groupedCapabilities(
+  access: PortalAccess
+): { group: string; title: string; capabilities: AccessCapability[] }[] {
+  const groups: { group: string; title: string; capabilities: AccessCapability[] }[] = [];
+  for (const capability of access.capabilities) {
+    let entry = groups.find((g) => g.group === capability.group);
+    if (!entry) {
+      entry = { group: capability.group, title: groupTitle(capability.group), capabilities: [] };
+      groups.push(entry);
+    }
+    entry.capabilities.push(capability);
+  }
+  return groups;
+}
+
+/** Whether `role` is at or above `needed` in the role order. A role outside the order never is. */
+export function roleAtLeast(roles: PortalRole[], role: PortalRole, needed: PortalRole): boolean {
+  const have = roles.indexOf(role);
+  const want = roles.indexOf(needed);
+  return have >= 0 && want >= 0 && have >= want;
+}
+
+/** Whether Horizon API allows the capability for the caller. Unknown capabilities are closed. */
 export function hasGrant(access: PortalAccess | null, id: string): boolean {
-  if (!access) {
-    return false;
-  }
-  const fn = functionById(access, id);
-  return fn?.grants[access.role] === true;
+  return capabilityById(access, id)?.allowed === true;
 }
 
-function requiredRoleOf(fn: PortalFunction): PortalRole {
-  if (fn.requiredRole) {
-    return fn.requiredRole;
-  }
-  if (fn.grants.viewer) {
-    return 'viewer';
-  }
-  if (fn.grants.developer) {
-    return 'developer';
-  }
-  return 'admin';
+export function requiredRoleLabel(access: PortalAccess, id: string): string {
+  const capability = capabilityById(access, id);
+  return roleLabel(capability?.requiredRole ?? access.roles[access.roles.length - 1]);
 }
 
-export function requiredRoleLabel(access: PortalAccess, functionId: string): string {
-  const fn = functionById(access, functionId);
-  return ROLE_LABEL[fn ? requiredRoleOf(fn) : 'admin'];
+function askForRole(access: PortalAccess, role: PortalRole): string {
+  return `You are signed in as ${access.roleLabel}. Ask a Horizon administrator for the ${roleLabel(role)} role.`;
 }
 
-/** Tooltip for a denied function. Empty when the signed-in role is granted. */
-export function gatedTooltip(access: PortalAccess, functionId: string): string {
-  const fn = functionById(access, functionId);
-  if (!fn || fn.grants[access.role]) {
+/** Tooltip for a denied capability. Empty when Horizon API allows it. */
+export function gatedTooltip(access: PortalAccess, id: string): string {
+  const capability = capabilityById(access, id);
+  if (!capability) {
+    return 'This action is not available to you.';
+  }
+  if (capability.allowed) {
     return '';
   }
-  if (fn.tooltip) {
-    return fn.tooltip;
-  }
-  const required = requiredRoleOf(fn);
-  const prefix = required === 'developer' ? 'Developer only.' : 'Admin only.';
-  const group =
-    required === 'developer' ? 'developers or administrators group' : 'administrators group';
-  const reason = fn.denial ?? 'This action is not included in your role.';
-  return `${prefix} ${reason} You are signed in as ${access.roleLabel}. Ask a Horizon administrator to add you to the ${group}.`;
+  const reason = capability.reason ?? 'This action is not included in your role.';
+  return `${roleLabel(capability.requiredRole)} only. ${reason} ${askForRole(access, capability.requiredRole)}`;
 }
 
-export function globMatch(pattern: string, name: string): boolean {
-  const source = pattern.trim();
-  const target = name.trim();
-  if (!source || !target) {
-    return false;
-  }
-  let expression = '^';
-  for (const char of source) {
-    if (char === '*') {
-      expression += '.*';
-    } else if ('.+?^${}()|[]\\'.includes(char)) {
-      expression += `\\${char}`;
-    } else {
-      expression += char;
-    }
-  }
-  expression += '$';
-  return new RegExp(expression, 'i').test(target);
-}
-
-export function findAdminTemplate(
-  access: PortalAccess | null,
-  moduleName: string,
-  templateName: string
-): AdminOnlyTemplate | undefined {
-  if (!access) {
-    return undefined;
-  }
-  const moduleKey = moduleName.trim().toLowerCase();
-  return access.adminOnlyTemplates.find((rule) => {
-    if (rule.module.trim().toLowerCase() !== moduleKey) {
-      return false;
-    }
-    return globMatch(rule.pattern, templateName);
-  });
-}
-
-export function applicationAudience(
-  access: PortalAccess | null,
-  id: string,
-  fallback: 'developer' | 'admin'
-): 'developer' | 'admin' {
-  return access?.applications.find((app) => app.id === id)?.audience ?? fallback;
-}
-
-/** Grant that allows opening an application card. Matches applicationAllowed. */
+/** Grant that allows opening an application card. */
 export function applicationGrantId(id: string, audience: 'developer' | 'admin'): string {
   if (audience === 'admin') {
-    return 'platform.adminApplications';
+    return CAP.adminApplications;
   }
   if (id === 'argo-workflows') {
-    return 'platform.openArgoWorkflows';
+    return CAP.openArgoWorkflows;
   }
-  return 'platform.view';
+  return CAP.view;
 }
 
 export function applicationAllowed(
@@ -463,38 +227,71 @@ export function applicationAllowed(
   id: string,
   audience: 'developer' | 'admin'
 ): boolean {
-  if (!access) {
-    return false;
-  }
   return hasGrant(access, applicationGrantId(id, audience));
 }
 
-function sameIdentity(left: string, right: string): boolean {
-  const a = left.trim().toLowerCase();
-  const b = right.trim().toLowerCase();
-  return a.length > 0 && a === b;
+export interface SubmitDecision {
+  /** The form may be opened: the caller may submit workflows at all. */
+  canOpen: boolean;
+  /** Submit is enabled: the caller also meets the template's own required role. */
+  canSubmit: boolean;
+  /** Role label to show on the card or dialog, when the role matters for this template. */
+  badge: string | null;
+  tooltip: string;
 }
 
-export function isOwnWorkflow(access: PortalAccess, startedBy: string | undefined): boolean {
-  const who = (startedBy ?? '').trim();
-  if (!who) {
-    return false;
+/**
+ * Submit needs the `workflows.submit` capability and, while role checks are on, the template's
+ * own required role. Horizon API reads that role from the template, and a role outside the
+ * role order refuses every caller.
+ */
+export function submitDecision(
+  access: PortalAccess | null,
+  template: TemplateRole
+): SubmitDecision {
+  if (!access) {
+    return { canOpen: false, canSubmit: false, badge: null, tooltip: 'Checking your access…' };
   }
-  return sameIdentity(who, access.subject) || sameIdentity(who, access.email);
+  const submit = capabilityById(access, CAP.submit);
+  const canOpen = submit?.allowed === true;
+  const floor = submit?.requiredRole ?? access.roles[access.roles.length - 1];
+  const templateRole = asString(template.requiredRole) || floor;
+  const stricter = templateRole !== floor;
+  const templateAllowed =
+    !access.roleChecks || roleAtLeast(access.roles, access.role, templateRole);
+  const canSubmit = canOpen && templateAllowed;
+  if (!canOpen) {
+    return {
+      canOpen,
+      canSubmit,
+      badge: roleLabel(stricter ? templateRole : floor),
+      tooltip: gatedTooltip(access, CAP.submit),
+    };
+  }
+  if (!templateAllowed) {
+    const reason =
+      asString(template.requiredRoleReason) ||
+      `This template needs the ${roleLabel(templateRole)} role.`;
+    return {
+      canOpen,
+      canSubmit,
+      badge: roleLabel(templateRole),
+      tooltip: `${roleLabel(templateRole)} only. ${reason} You can open the form and read it, but Submit is disabled for ${access.roleLabel}. ${askForRole(access, templateRole)}`,
+    };
+  }
+  return { canOpen, canSubmit, badge: stricter ? roleLabel(templateRole) : null, tooltip: '' };
 }
 
 export function abortDecision(
   access: PortalAccess | null,
-  startedBy: string | undefined
+  workflow: { owner?: string; startedBy?: string } | undefined
 ): { allowed: boolean; tooltip: string; badge?: string } {
   if (!access) {
     return { allowed: false, tooltip: 'Checking your access…' };
   }
-  const own = isOwnWorkflow(access, startedBy);
-  if (
-    hasGrant(access, 'workflows.abortOthers') ||
-    (own && hasGrant(access, 'workflows.abortOwn'))
-  ) {
+  const owner = (workflow?.owner ?? '').trim();
+  const own = owner !== '' && owner === access.subject;
+  if (hasGrant(access, CAP.abortOthers) || (own && hasGrant(access, CAP.abortOwn))) {
     return {
       allowed: true,
       tooltip: own
@@ -503,17 +300,26 @@ export function abortDecision(
     };
   }
   if (!own) {
-    const who = (startedBy ?? '').trim();
-    const whoText = who ? `This one was started by ${who}.` : 'This one has no recorded owner.';
+    // Same cases and wording as Horizon API, so the tooltip matches the 403 reason.
+    const startedBy = (workflow?.startedBy ?? '').trim();
+    let detail: string;
+    if (!owner) {
+      detail = 'This one has no recorded owner.';
+    } else if (!startedBy || startedBy === access.name || startedBy === access.subject) {
+      detail =
+        'This one is recorded under another account, or was started before Horizon recorded owners.';
+    } else {
+      detail = `This one was started by ${startedBy}.`;
+    }
     return {
       allowed: false,
-      badge: 'Admin',
-      tooltip: `You can only abort workflows you started. ${whoText} Admins can abort any workflow.`,
+      badge: requiredRoleLabel(access, CAP.abortOthers),
+      tooltip: `You can only abort workflows you started. ${detail} Admins can abort any workflow.`,
     };
   }
   return {
     allowed: false,
-    badge: requiredRoleLabel(access, 'workflows.abortOwn'),
-    tooltip: gatedTooltip(access, 'workflows.abortOwn'),
+    badge: requiredRoleLabel(access, CAP.abortOwn),
+    tooltip: gatedTooltip(access, CAP.abortOwn),
   };
 }

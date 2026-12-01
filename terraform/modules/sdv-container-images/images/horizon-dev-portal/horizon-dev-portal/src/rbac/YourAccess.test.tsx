@@ -48,12 +48,52 @@ describe('YourAccessButton', () => {
     expect(screen.getByRole('heading', { name: 'Your access' })).toBeInTheDocument();
     expect(screen.getByText('Signed in as ada@example.com')).toBeInTheDocument();
     expect(screen.getByText('Developer (you)')).toBeInTheDocument();
-    expect(screen.getByText('Portal settings')).toBeInTheDocument();
+    expect(screen.getByText('Portal settings (workflow visibility)')).toBeInTheDocument();
     expect(screen.getAllByLabelText('allowed').length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText('denied').length).toBeGreaterThan(0);
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('heading', { name: 'Your access' })).not.toBeInTheDocument();
+  });
+
+  it('lists the capabilities of Horizon API by group, and what each role may do', async () => {
+    const user = userEvent.setup();
+    accessBox.current = portalAccess('developer');
+    renderThemed(<YourAccessButton />);
+    await user.click(screen.getByRole('button', { name: /Your role is Developer/ }));
+
+    expect(screen.getByText('PLATFORM')).toBeInTheDocument();
+    expect(screen.getByText('WORKFLOWS')).toBeInTheDocument();
+    expect(screen.getByText('Delete workflow record (history, logs)')).toBeInTheDocument();
+    // 9 capabilities x 3 roles: viewer 1, developer 4, admin 9 allowed.
+    expect(screen.getAllByLabelText('allowed')).toHaveLength(14);
+    expect(screen.getAllByLabelText('denied')).toHaveLength(13);
+    expect(screen.getByText(/Your role is Developer\. Each role includes/)).toBeInTheDocument();
+  });
+
+  it('tells the user when Horizon API does not enforce roles', async () => {
+    const user = userEvent.setup();
+    accessBox.current = portalAccess('viewer', { roleChecks: false });
+    renderThemed(<YourAccessButton />);
+    await user.click(screen.getByRole('button', { name: /Your role is Admin/ }));
+    expect(screen.getByText(/Role checks are off on this platform/)).toBeInTheDocument();
+  });
+
+  it('shows the name of the caller and the order of a longer role list', async () => {
+    const user = userEvent.setup();
+    accessBox.current = {
+      ...portalAccess('developer', { name: 'qa-developer' }),
+      role: 'qa',
+      roleLabel: 'Qa',
+      roles: ['viewer', 'qa', 'developer', 'admin'],
+    };
+    renderThemed(<YourAccessButton />);
+    await user.click(screen.getByRole('button', { name: /Your role is Qa/ }));
+    expect(screen.getByText('Signed in as qa-developer')).toBeInTheDocument();
+    expect(screen.getByText('Qa (you)')).toBeInTheDocument();
+    // Each role is a chip and a matrix column.
+    expect(screen.getAllByText('Developer')).toHaveLength(2);
+    expect(screen.getAllByText('Viewer')).toHaveLength(2);
   });
 
   it.each(['light', 'dark'] as const)(

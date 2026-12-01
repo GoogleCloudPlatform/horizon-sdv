@@ -17,7 +17,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiHorizon } from '../utils/api';
 import { AccessProvider, usePortalAccess } from './AccessProvider';
-import { portalAccess } from '../test/portalAccessFixture';
+import { meBody } from '../test/portalAccessFixture';
+import { CAP, hasGrant } from './portalAccess';
 
 vi.mock('../utils/api', () => ({
   apiHorizon: vi.fn(),
@@ -27,7 +28,17 @@ const apiHorizonMock = vi.mocked(apiHorizon);
 
 function Probe() {
   const access = usePortalAccess();
-  return <div>{access ? access.role : 'none'}</div>;
+  return (
+    <>
+      <div>{access ? access.role : 'none'}</div>
+      {access && (
+        <div>
+          {access.name}: view {hasGrant(access, CAP.view) ? 'yes' : 'no'}, submit{' '}
+          {hasGrant(access, CAP.submit) ? 'yes' : 'no'}
+        </div>
+      )}
+    </>
+  );
 }
 
 function json(body: unknown, status = 200): Response {
@@ -42,56 +53,100 @@ describe('AccessProvider', () => {
     apiHorizonMock.mockReset();
   });
 
-  it('uses a valid access payload from the API', async () => {
-    apiHorizonMock.mockResolvedValue(json(portalAccess('admin')));
+  it('reads the caller from GET /v1/me', async () => {
+    apiHorizonMock.mockResolvedValue(json(meBody('admin')));
     render(
       <AccessProvider>
         <Probe />
       </AccessProvider>
     );
     expect(await screen.findByText('admin')).toBeInTheDocument();
-    expect(apiHorizonMock).toHaveBeenCalledWith('/v1/portal/access');
+    expect(apiHorizonMock).toHaveBeenCalledTimes(1);
+    expect(apiHorizonMock).toHaveBeenCalledWith('/v1/me');
   });
 
-  it('stays closed when the API is unavailable, denies the caller, or returns a non-contract body', async () => {
-    apiHorizonMock.mockResolvedValueOnce(new Response('down', { status: 503 }));
-    const { unmount } = render(
+  it('passes the decisions of Horizon API on to the UI', async () => {
+    apiHorizonMock.mockResolvedValue(json(meBody('viewer', { name: 'qa-viewer' })));
+    render(
       <AccessProvider>
         <Probe />
       </AccessProvider>
     );
-    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalled());
-    expect(screen.getByText('none')).toBeInTheDocument();
-    unmount();
+    expect(await screen.findByText('viewer')).toBeInTheDocument();
+    expect(await screen.findByText('qa-viewer: view yes, submit no')).toBeInTheDocument();
+  });
 
+  it('stays closed when the API denies the caller or returns a non-contract body', async () => {
     apiHorizonMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
     const denied = render(
-      <AccessProvider>
+      <AccessProvider retryDelaysMs={[]}>
         <Probe />
       </AccessProvider>
     );
-    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalledTimes(2));
-    expect(screen.getAllByText('none').length).toBeGreaterThan(0);
+    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('none')).toBeInTheDocument();
     denied.unmount();
 
     apiHorizonMock.mockResolvedValueOnce(json({ role: 'nope' }));
     render(
-      <AccessProvider>
+      <AccessProvider retryDelaysMs={[]}>
+        <Probe />
+      </AccessProvider>
+    );
+    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('none')).toBeInTheDocument();
+  });
+
+  it('retries a transient 503 and shows access once the API recovers', async () => {
+    apiHorizonMock
+      .mockResolvedValueOnce(new Response('restarting', { status: 503 }))
+      .mockResolvedValueOnce(json(meBody('developer', { name: 'qa-developer' })));
+    render(
+      <AccessProvider retryDelaysMs={[0]}>
+        <Probe />
+      </AccessProvider>
+    );
+    expect(await screen.findByText('developer')).toBeInTheDocument();
+    expect(await screen.findByText('qa-developer: view yes, submit yes')).toBeInTheDocument();
+    expect(apiHorizonMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a request that throws and gives up after the last retry', async () => {
+    apiHorizonMock
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(json(meBody('viewer')));
+    render(
+      <AccessProvider retryDelaysMs={[0]}>
+        <Probe />
+      </AccessProvider>
+    );
+    expect(await screen.findByText('viewer')).toBeInTheDocument();
+    expect(apiHorizonMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops after the configured retries when the API keeps failing', async () => {
+    apiHorizonMock.mockResolvedValue(new Response('down', { status: 502 }));
+    render(
+      <AccessProvider retryDelaysMs={[0, 0]}>
         <Probe />
       </AccessProvider>
     );
     await waitFor(() => expect(apiHorizonMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText('none')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiHorizonMock).toHaveBeenCalledTimes(3);
   });
 
-  it('stays closed when the request throws', async () => {
-    apiHorizonMock.mockRejectedValue(new Error('network down'));
+  it('does not retry a 4xx other than 429', async () => {
+    apiHorizonMock.mockResolvedValue(new Response(null, { status: 404 }));
     render(
-      <AccessProvider>
+      <AccessProvider retryDelaysMs={[0, 0]}>
         <Probe />
       </AccessProvider>
     );
-    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalled());
+    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiHorizonMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText('none')).toBeInTheDocument();
   });
 
