@@ -18,8 +18,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { buildPortalAccess, identityFromToken } from './src/rbac/portalAccess';
-
 type CliArtifact = {
   os: string;
   arch: string;
@@ -138,33 +136,10 @@ function horizonCliDevApi(): Plugin {
 }
 
 /**
- * Mock GET /api/horizon/v1/portal/access during `npm run dev` when the Go proxy is not
- * the process answering /api. The production image serves the same contract from the proxy.
+ * Path the portal is mounted under on the environment that VITE_DEV_PROXY_TARGET points to,
+ * for example /developer-portal on a deployed platform. Empty for a proxy run locally.
  */
-function portalAccessDevApi(): Plugin {
-  return {
-    name: 'horizon-portal-access-dev-api',
-    configureServer(server) {
-      server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
-        if (req.method !== 'GET' && req.method !== 'HEAD') {
-          next();
-          return;
-        }
-        const pathOnly = (req.url ?? '').split('?')[0];
-        if (!pathOnly.endsWith('/api/horizon/v1/portal/access')) {
-          next();
-          return;
-        }
-        const header = req.headers.authorization ?? '';
-        const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
-        // Dev server only. The Go proxy ignores this header unless PORTAL_ACCESS_ROLE_OVERRIDE=true.
-        const override = req.headers['x-horizon-portal-role'];
-        const roleOverride = Array.isArray(override) ? override[0] : override;
-        sendJson(res, 200, buildPortalAccess(identityFromToken(token), roleOverride));
-      });
-    },
-  };
-}
+const devProxyPathPrefix = (process.env.VITE_DEV_PROXY_PATH_PREFIX || '').replace(/\/+$/, '');
 
 /** Relative base so the same build can be mounted at any HTTP path (set at runtime via config.js `publicPath`). */
 export default defineConfig({
@@ -178,6 +153,7 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:7090',
         changeOrigin: true,
+        rewrite: (p) => `${devProxyPathPrefix}${p}`,
         configure: (proxy) => {
           proxy.on('error', (err, _req, res) => {
             const sock = res as ServerResponse;
@@ -195,5 +171,5 @@ export default defineConfig({
       },
     },
   },
-  plugins: [portalAccessDevApi(), horizonCliDevApi(), react()],
+  plugins: [horizonCliDevApi(), react()],
 });

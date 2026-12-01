@@ -21,7 +21,8 @@ import PersonIcon from '@mui/icons-material/Person';
 import { Box, Button, Chip, Popover, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { usePortalAccess } from './AccessProvider';
-import type { PortalRole } from './portalAccess';
+import { groupedCapabilities, roleAtLeast, roleLabel } from './portalAccess';
+import type { AccessCapability, PortalRole } from './portalAccess';
 
 /** Header role chip. Opens the permission matrix for the signed-in Keycloak role. */
 export function YourAccessButton() {
@@ -106,23 +107,22 @@ function YourAccessPanel() {
   if (!access) {
     return null;
   }
-  const signedIn = access.email || access.subject;
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.25 } }}>
       <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>
         Your access
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-        Signed in as {signedIn}
+        Signed in as {access.name}
       </Typography>
       <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 1.25 }}>
         {access.roles.map((role) => {
-          const current = role.id === access.role;
+          const current = role === access.role;
           return (
             <Chip
-              key={role.id}
+              key={role}
               size="small"
-              label={current ? `${role.label} (you)` : role.label}
+              label={current ? `${roleLabel(role)} (you)` : roleLabel(role)}
               color={current ? 'primary' : 'default'}
               variant={current ? 'filled' : 'outlined'}
             />
@@ -130,7 +130,9 @@ function YourAccessPanel() {
         })}
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {access.summary}
+        {access.roleChecks
+          ? `Your role is ${access.roleLabel}. Each role includes the roles to its left.`
+          : `Role checks are off on this platform, so every signed-in user can do everything. Your role is ${access.roleLabel}.`}
       </Typography>
       <Box
         sx={{
@@ -154,7 +156,7 @@ function YourAccessPanel() {
           Function
         </Typography>
         {access.roles.map((role) => (
-          <AccessCell key={role.id} current={role.id === access.role} header>
+          <AccessCell key={role} current={role === access.role} header>
             <Typography
               variant="caption"
               color="text.secondary"
@@ -165,16 +167,17 @@ function YourAccessPanel() {
                 px: 0.25,
               }}
             >
-              {role.label}
+              {roleLabel(role)}
             </Typography>
           </AccessCell>
         ))}
-        {access.sections.map((section) => (
+        {groupedCapabilities(access).map((section) => (
           <SectionRows
-            key={section.id}
-            section={section}
+            key={section.group}
+            title={section.title}
+            capabilities={section.capabilities}
             current={access.role}
-            roles={access.roles.map((role) => role.id)}
+            roles={access.roles}
           />
         ))}
       </Box>
@@ -188,7 +191,7 @@ function YourAccessPanel() {
         }}
       >
         <Typography variant="caption" color="text.secondary">
-          {access.moreAccess}
+          Need more access? Ask a Horizon administrator to give you a higher role.
         </Typography>
       </Box>
     </Box>
@@ -196,14 +199,13 @@ function YourAccessPanel() {
 }
 
 function SectionRows({
-  section,
+  title,
+  capabilities,
   current,
   roles,
 }: {
-  section: {
-    title: string;
-    functions: { id: string; label: string; grants: Record<PortalRole, boolean> }[];
-  };
+  title: string;
+  capabilities: AccessCapability[];
   current: PortalRole;
   roles: PortalRole[];
 }) {
@@ -220,13 +222,13 @@ function SectionRows({
           overflowWrap: 'anywhere',
         }}
       >
-        {section.title}
+        {title}
       </Typography>
-      {section.functions.map((fn) => (
+      {capabilities.map((capability) => (
         <FunctionRow
-          key={fn.id}
-          label={fn.label}
-          grants={fn.grants}
+          key={capability.id}
+          label={capability.label}
+          requiredRole={capability.requiredRole}
           current={current}
           roles={roles}
         />
@@ -237,12 +239,12 @@ function SectionRows({
 
 function FunctionRow({
   label,
-  grants,
+  requiredRole,
   current,
   roles,
 }: {
   label: string;
-  grants: Record<PortalRole, boolean>;
+  requiredRole: PortalRole;
   current: PortalRole;
   roles: PortalRole[];
 }) {
@@ -264,7 +266,7 @@ function FunctionRow({
       </Typography>
       {roles.map((role) => (
         <AccessCell key={role} current={role === current}>
-          {grants[role] ? (
+          {roleAtLeast(roles, role, requiredRole) ? (
             <CheckIcon sx={{ fontSize: 18, color: 'success.main' }} aria-label="allowed" />
           ) : (
             <LockOutlinedIcon sx={{ fontSize: 16, color: 'text.disabled' }} aria-label="denied" />

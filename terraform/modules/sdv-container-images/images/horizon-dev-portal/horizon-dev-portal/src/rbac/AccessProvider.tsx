@@ -15,52 +15,71 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { apiHorizon } from '../utils/api';
+import { parsePortalAccess } from './portalAccess';
 import type { PortalAccess } from './portalAccess';
 
 const AccessContext = createContext<PortalAccess | null>(null);
 
-function isPortalAccess(value: unknown): value is PortalAccess {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-  const body = value as Partial<PortalAccess>;
-  return (
-    (body.role === 'viewer' || body.role === 'developer' || body.role === 'admin') &&
-    Array.isArray(body.sections) &&
-    Array.isArray(body.roles)
-  );
-}
+/** Waits between attempts for transient failures (network errors, 429, 5xx, unreadable JSON). */
+const RETRY_DELAYS_MS = [500, 1500, 3000];
 
 /**
- * Loads GET /v1/portal/access once the user is signed in.
+ * Loads GET /v1/me from Horizon API once the user is signed in.
  * Only a 200 body that matches the contract is shown. HTTP 401 is left to
  * the API client, which refreshes or sends the user to login. Any other
- * response, including 403, 5xx, and a body that is not the contract, leaves
+ * response, including 403, 4xx, and a body that is not the contract, leaves
  * access unknown so the UI stays closed instead of inventing grants from the token.
+ * Transient failures are retried with a short backoff, so a slow or
+ * restarting API on first load does not leave the portal locked until a reload.
  */
-export function AccessProvider({ children }: { children: ReactNode }) {
+export function AccessProvider({
+  children,
+  retryDelaysMs = RETRY_DELAYS_MS,
+}: {
+  children: ReactNode;
+  retryDelaysMs?: number[];
+}) {
   const [access, setAccess] = useState<PortalAccess | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const attempt = async (remainingDelays: number[]) => {
+      let transient = false;
       try {
-        const resp = await apiHorizon('/v1/portal/access');
-        if (cancelled || resp.status === 401 || !resp.ok) {
+        const resp = await apiHorizon('/v1/me');
+        if (cancelled) {
           return;
         }
-        const body: unknown = await resp.json();
-        if (!cancelled && isPortalAccess(body)) {
-          setAccess(body);
+        if (resp.ok) {
+          const parsed = parsePortalAccess((await resp.json()) as unknown);
+          if (!cancelled && parsed) {
+            setAccess(parsed);
+          }
+          return;
         }
+        transient = resp.status === 429 || resp.status >= 500;
       } catch {
-        // Leave access unknown. A client-built matrix can grant more than the server.
+        if (cancelled) {
+          return;
+        }
+        transient = true;
       }
-    })();
+
+      const [delay, ...rest] = remainingDelays;
+      if (transient && delay !== undefined) {
+        timer = setTimeout(() => void attempt(rest), delay);
+      }
+      // Otherwise leave access unknown. A client-built matrix can grant more than the server.
+    };
+
+    void attempt(retryDelaysMs);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, []);
+  }, [retryDelaysMs]);
 
   return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>;
 }

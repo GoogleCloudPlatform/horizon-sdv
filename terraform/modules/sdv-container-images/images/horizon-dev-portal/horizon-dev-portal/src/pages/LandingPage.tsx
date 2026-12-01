@@ -40,12 +40,7 @@ import {
 import type { ReactElement } from 'react';
 import { usePortalAccess } from '../rbac/AccessProvider';
 import { HoverTooltip, RoleBadge } from '../rbac/GatedControl';
-import {
-  applicationAllowed,
-  applicationAudience,
-  applicationGrantId,
-  gatedTooltip,
-} from '../rbac/portalAccess';
+import { applicationAllowed, applicationGrantId, gatedTooltip } from '../rbac/portalAccess';
 
 type ApplicationCard = {
   id: string;
@@ -59,7 +54,7 @@ type ApplicationCard = {
 
 function ApplicationCardView({ card }: { card: ApplicationCard }) {
   const access = usePortalAccess();
-  const audience = applicationAudience(access, card.id, card.audience);
+  const audience = card.audience;
   const allowed = applicationAllowed(access, card.id, audience);
   const tooltip = !access
     ? 'Checking your access…'

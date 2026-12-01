@@ -70,13 +70,8 @@ import { injectOverviewPortalTheme } from '../utils/overviewPortalTheme';
 import { workflowPassesSubmittedFromFilter } from '../utils/workflowVisibilityDiscovery';
 import { usePortalAccess } from '../rbac/AccessProvider';
 import { HoverTooltip, RoleBadge } from '../rbac/GatedControl';
-import {
-  abortDecision,
-  findAdminTemplate,
-  gatedTooltip,
-  hasGrant,
-  requiredRoleLabel,
-} from '../rbac/portalAccess';
+import { responseErrorText } from '../rbac/forbidden';
+import { abortDecision, CAP, gatedTooltip, hasGrant, submitDecision } from '../rbac/portalAccess';
 import type {
   CatalogEntry,
   CatalogResponse,
@@ -610,22 +605,10 @@ function TemplatesTab({
       }}
     >
       {sortedEntries.map((e) => {
-        const adminRule = findAdminTemplate(access, e.module, e.templateName);
-        const templateLocked = !!adminRule && access?.role !== 'admin';
-        const canSubmitRole = hasGrant(access, 'workflows.submit');
-        const openAllowed = access ? (templateLocked ? true : canSubmitRole) : false;
-        const tip = !access
-          ? 'Checking your access…'
-          : templateLocked
-            ? adminRule.denial
-            : !canSubmitRole
-              ? gatedTooltip(access, 'workflows.submit')
-              : '';
-        const headerBadge = adminRule
-          ? 'Admin'
-          : !openAllowed && access
-            ? requiredRoleLabel(access, 'workflows.submit')
-            : null;
+        const decision = submitDecision(access, e);
+        const openAllowed = decision.canOpen;
+        const tip = decision.tooltip;
+        const headerBadge = decision.badge;
         return (
           <Card key={`${e.module}/${e.templateName}`} variant="outlined">
             <CardContent>
@@ -894,17 +877,9 @@ function SubmitDialog({
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const access = usePortalAccess();
-  const adminRule = findAdminTemplate(access, moduleName, entry.templateName);
-  const templateLocked = !!adminRule && access?.role !== 'admin';
-  const roleLocked = !hasGrant(access, 'workflows.submit');
-  const permitted = !!access && !templateLocked && !roleLocked;
-  const submitTip = !access
-    ? 'Checking your access…'
-    : templateLocked
-      ? adminRule.denial
-      : roleLocked
-        ? gatedTooltip(access, 'workflows.submit')
-        : '';
+  const decision = submitDecision(access, entry);
+  const permitted = decision.canSubmit;
+  const submitTip = decision.tooltip;
 
   const submit = async () => {
     if (!permitted) {
@@ -942,8 +917,7 @@ function SubmitDialog({
         signal: ctrl.signal,
       });
       if (!r.ok) {
-        const t = await r.text();
-        throw new Error(t || `submit ${r.status}`);
+        throw new Error(await responseErrorText(r, 'submit'));
       }
       onSubmitted();
     } catch (e: unknown) {
@@ -965,12 +939,7 @@ function SubmitDialog({
   );
   const submitWarning = cfInstanceTemplateSubmitWarning(entry.templateName);
 
-  const submitBadge =
-    !permitted && access
-      ? templateLocked
-        ? 'Admin'
-        : requiredRoleLabel(access, 'workflows.submit')
-      : null;
+  const submitBadge = decision.badge;
 
   return (
     <Dialog open onClose={onClose} maxWidth={hasYamlField ? 'md' : 'sm'} fullWidth>
@@ -1207,13 +1176,13 @@ function WorkflowDetailDialog({
       : undefined;
 
   const terminal = detail ? isTerminalWorkflowPhase(detail.phase) : false;
-  const abort = abortDecision(access, detail?.startedBy);
-  const canDelete = hasGrant(access, 'workflows.delete');
+  const abort = abortDecision(access, detail ?? undefined);
+  const canDelete = hasGrant(access, CAP.delete);
   const deleteTip = !access
     ? 'Checking your access…'
     : canDelete
       ? 'Remove workflow record from the cluster (terminal workflows only)'
-      : gatedTooltip(access, 'workflows.delete');
+      : gatedTooltip(access, CAP.delete);
   const detailBadge = !detail
     ? null
     : !terminal && !abort.allowed && abort.badge
@@ -1235,7 +1204,7 @@ function WorkflowDetailDialog({
     : 'Workflow';
 
   const doAbort = async () => {
-    if (!abortDecision(access, detail?.startedBy).allowed) {
+    if (!abortDecision(access, detail ?? undefined).allowed) {
       return;
     }
     if (
@@ -1254,8 +1223,7 @@ function WorkflowDetailDialog({
         body: '{}',
       });
       if (!r.ok) {
-        const t = await r.text();
-        throw new Error(t || `abort ${r.status}`);
+        throw new Error(await responseErrorText(r, 'abort'));
       }
       onMutated?.();
       const rr = await apiHorizon(`/v1/workflows/${encodeURIComponent(workflowName)}`);
@@ -1270,7 +1238,7 @@ function WorkflowDetailDialog({
   };
 
   const doDelete = async () => {
-    if (!hasGrant(access, 'workflows.delete')) {
+    if (!hasGrant(access, CAP.delete)) {
       return;
     }
     if (
@@ -1288,8 +1256,7 @@ function WorkflowDetailDialog({
         method: 'DELETE',
       });
       if (!r.ok) {
-        const t = await r.text();
-        throw new Error(t || `delete ${r.status}`);
+        throw new Error(await responseErrorText(r, 'delete'));
       }
       onMutated?.();
       onClose();

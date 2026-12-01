@@ -76,21 +76,14 @@ describe('LandingPage', () => {
   });
 
   it('explains a locked Argo Workflows card with the Argo reason', async () => {
-    const access = portalAccess('viewer');
-    const platform = access.sections.find((section) => section.id === 'platform');
-    const openArgo = platform?.functions.find((fn) => fn.id === 'platform.openArgoWorkflows');
-    if (!openArgo) {
-      throw new Error('missing Argo grant');
-    }
-    openArgo.grants = { viewer: false, developer: true, admin: true };
-    accessBox.current = access;
+    accessBox.current = portalAccess('viewer');
     const user = userEvent.setup();
     renderThemed(<LandingPage />);
     const button = within(card('Argo Workflows')).getByRole('button', { name: 'Open' });
     await user.hover(button.parentElement!);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent(
-      'Opening Argo Workflows shows every workflow on the platform.'
+      'Argo Workflows gives direct control over every workflow on the platform.'
     );
     expect(tooltip).not.toHaveTextContent('Admin applications manage the whole platform');
   });
