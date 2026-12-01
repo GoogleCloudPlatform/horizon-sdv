@@ -23,7 +23,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/acn-horizon-sdv/horizonauth/authtest"
 )
 
 func TestResolvePortalRole(t *testing.T) {
@@ -127,15 +128,12 @@ func TestStringOrSlice(t *testing.T) {
 }
 
 func TestWritePortalAccessSubjectFallback(t *testing.T) {
-	issuer := newTestOIDC(t)
-	raw := issuer.signClaims(t, map[string]any{
-		"iss": issuer.issuer,
-		"sub": "a<b",
-		"aud": "horizon-dev-portal",
-		"iat": time.Now().Add(-time.Minute).Unix(),
-		"exp": time.Now().Add(time.Hour).Unix(),
-	})
-	idToken, err := issuer.verifier.Verify(context.Background(), raw)
+	iss := authtest.NewIssuer(t)
+	raw := iss.Token(t, iss.Claims(map[string]any{
+		"sub":                "a<b",
+		"preferred_username": nil,
+	}))
+	idToken, err := realmVerifier(t, iss.URL()).Verify(context.Background(), raw)
 	if err != nil {
 		t.Fatal(err)
 	}
