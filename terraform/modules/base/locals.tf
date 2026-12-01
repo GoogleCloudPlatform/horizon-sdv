@@ -152,8 +152,8 @@ locals {
     }
     "horizon-api-app" = {
       directory      = "horizon-api"
-      build_version  = "1.4.0"
-      deploy_version = "1.4.0"
+      build_version  = "1.5.0"
+      deploy_version = "1.5.0"
     }
     "kcc-webhook-cert-monitor" = {
       directory      = "kcc-webhook-cert-monitor"
