@@ -183,22 +183,25 @@ func NewHandler(
 	}
 }
 
-// Routes returns the http.ServeMux for the API.
-// Register more specific paths first so /modules/foo/status matches before /modules/foo.
-func (h *Handler) Routes() *http.ServeMux {
+// Routes returns the http.ServeMux for the API. Every endpoint needs a token, the API
+// description included: only the portal proxy calls Module Manager.
+func (h *Handler) Routes(auth *Auth) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /openapi.json", h.serveOpenAPI)
-	mux.HandleFunc("GET /swagger", h.serveSwaggerUI)
-	mux.HandleFunc("GET /settings/workflows-visibility", h.getWorkflowsVisibility)
-	mux.HandleFunc("PUT /settings/workflows-visibility", h.putWorkflowsVisibility)
-	mux.HandleFunc("GET /modules", h.listModules)
-	mux.HandleFunc("GET /modules/{idOrName}/status", h.getModuleStatus)
-	mux.HandleFunc("GET /modules/{idOrName}/overview", h.getModuleOverview)
-	mux.HandleFunc("PUT /modules/{idOrName}/target-revision", h.putModuleTargetRevision)
-	mux.HandleFunc("DELETE /modules/{idOrName}/target-revision", h.deleteModuleTargetRevision)
-	mux.HandleFunc("POST /modules/{idOrName}/enable", h.enableModule)
-	mux.HandleFunc("DELETE /modules/{idOrName}/disable", h.disableModule)
-	mux.HandleFunc("GET /modules/{idOrName}", h.getModule)
+	authed := func(pattern string, a access, next http.HandlerFunc) {
+		mux.HandleFunc(pattern, auth.require(a, next))
+	}
+	authed("GET /openapi.json", accessRead, h.serveOpenAPI)
+	authed("GET /swagger", accessRead, h.serveSwaggerUI)
+	authed("GET /settings/workflows-visibility", accessRead, h.getWorkflowsVisibility)
+	authed("PUT /settings/workflows-visibility", accessSettings, h.putWorkflowsVisibility)
+	authed("GET /modules", accessRead, h.listModules)
+	authed("GET /modules/{idOrName}/status", accessRead, h.getModuleStatus)
+	authed("GET /modules/{idOrName}/overview", accessRead, h.getModuleOverview)
+	authed("PUT /modules/{idOrName}/target-revision", accessTargetRevision, h.putModuleTargetRevision)
+	authed("DELETE /modules/{idOrName}/target-revision", accessTargetRevision, h.deleteModuleTargetRevision)
+	authed("POST /modules/{idOrName}/enable", accessEnable, h.enableModule)
+	authed("DELETE /modules/{idOrName}/disable", accessDisable, h.disableModule)
+	authed("GET /modules/{idOrName}", accessRead, h.getModule)
 	return mux
 }
 
