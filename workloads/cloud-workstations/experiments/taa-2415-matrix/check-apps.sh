@@ -144,7 +144,16 @@ else
 fi
 
 if [[ -x /usr/local/bin/antigravity ]]; then
-  result PASS "antigravity" "$(cli_version /usr/local/bin/antigravity --version)"
+  check_exec "antigravity" /usr/local/bin/antigravity
+  check_exec "antigravity binary" /opt/antigravity/antigravity
+  if [[ -e /opt/antigravity/chrome-sandbox ]]; then
+    sandbox_perm="$(stat -c '%U:%G %a' /opt/antigravity/chrome-sandbox 2>/dev/null || true)"
+    if [[ "${sandbox_perm}" == "root:root 4755" ]]; then
+      result PASS "antigravity sandbox" "${sandbox_perm}"
+    else
+      result FAIL "antigravity sandbox" "${sandbox_perm:-unknown} (expected root:root 4755)"
+    fi
+  fi
   check_desktop_file "antigravity .desktop" antigravity.desktop
 else
   result INFO "antigravity" "not installed (INSTALL_ANTIGRAVITY_AGENT=false?)"
@@ -211,8 +220,10 @@ fi
 if [[ -e /dev/kvm ]]; then
   if as_user test -r /dev/kvm -a -w /dev/kvm; then
     result PASS "/dev/kvm for ${TARGET_USER}" "$(stat -c '%U:%G %a' /dev/kvm)"
-  else
+  elif [[ -d "${AS_HOME}" || -d "${ASFP_HOME}" ]]; then
     result FAIL "/dev/kvm for ${TARGET_USER}" "not read/writable ($(stat -c '%U:%G %a' /dev/kvm); groups: $(id -nG "${TARGET_USER}"))"
+  else
+    result INFO "/dev/kvm for ${TARGET_USER}" "not read/writable on base desktop ($(stat -c '%U:%G %a' /dev/kvm); 011_add-kvm-groups.sh is in child IDE images)"
   fi
 else
   result INFO "/dev/kvm" "absent (nested virtualization off for this config)"
@@ -246,7 +257,7 @@ done
 
 # X display
 if command -v xdpyinfo >/dev/null 2>&1; then
-  if dims="$(as_user env DISPLAY="${X_DISPLAY}" timeout 10 xdpyinfo 2>/dev/null | awk '/dimensions:/ { print $2; exit }')" && [[ -n "${dims}" ]]; then
+  if dims="$(as_user env DISPLAY="${X_DISPLAY}" timeout 10 xdpyinfo 2>/dev/null | awk '/dimensions:/ { d=$2 } END { print d }')" && [[ -n "${dims}" ]]; then
     result PASS "display ${X_DISPLAY}" "reachable, ${dims}"
   else
     result FAIL "display ${X_DISPLAY}" "xdpyinfo cannot connect"
