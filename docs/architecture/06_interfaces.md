@@ -66,19 +66,26 @@ The submitter comes from the caller's verified access token, never from the requ
 
 ## Module Manager endpoints
 
-Module Manager is internal to the cluster. The Developer Portal reaches it through its proxy under `/developer-portal/api/mm/`, forwarding the signed-in user's token.
+Module Manager is internal to the cluster. The Developer Portal reaches it through its proxy under `/developer-portal/api/mm/`, forwarding the signed-in user's token. A NetworkPolicy lets only the portal's pods reach the API; it applies even when `config.enableNetworkPolicies` is false.
 
-| Method and path | Purpose |
-|---|---|
-| `GET /modules` | All catalog modules with enabled state, dependencies and merged applications. |
-| `GET /modules/{idOrName}` | One module. |
-| `GET /modules/{idOrName}/status` | Argo CD sync and health of the module's Applications; the portal derives the status chip from it. |
-| `GET /modules/{idOrName}/overview` | The module's overview HTML, fetched from its overview Service. `404` if the catalog has no overview Service for the module. |
-| `POST /modules/{idOrName}/enable` | Enable, with hard dependencies first. An optional `targetRevision` in the body pins the module. `409` "platform teardown in progress" while the root Argo CD Application is being deleted. |
-| `DELETE /modules/{idOrName}/disable` | Disable. `409` with `hardDependents` if an enabled module requires it. |
-| `PUT /modules/{idOrName}/target-revision` | Pin an enabled module to a ref. Body: `{"targetRevision": "<ref>"}`. |
-| `DELETE /modules/{idOrName}/target-revision` | Reset the module to the platform branch. |
-| `GET` and `PUT /settings/workflows-visibility` | The **Workflows visibility** setting (`allowedSubmittedFrom`). |
+Every call needs a Keycloak access token for the `horizon` realm with `horizon-api` in `aud`, whether or not role checks are on. Unlike Horizon API, this includes the Swagger page (`/swagger`) and the OpenAPI document (`/openapi.json`). A missing or invalid token, an ID token, or a token for another client gets `401`.
+
+| Method and path | Minimum role | Purpose |
+|---|---|---|
+| `GET /modules` | viewer | All catalog modules with enabled state, dependencies and merged applications. |
+| `GET /modules/{idOrName}` | viewer | One module. |
+| `GET /modules/{idOrName}/status` | viewer | Argo CD sync and health of the module's Applications; the portal derives the status chip from it. |
+| `GET /modules/{idOrName}/overview` | viewer | The module's overview HTML, fetched from its overview Service. `404` if the catalog has no overview Service for the module. |
+| `POST /modules/{idOrName}/enable` | admin | Enable, with hard dependencies first. An optional `targetRevision` in the body pins the module. `409` "platform teardown in progress" while the root Argo CD Application is being deleted. |
+| `DELETE /modules/{idOrName}/disable` | admin | Disable. `409` with `hardDependents` if an enabled module requires it. |
+| `PUT /modules/{idOrName}/target-revision` | admin | Pin an enabled module to a ref. Body: `{"targetRevision": "<ref>"}`. |
+| `DELETE /modules/{idOrName}/target-revision` | admin | Reset the module to the platform branch. |
+| `GET /settings/workflows-visibility` | viewer | The **Workflows visibility** setting (`allowedSubmittedFrom`). |
+| `PUT /settings/workflows-visibility` | admin | Change the **Workflows visibility** setting. |
+
+The minimum roles apply when role checks are on, with the same `config.roleChecks` switch and role ranking as Horizon API; with them off, every signed-in caller can make every call. A caller below the minimum gets the same `403` body as from Horizon API, with a reason for the action: disabling, for example, says that it deletes the module's cloud resources for everyone. `GET /v1/me` lists these rules as the `platform.modules` and `platform.settings` capabilities.
+
+Module Manager reads Keycloak's discovery document in the background, so its controller runs while Keycloak is unavailable. Until it has read it, every call with a token gets `503` with a `Retry-After` header, not `401`, so the portal doesn't sign the user out.
 
 A module's applications are the catalog entry's `applications` list merged with child Argo CD Applications that carry the labels `horizon-sdv.io/module: <module>`, `horizon-sdv.io/app-role: child` and `horizon-sdv.io/expose: "true"`, and the annotation `horizon-sdv.io/portal-url`. See [Expose label](05_creating-modules.md#expose-label-catalog-and-portal-links).
 

@@ -142,8 +142,8 @@ locals {
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.9"
-      deploy_version = "0.3.9"
+      build_version  = "0.4.0"
+      deploy_version = "0.4.0"
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"
