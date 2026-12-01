@@ -54,8 +54,7 @@ var (
 		Label:        "View modules, catalog, workflows, logs, artifacts",
 		RequiredRole: roleViewer,
 	}
-	// capSubmit is the floor for every template. A template's own required role is checked on
-	// top of it once templates declare one.
+	// capSubmit is the floor for every template. Submit also checks the template's own required role.
 	capSubmit = capability{
 		ID:           "workflows.submit",
 		Label:        "Submit a developer-level workflow template",
