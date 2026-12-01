@@ -17,6 +17,7 @@
 # Pins favorites as tint2 launcher items. Sourced by desktop_integration.sh.
 
 TINT2_SYSTEM_RC="/etc/xdg/tint2/tint2rc"
+TINT2_APPS_DIR="/etc/xdg/tint2/applications"
 
 # Usage: desktop_pin_favorites <desktop file name>...
 desktop_pin_favorites() {
@@ -30,9 +31,21 @@ desktop_pin_favorites() {
   # Child layers re-run integration, so rebuild the list instead of appending.
   # The launcher section is last in tint2rc, so the items belong to it.
   sed -i '/^launcher_item_app[[:space:]]*=/d' "${TINT2_SYSTEM_RC}"
+  rm -rf "${TINT2_APPS_DIR}"
 
-  local app
+  local app src target
   for app in "$@"; do
-    echo "launcher_item_app = ${apps_dir}/${app}" >> "${TINT2_SYSTEM_RC}"
+    src="${apps_dir}/${app}"
+    target="${src}"
+    # Ubuntu 24.04 tint2 (17.0.1, _FORTIFY_SOURCE=3) aborts with a buffer
+    # overflow on Exec= lines containing %f or %F (e.g. Android Studio). Write a
+    # stripped copy for tint2 without altering the system XDG .desktop entry.
+    if [[ -f "${src}" ]] && grep -qE '^Exec=.*%[fF]([[:space:]]|$)' "${src}"; then
+      install -d -m 755 "${TINT2_APPS_DIR}"
+      target="${TINT2_APPS_DIR}/${app}"
+      sed -E '/^Exec=/ { s/[[:space:]]+%[fF]([[:space:]]|$)/\1/g; s/[[:space:]]+$//; }' "${src}" > "${target}"
+      chmod 644 "${target}"
+    fi
+    echo "launcher_item_app = ${target}" >> "${TINT2_SYSTEM_RC}"
   done
 }

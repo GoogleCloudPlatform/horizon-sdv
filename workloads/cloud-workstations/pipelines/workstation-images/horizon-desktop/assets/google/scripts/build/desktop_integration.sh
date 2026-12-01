@@ -138,6 +138,10 @@ desktop_apply_integration() {
   candidates=$(grep -lE "Categories=.*(Development|IDE|TerminalEmulator|TextEditor)" "${apps_dir}"/*.desktop 2>/dev/null || true)
 
   for desktop_file in ${candidates}; do
+    # Skip hidden/non-UI entries and terminal-only tools (e.g. Terminal Preferences, python3.12, vim).
+    if grep -qiE "^(NoDisplay|Hidden|Terminal)=true" "${desktop_file}"; then
+      continue
+    fi
     if ! grep -q "^X-Workstation-Favorite=" "${desktop_file}"; then
       # Pin discovered dev tools, but do not autostart them by default
       local autostart="false"
@@ -169,7 +173,21 @@ desktop_apply_integration() {
   # 4. System Maintenance
   echo "Refreshing system databases..."
   if [[ -d "${schema_dir}" ]]; then
-    glib-compile-schemas "${schema_dir}"
+    local schema_compiler=""
+    if command -v glib-compile-schemas >/dev/null 2>&1; then
+      schema_compiler="glib-compile-schemas"
+    else
+      local candidate
+      for candidate in /usr/lib/*/glib-2.0/glib-compile-schemas; do
+        if [[ -x "${candidate}" ]]; then
+          schema_compiler="${candidate}"
+          break
+        fi
+      done
+    fi
+    if [[ -n "${schema_compiler}" ]]; then
+      "${schema_compiler}" "${schema_dir}"
+    fi
   fi
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "${apps_dir}"
