@@ -263,7 +263,9 @@ sdv_abfs_build_node_pool_version = "1.32.7-gke.1079000"
 # Network Policies Configuration
 # ========================================
 # Enable/disable network policies for all workloads
-# Set to false to disable all NetworkPolicy resources (useful for debugging connectivity issues)
+# Set to false to disable the NetworkPolicy resources (useful for debugging connectivity issues).
+# Policies that close an access gap stay on, such as the one that limits the Module Manager API
+# to the Developer Portal.
 # Default: true (network policies enabled for security)
 sdv_enable_network_policies = true
 # Optional: DNSSEC Configuration
