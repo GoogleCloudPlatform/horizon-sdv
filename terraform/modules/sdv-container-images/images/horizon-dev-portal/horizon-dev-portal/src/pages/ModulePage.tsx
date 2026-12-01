@@ -90,7 +90,6 @@ import type {
 import {
   appendWorkflowLogLine,
   buildWorkflowLogUrl,
-  configForChoice,
   dropdownLabel,
   dropdownOptions,
   downloadArtifact,
@@ -100,14 +99,12 @@ import {
   formatSubmittedFromLabel,
   hasArchivedLogLinks,
   horizonArtifactInlineText,
-  isCustomChoice,
   isLogArtifactName,
   isTerminalWorkflowPhase,
   isYamlWorkflowParam,
   nodeArchivedLogLinks,
   parseIsoMs,
   parseTabKey,
-  predefinedTemplate,
   resolveActiveTab,
   resolveApplicationHref,
   runningPhaseChipColor,
@@ -118,6 +115,8 @@ import {
   workflowParamHelperText,
   argoWorkflowUiUrl,
   type TabKey,
+  submittedWorkflowParamValue,
+  cfInstanceTemplateSubmitWarning,
 } from './modulePageLogic';
 
 function useCatalogEntries(module: string | undefined) {
@@ -870,52 +869,6 @@ function workflowParamInputProps(
   return {
     endAdornment: <InputAdornment position="end">{adornments}</InputAdornment>,
   };
-}
-
-const CF_INSTANCE_TEMPLATE_SUBMIT_WARNING =
-  'WARNING Never run parallel with Jenkins Instance Template creation jobs';
-
-function cfInstanceTemplateSubmitWarning(templateName: string): string | undefined {
-  if (
-    templateName === 'cf-instance-template-x86' ||
-    templateName === 'cf-instance-template-arm64'
-  ) {
-    return CF_INSTANCE_TEMPLATE_SUBMIT_WARNING;
-  }
-  return undefined;
-}
-
-type WorkflowFormParam = { name: string; default?: string; description?: string; enum?: string[] };
-
-/**
- * Value submitted for one workflow parameter. A predefined uploader row shows a read-only
- * Configuration built from the description template; that block must be the submitted value
- * so the Argo workflow page shows the selected row rather than the custom default.
- */
-function submittedWorkflowParamValue(
-  p: WorkflowFormParam,
-  params: Record<string, string>,
-  parameters: WorkflowFormParam[]
-): { value: string; readOnly: boolean } {
-  const stored = params[p.name] ?? '';
-  if (dropdownOptions(p).length > 0) {
-    return { value: stored, readOnly: false };
-  }
-  const choiceParam = parameters.find((item) =>
-    dropdownOptions(item).some((option) => isCustomChoice(option))
-  );
-  const choiceOptions = choiceParam ? dropdownOptions(choiceParam) : [];
-  const chosenRaw = choiceParam ? (params[choiceParam.name] ?? '') : '';
-  const chosen = choiceOptions.includes(chosenRaw) ? chosenRaw : (choiceOptions[0] ?? '');
-  const readOnly =
-    choiceOptions.some((option) => isCustomChoice(option)) &&
-    !isCustomChoice(chosen) &&
-    (p.default ?? stored).includes('\n');
-  if (!readOnly) {
-    return { value: stored, readOnly: false };
-  }
-  const filled = configForChoice(predefinedTemplate(p.description), chosen);
-  return { value: filled || (p.default ?? stored), readOnly: true };
 }
 
 function SubmitDialog({
