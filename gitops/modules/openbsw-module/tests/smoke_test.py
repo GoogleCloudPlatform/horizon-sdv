@@ -120,12 +120,21 @@ def render(module_name, sub_environment):
 
 
 def sensor_trigger(sensor):
-    """The Workflow trigger of a Sensor: argoWorkflow submit, or k8s create (openbsw-bsw-builder)."""
+    """The Workflow trigger of a Sensor.
+
+    openbsw-bsw-builder is created with a k8s trigger because the Sensor image
+    cannot validate {{tasks.<task>.hostNodeName}}. Every other Sensor submits
+    with argoWorkflow.
+    """
+    name = sensor["metadata"]["name"]
     template = sensor["spec"]["triggers"][0]["template"]
-    trigger = template.get("argoWorkflow") or template.get("k8s")
-    if trigger is None:
-        fail(f"{sensor['metadata']['name']} has neither an argoWorkflow nor a k8s trigger")
-    return trigger
+    if name == "webhook-openbsw-bsw-builder":
+        if "argoWorkflow" in template or template.get("k8s", {}).get("operation") != "create":
+            fail(f"{name} must create the Workflow with a k8s trigger")
+        return template["k8s"]
+    if "k8s" in template or template.get("argoWorkflow", {}).get("operation") != "submit":
+        fail(f"{name} must submit the Workflow with an argoWorkflow trigger")
+    return template["argoWorkflow"]
 
 
 def by_kind(rendered, kind):
