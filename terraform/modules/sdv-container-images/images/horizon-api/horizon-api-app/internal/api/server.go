@@ -225,6 +225,10 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *horizon
 		http.Error(w, "unknown or disabled template", http.StatusNotFound)
 		return
 	}
+	if f := s.opt.Authorizer.Check(p, ent.RequiredRole, ent.RequiredRoleReason); f != nil {
+		horizonauth.WriteForbidden(w, f)
+		return
+	}
 	var req struct {
 		Parameters map[string]string `json:"parameters"`
 	}
