@@ -175,8 +175,6 @@ builderImage:
 # WorkflowTemplate openbsw-bsw-builder (Jenkins: OpenBSW/Builds/BSW Builder).
 bswBuilder:
   workflowTemplateName: openbsw-bsw-builder
-  # Only one BSW build at a time. "" disables it (concurrent builds allowed, like Jenkins without blockOn).
-  concurrencyMutexName: openbsw-bsw-builder
   # Uploads go to gs://<cloud.project>-<storageBucketSuffix>/<storageBuildsDir>/<date>-<time>_<workflow>
   # unless storageBucketDestination is set. Horizon API allows <project>-openbsw.
   storageBucketSuffix: openbsw
