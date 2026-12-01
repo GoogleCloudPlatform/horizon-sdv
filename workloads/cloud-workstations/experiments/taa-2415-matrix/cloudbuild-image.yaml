@@ -41,13 +41,16 @@ steps:
     name: gcr.io/cloud-builders/docker
     env:
       - DOCKER_BUILDKIT=1
+      - IMAGE_URI=${_IMAGE_URI}
+      - CONTEXT_DIR=${_CONTEXT_DIR}
+      - BUILD_ARGS_FILE=${_BUILD_ARGS_FILE}
     script: |
       #!/usr/bin/env bash
       set -euo pipefail
 
-      image_uri="${_IMAGE_URI:?_IMAGE_URI substitution is required}"
-      context_dir="${_CONTEXT_DIR:-context}"
-      args_file="${_BUILD_ARGS_FILE:-build-args.txt}"
+      image_uri="${IMAGE_URI:?_IMAGE_URI substitution is required}"
+      context_dir="${CONTEXT_DIR:-context}"
+      args_file="${BUILD_ARGS_FILE:-build-args.txt}"
 
       test -f "${context_dir}/Dockerfile"
 
