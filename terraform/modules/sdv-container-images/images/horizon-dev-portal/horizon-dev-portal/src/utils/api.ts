@@ -38,7 +38,8 @@ async function fetchWithAuth(url: string, init: RequestInit): Promise<Response> 
 
   let resp = await doFetch();
 
-  // 401 is a stale or rejected user JWT. Refresh and retry; the proxy forwards this token to Horizon API.
+  // 401 usually means a stale user JWT (rejected by the proxy or by Horizon API).
+  // Always attempt refresh + retry; allow two refresh cycles for stubborn failures.
   for (let attempt = 0; resp.status === 401 && attempt < 2; attempt++) {
     await authService.refreshAccessTokenBestEffort();
     resp = await doFetch();
@@ -85,8 +86,9 @@ export async function readCliJson<T>(resp: Response): Promise<T> {
 }
 
 /**
- * Horizon API via the same-origin proxy. The caller’s Keycloak access token is forwarded unchanged
- * (no horizon-api-ci client-credentials swap).
+ * Horizon API via same-origin proxy (user JWT required, same as apiMm).
+ * The proxy checks the user's token (it must be meant for horizon-api) and forwards it unchanged.
+ * On 401 fetchWithAuth refreshes the user token and retries.
  */
 export async function apiHorizon(path: string, init: RequestInit = {}): Promise<Response> {
   const originBase = getAppOriginBase();

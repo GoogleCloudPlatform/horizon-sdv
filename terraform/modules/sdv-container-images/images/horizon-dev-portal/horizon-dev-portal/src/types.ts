@@ -21,11 +21,6 @@ export interface AppConfig {
   publicPath?: string;
   keycloakUrl?: string;
   keycloakClientId?: string;
-  /**
-   * Legacy display value. Horizon API calls use the signed-in user's Keycloak token;
-   * the proxy does not swap in this client.
-   */
-  horizonApiOAuthClientId?: string;
   /** Horizon platform version from versions.yaml (components.horizoncore), served by the proxy from HORIZON_VERSION. */
   horizonVersion?: string;
   /** Optional default from config.js when localStorage has no `theme` key */

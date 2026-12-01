@@ -15,6 +15,9 @@
 config:
   name: Horizon SDV
   enableNetworkPolicies: true
+  # Horizon API and Module Manager role checks. Off: every signed-in user keeps today's access.
+  # Horizon API always checks the token signature and audience, whatever this is set to.
+  roleChecks: false
   isSubEnvironment: false
   namespacePrefix: ""
   projectID: ""
@@ -59,8 +62,6 @@ config:
     keycloakHttpPathPrefix: "/auth"
     # OAuth public client id (Keycloak client + config.js).
     keycloakClientId: "horizon-dev-portal"
-    # Confidential client for the Go proxy (token exchange to Horizon API); must exist in Keycloak.
-    horizonApiCiClientId: "horizon-api-ci"
     # Optional in-cluster service URLs (empty = defaults from namespace prefix + standard Service names).
     horizonApiInternalBaseUrl: ""
     moduleManagerInternalBaseUrl: ""

@@ -372,7 +372,7 @@ export function ModulePage() {
     }
   }, [activeTab, names, loadRunning, loadHistory]);
 
-  // After long idle / background tab, timers are throttled and the CI token may have rotated;
+  // After long idle / background tab, timers are throttled and the user's token may have expired;
   // refresh when the user comes back so we clear stale 401s without a full page reload.
   useEffect(() => {
     const onVisible = () => {
