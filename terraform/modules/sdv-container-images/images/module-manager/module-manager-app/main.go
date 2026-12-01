@@ -65,6 +65,8 @@ func main() {
 		repoURL            string
 		targetRevision     string
 		gitopsRootAppNames string
+		oidcIssuerURL      string
+		oidcClientID       string
 		roleOrder          string
 		roleChecks         bool
 	)
@@ -80,8 +82,10 @@ func main() {
 	flag.StringVar(&targetRevision, "target-revision", "HEAD", "Git target revision (e.g. HEAD, main).")
 	flag.StringVar(&gitopsRootAppNames, "gitops-root-app-name", "",
 		"Comma-separated names of root Argo CD app-of-apps Applications (e.g. prefix+horizon-sdv). Falls back to GITOPS_ROOT_APP_NAME when empty.")
+	flag.StringVar(&oidcIssuerURL, "oidc-issuer-url", "", "Keycloak realm issuer, e.g. https://domain/auth/realms/horizon.")
+	flag.StringVar(&oidcClientID, "oidc-client-id", "horizon-api", "Keycloak client an access token must be meant for (aud); roles are read from resource_access.<client>.roles.")
 	flag.StringVar(&roleOrder, "role-order", horizonauth.DefaultRoleOrder, "Horizon roles, lowest first; each includes the roles before it and the first is implicit for every signed-in user.")
-	flag.BoolVar(&roleChecks, "role-checks", false, "Enforce endpoint minimum roles; off keeps today's access for every signed-in user.")
+	flag.BoolVar(&roleChecks, "role-checks", false, "Enforce endpoint minimum roles; off keeps today's access for every signed-in user (a valid token is still required).")
 	flag.Parse()
 
 	crlog.SetLogger(zap.New(zap.UseDevMode(false)))
@@ -92,11 +96,25 @@ func main() {
 	if repoURL == "" {
 		log.Fatal("repo-url or REPO_URL must be set")
 	}
+	if oidcIssuerURL == "" {
+		oidcIssuerURL = os.Getenv("OIDC_ISSUER_URL")
+	}
+	if oidcIssuerURL == "" {
+		log.Fatal("oidc-issuer-url or OIDC_ISSUER_URL must be set")
+	}
+	if oidcClientID == "" {
+		log.Fatal("oidc-client-id must be set")
+	}
 	order, err := horizonauth.ParseRoleOrder(roleOrder)
 	if err != nil {
 		log.Fatalf("role-order: %v", err)
 	}
-	log.Printf("auth: roles %s; role checks %t", order, roleChecks)
+	authorizer := horizonauth.NewAuthorizer(order, roleChecks)
+	// Checked with role checks off too, so turning them on later cannot lock everyone out.
+	if err := api.CheckRoleOrder(authorizer); err != nil {
+		log.Fatalf("role-order: %v", err)
+	}
+	log.Printf("auth: tokens must have aud %q; roles %s; role checks %t", oidcClientID, order, roleChecks)
 
 	moduleConfig := os.Getenv("MODULE_CONFIG")
 
@@ -220,8 +238,10 @@ func main() {
 	}
 
 	// REST API server (runs in goroutine, uses the same client and stores).
+	auth := api.NewAuth(authorizer)
+	go connectVerifier(ctx, auth, oidcIssuerURL, oidcClientID)
 	apiHandler := api.NewHandler(mgr.GetClient(), apiReader, stateStore, catalogStore, namespace, argocdNamespace, argocdProject, repoURL, targetRevision, moduleConfig, rootAppNameList)
-	srv := &http.Server{Addr: apiAddr, Handler: apiHandler.Routes(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: apiAddr, Handler: apiHandler.Routes(auth), ReadHeaderTimeout: 10 * time.Second}
 
 	go func() {
 		log.Printf("REST API listening on %s", apiAddr)
@@ -234,6 +254,30 @@ func main() {
 		log.Printf("manager stopped: %v", err)
 	}
 	_ = srv.Shutdown(context.Background())
+}
+
+// connectVerifier reads the realm's discovery document, retrying until Keycloak answers, and
+// then lets the API accept tokens. Module Manager syncs before Keycloak and drains modules while
+// the platform is torn down, so the controller must not wait for Keycloak; only the API does.
+func connectVerifier(ctx context.Context, auth *api.Auth, issuerURL, clientID string) {
+	delay := time.Second
+	for {
+		attemptCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		v, err := horizonauth.NewVerifier(attemptCtx, issuerURL, clientID)
+		cancel()
+		if err == nil {
+			auth.SetVerifier(v)
+			log.Printf("auth: API accepts tokens issued by %s", issuerURL)
+			return
+		}
+		log.Printf("auth: %v; the API answers 503 until Keycloak answers, next try in %s", err, delay)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(2*delay, time.Minute)
+	}
 }
 
 func splitCommaTrim(s string) []string {
