@@ -45,4 +45,7 @@ data:
 {{- end }}
       active: {{ .active }}
       synced: false
+{{- if not (eq .storeRepo false) }}
+      enableGerritSupport: false
+{{- end }}
 {{- end }}

@@ -17,13 +17,29 @@
 # so the portal can show it; the selection script keeps only the name.
 #
 # Configuration is the one form box. AndroidCustom can edit it, and the saved
-# repo is shown the next time that row is opened. A predefined version shows
-# the same box read-only: its own branch, and the shared manifest url, file,
-# and fetch-ref-spec from uploader values.
+# repo is shown the next time that row is opened. With no saved repo that box
+# is the Android15 predefined row and does not fetch Gerrit changes.
+# A predefined version shows the same box read-only. enableGerritSupport
+# rewrites that box immediately: false skips refs/changes, true fetches Gerrit
+# changes except meta and robot-comments. AndroidCustom hides the flag.
+# The portal reads these description markers: # android-custom-note,
+# predefined-template, # gerrit-enabled-template.
 #
 # After a reseed the workflow stays Running until the uploaders have pushed
 # every project of the new row (scripts/track_seed.py). Only then is the row
 # marked synced, so a Succeeded workflow means the seed has finished.
+
+{{- define "uploaderConfig.formRepo" -}}
+- name: {{ .name }}
+  repo:
+    url: {{ .url }}
+    branch: {{ .branch }}
+    file: {{ .file }}
+    fetch-ref-spec:
+{{- range .spec }}
+    - {{ . }}
+{{- end }}
+{{- end }}
 
 {{- $customBranch := "" }}
 {{- $activeName := "" }}
@@ -47,7 +63,19 @@
 {{- if not $activeName }}
 {{- fail "uploaderConfig.entries must mark one row active" }}
 {{- end }}
+{{- if not .Values.uploaderConfig.fetchRefSpecWithGerrit }}
+{{- fail "uploaderConfig.fetchRefSpecWithGerrit is required" }}
+{{- end }}
+{{- $presetName := "AndroidCustom" }}
+{{- $presetBranch := $customBranch }}
+{{- range .Values.uploaderConfig.entries }}
+{{- if hasPrefix "Android15" .name }}
+{{- $presetName = .name }}
+{{- $presetBranch = .branch }}
+{{- end }}
+{{- end }}
 {{- $savedRepo := dict }}
+{{- $liveActive := dict }}
 {{- $found := lookup "v1" "ConfigMap" .Values.horizonNamespace .Values.uploaderConfigMapName }}
 {{- $tableText := "" }}
 {{- if $found.data }}
@@ -55,6 +83,9 @@
 {{- end }}
 {{- if $tableText }}
 {{- range fromYamlArray $tableText }}
+{{- if .active }}
+{{- $liveActive = . }}
+{{- end }}
 {{- if eq .name "AndroidCustom" }}
 {{- $repo := .repo }}
 {{- if and $repo (index $repo "url") (index $repo "branch") (index $repo "file") (index $repo "fetch-ref-spec") }}
@@ -63,16 +94,39 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if $liveActive.name }}
+{{- if eq $liveActive.name "AndroidCustom" }}
+{{- $activeChoice = "AndroidCustom" }}
+{{- else }}
+{{- $liveBranch := "" }}
+{{- if $liveActive.repo }}
+{{- $liveBranch = index $liveActive.repo "branch" | default "" }}
+{{- end }}
+{{- if $liveBranch }}
+{{- $activeChoice = printf "%s (%s)" $liveActive.name $liveBranch }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $gerritValue := "false" }}
+{{- if and $liveActive.name (ne $liveActive.name "AndroidCustom") $liveActive.enableGerritSupport }}
+{{- $gerritValue = "true" }}
+{{- end }}
+{{- $shownName := $presetName }}
 {{- $showURL := .Values.uploaderConfig.manifestUrl }}
-{{- $showBranch := $customBranch }}
+{{- $showBranch := $presetBranch }}
 {{- $showFile := .Values.uploaderConfig.manifestFile }}
 {{- $showSpec := .Values.uploaderConfig.fetchRefSpec }}
 {{- if index $savedRepo "url" }}
+{{- $shownName = "AndroidCustom" }}
 {{- $showURL = index $savedRepo "url" }}
 {{- $showBranch = index $savedRepo "branch" }}
 {{- $showFile = index $savedRepo "file" }}
 {{- $showSpec = index $savedRepo "fetch-ref-spec" }}
 {{- end }}
+{{- $formRepo := dict "name" $shownName "url" $showURL "branch" $showBranch "file" $showFile "spec" $showSpec }}
+{{- $presetRepo := dict "name" $presetName "url" .Values.uploaderConfig.manifestUrl "branch" $presetBranch "file" .Values.uploaderConfig.manifestFile "spec" .Values.uploaderConfig.fetchRefSpec }}
+{{- $disabledRepo := dict "name" "AndroidCustom" "url" .Values.uploaderConfig.manifestUrl "branch" $customBranch "file" .Values.uploaderConfig.manifestFile "spec" .Values.uploaderConfig.fetchRefSpec }}
+{{- $enabledRepo := dict "name" "AndroidCustom" "url" .Values.uploaderConfig.manifestUrl "branch" $customBranch "file" .Values.uploaderConfig.manifestFile "spec" .Values.uploaderConfig.fetchRefSpecWithGerrit }}
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -100,36 +154,36 @@ spec:
           - {{ printf "%s (%s)" .name .branch | quote }}
 {{- end }}
 {{- end }}
-        
+      - name: enableGerritSupport
+        description: "Include Gerrit change refs when seeding this predefined row."
+        value: {{ $gerritValue | quote }}
+        enum:
+          - "false"
+          - "true"
       - name: Configuration
         description: |
           Read-only unless Android_Versions is AndroidCustom.
+          # android-custom-note
+          Default configuration does not fetch gerrit changes during seed, due to significant impact on the workflow execution time. Depending on the actual demand for gerrit support, use one of the below recommendations in the config.
+          Recommended options to fetch gerrit changes during seed:
+          ^refs/changes/*/meta
+          ^refs/changes/*/robot-comments
+          Recommended options to skip gerrit changes during seed:
+          ^refs/changes/*
           # predefined-template
-          - name: AndroidCustom
-            repo:
-              url: {{ .Values.uploaderConfig.manifestUrl }}
-              branch: {{ $customBranch }}
-              file: {{ .Values.uploaderConfig.manifestFile }}
-              fetch-ref-spec:
-{{- range .Values.uploaderConfig.fetchRefSpec }}
-              - {{ . }}
-{{- end }}
+{{ include "uploaderConfig.formRepo" $disabledRepo | indent 10 }}
+          # gerrit-enabled-template
+{{ include "uploaderConfig.formRepo" $enabledRepo | indent 10 }}
         value: |
-          - name: AndroidCustom
-            repo:
-              url: {{ $showURL }}
-              branch: {{ $showBranch }}
-              file: {{ $showFile }}
-              fetch-ref-spec:
-{{- range $showSpec }}
-                - {{ . }}
-{{- end }}
+{{ include "uploaderConfig.formRepo" $formRepo | indent 10 }}
   templates:
     - name: select-uploader-config
       inputs:
         parameters:
           - name: Android_Versions
             value: "{{ "{{workflow.parameters.Android_Versions}}" }}"
+          - name: enableGerritSupport
+            value: "{{ "{{workflow.parameters.enableGerritSupport}}" }}"
           - name: Configuration
             value: "{{ "{{workflow.parameters.Configuration}}" }}"
       container:
@@ -144,17 +198,15 @@ spec:
             value: "{{ "{{inputs.parameters.Android_Versions}}" }}"
           - name: CUSTOM_CONFIG
             value: "{{ "{{inputs.parameters.Configuration}}" }}"
+          - name: ENABLE_GERRIT_SUPPORT
+            value: "{{ "{{inputs.parameters.enableGerritSupport}}" }}"
+          - name: FETCH_REF_SPEC
+            value: {{ .Values.uploaderConfig.fetchRefSpec | toJson | quote }}
+          - name: FETCH_REF_SPEC_WITH_GERRIT
+            value: {{ .Values.uploaderConfig.fetchRefSpecWithGerrit | toJson | quote }}
           - name: DEFAULT_CUSTOM_CONFIG
             value: |
-              - name: AndroidCustom
-                repo:
-                  url: {{ .Values.uploaderConfig.manifestUrl }}
-                  branch: {{ $customBranch }}
-                  file: {{ .Values.uploaderConfig.manifestFile }}
-                  fetch-ref-spec:
-{{- range .Values.uploaderConfig.fetchRefSpec }}
-                    - {{ . }}
-{{- end }}
+{{ include "uploaderConfig.formRepo" $presetRepo | indent 14 }}
           - name: WORKFLOW_TEMPLATE
             value: abfs-uploader-config-select
           - name: ABFS_NAMESPACE
@@ -200,6 +252,38 @@ spec:
 {{ .Files.Get "scripts/set_active_uploader_config.py" | nindent 12 }}
             PY
             kubectl patch configmap "${UPLOADER_CONFIGMAP}" -n "${HORIZON_NAMESPACE}" --type merge --patch-file /tmp/uploader-config-patch.json
+            kubectl get workflowtemplate "${WORKFLOW_TEMPLATE}" -o json > /tmp/wft.json
+            python3 - << 'PY'
+            import json
+            import os
+            wft = json.load(open("/tmp/wft.json"))
+            params = wft.get("spec", {}).get("arguments", {}).get("parameters", [])
+
+            def index_of(name):
+                found = next((i for i, item in enumerate(params) if item.get("name") == name), None)
+                if found is None:
+                    raise SystemExit("ERROR: WorkflowTemplate is missing the %s parameter" % name)
+                return found
+
+            selection = os.environ.get("SELECTION", "").strip()
+            ops = [{
+                "op": "replace",
+                "path": "/spec/arguments/parameters/%d/value" % index_of("Android_Versions"),
+                "value": selection,
+            }]
+            if selection != "AndroidCustom":
+                flag = os.environ.get("ENABLE_GERRIT_SUPPORT", "false").strip().lower()
+                if flag not in ("true", "false"):
+                    flag = "false"
+                ops.append({
+                    "op": "replace",
+                    "path": "/spec/arguments/parameters/%d/value" % index_of("enableGerritSupport"),
+                    "value": flag,
+                })
+            json.dump(ops, open("/tmp/wft-form-defaults.patch.json", "w"))
+            print("patch form defaults selection=%r ops=%d" % (selection, len(ops)))
+            PY
+            kubectl patch workflowtemplate "${WORKFLOW_TEMPLATE}" --type json --patch-file /tmp/wft-form-defaults.patch.json
             if [[ -s /tmp/android-custom-saved.yaml ]]; then
               kubectl get workflowtemplate "${WORKFLOW_TEMPLATE}" -o json > /tmp/wft.json
               python3 - << 'PY'

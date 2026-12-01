@@ -76,7 +76,7 @@ The license SA is the Google identity of the whole ABFS runtime: `abfs-service-m
 4. **PostSync** UniqueID persist Job (wave 1)  
 
 Jobs use Argo hooks + `HookSucceeded` so they do not leave the app Missing/OutOfSync.  
-`ignoreDifferences` + `RespectIgnoreDifferences` keep a written `license` (Secret) and an active row written by the selection workflow (ConfigMap `data`, WorkflowTemplate `Configuration` parameter) from being wiped on sync.
+`ignoreDifferences` + `RespectIgnoreDifferences` keep a written `license` (Secret) and an active row written by the selection workflow (ConfigMap `data`, WorkflowTemplate parameters `Android_Versions`, `enableGerritSupport`, and `Configuration`) from being wiped on sync.
 
 ## License workflows (`{prefix}workflows` + Sensors in `{prefix}argo-events`)
 
@@ -137,16 +137,17 @@ GCP Console hides Secret values; use `kubectl` to decode `data.license`.
 
 ConfigMap `horizon/abfs-uploader-config`, key `table`, is a YAML list of rows; exactly one row is `active`. `synced: true` on that row means the uploaders have finished seeding it (see [Seed finished](#seed-finished)). The uploaders of `abfs-service-module` seed the manifest of the active row. The table lives here so it survives a disable of the service module.
 
-Default rows (`uploader-config/values.yaml`, `uploaderConfig.entries`): `Android14_r30`, `Android15_r36` (active), `Android16_r3`, `AndroidLatest` (`android-latest-release`), `AndroidCustom` (no stored repo until a custom config is submitted). Shared settings: manifest URL `https://android.googlesource.com/platform/manifest`, file `default.xml`, `fetch-ref-spec` `refs/*:refs/*` minus Gerrit meta refs.
+Default rows (`uploader-config/values.yaml`, `uploaderConfig.entries`): `Android14_r30`, `Android15_r36` (active), `Android16_r3`, `AndroidLatest` (`android-latest-release`), `AndroidCustom` (no stored repo until a custom config is submitted). Shared settings: manifest URL `https://android.googlesource.com/platform/manifest`, file `default.xml`. Each predefined row stores `enableGerritSupport` (default `false`). With `false`, `fetch-ref-spec` is `refs/*:refs/*`, `^refs/changes/*`, `^refs/cache-automerge/*`, so the seed skips every Gerrit change ref. With `true` it is `refs/*:refs/*`, `^refs/changes/*/meta`, `^refs/changes/*/robot-comments`, `^refs/cache-automerge/*`, so patch sets are fetched and Gerrit metadata and robot comments are skipped. A leading `^` excludes that ref.
 
 WorkflowTemplate **`abfs-uploader-config-select`** (portal: **abfs-data** → Workflow Templates):
 
 | Parameter | Meaning |
 |-----------|---------|
-| `Android_Versions` | Dropdown of the rows, shown as `<name> (<branch>)`; the active row is preselected |
-| `Configuration` | Read-only copy of the row's repo block for predefined rows; editable YAML (`name: AndroidCustom`, `repo: {url, branch, file, fetch-ref-spec}`) for `AndroidCustom`. The submitted custom block is saved into the WorkflowTemplate so the form shows it next time. |
+| `Android_Versions` | Dropdown of the rows, shown as `<name> (<branch>)`; the last selected row is preselected |
+| `enableGerritSupport` | `false` or `true`, predefined rows only. `false` skips `refs/changes`. `true` fetches Gerrit change refs except `refs/changes/*/meta` and `refs/changes/*/robot-comments`. The value is stored on the selected predefined row and shown again the next time the form opens. Hidden for `AndroidCustom`. |
+| `Configuration` | Read-only copy of the selected predefined row, rewritten when `enableGerritSupport` changes. For `AndroidCustom`, editable YAML (`name: AndroidCustom`, `repo: {url, branch, file, fetch-ref-spec}`). With no saved custom repo the box shows the Android15 predefined config with Gerrit changes skipped, and a note under the box lists the refspecs that fetch or skip Gerrit changes. The submitted custom block is saved into the WorkflowTemplate so the form shows it next time. |
 
-The workflow (`uploader-config/scripts/set_active_uploader_config.py`) marks the chosen row active (not yet synced) and every other row inactive, patches the ConfigMap, and, when StatefulSet `abfs/abfs-gerrit-uploader` exists, deletes pod `-0`, restarts the StatefulSet and waits (`syncTimeoutSeconds` 5400) for Job `abfs-pusher-config-sync` to write the new ABFS ref and for the rollout to finish. It then waits for the seed to finish and marks the row synced. Selecting the already active row does not restart the uploaders; it only checks the seed again. One branch/revision is seeded at a time; earlier revisions remain in Spanner/GCS.
+The workflow (`uploader-config/scripts/set_active_uploader_config.py`) marks the chosen row active (not yet synced) and every other row inactive. For a predefined row it also writes that row's `enableGerritSupport` and the matching `fetch-ref-spec`. `AndroidCustom` keeps the submitted `Configuration` and ignores the flag. It patches the ConfigMap and, when StatefulSet `abfs/abfs-gerrit-uploader` exists, deletes pod `-0`, restarts the StatefulSet and waits (`syncTimeoutSeconds` 5400) for Job `abfs-pusher-config-sync` to write the new ABFS ref and for the rollout to finish. It then waits for the seed to finish and marks the row synced. Selecting the already active row does not restart the uploaders; it only checks the seed again. One branch/revision is seeded at a time; earlier revisions remain in Spanner/GCS. Changing `enableGerritSupport` on the active predefined row changes its `fetch-ref-spec`, so that submit reseeds.
 
 ### Seed finished
 
@@ -173,10 +174,11 @@ The seed is tracked only by this workflow. After a first enable, a module re-ena
 ```bash
 kubectl get configmap abfs-uploader-config -n horizon -o jsonpath='{.data.table}'
 argo submit -n workflows --from workflowtemplate/abfs-uploader-config-select \
-  -p Android_Versions='Android16_r3 (android-16.0.0_r3)' --watch
+  -p Android_Versions='Android16_r3 (android-16.0.0_r3)' \
+  -p enableGerritSupport=false --watch
 ```
 
-The predefined rows are fixed at install time: the parent Application ignores `/data` of the ConfigMap (a row made active from the portal is not reverted by a sync), so a row appended to `uploaderConfig.entries` later never reaches the live ConfigMap of a running installation. For a custom manifest definition use the `AndroidCustom` row and edit its `Configuration`.
+The predefined rows are fixed at install time: the parent Application ignores `/data` of the ConfigMap and the WorkflowTemplate values of `Android_Versions`, `enableGerritSupport`, and `Configuration` (a choice made from the portal is not reverted by a sync), so a row appended to `uploaderConfig.entries` later never reaches the live ConfigMap of a running installation. For a custom manifest definition use the `AndroidCustom` row and edit its `Configuration`.
 
 ## Spanner backup schedules
 
