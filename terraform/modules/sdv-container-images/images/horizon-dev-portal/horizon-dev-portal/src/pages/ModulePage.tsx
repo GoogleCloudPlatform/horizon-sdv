@@ -1182,6 +1182,12 @@ function SubmitDialog({
     try {
       const path = `/v1/modules/${encodeURIComponent(moduleName)}/workflowTemplates/${encodeURIComponent(entry.templateName)}/submit`;
       const submitParams = { ...params };
+      for (const p of entry.parameters) {
+        if (p.name === 'submittedBy') {
+          continue;
+        }
+        submitParams[p.name] = submittedWorkflowParamValue(p, params, entry.parameters).value;
+      }
       const username = authService.getUsername();
       const hasSubmittedBy = entry.parameters.some((p) => p.name === 'submittedBy');
       if (hasSubmittedBy && username) {
@@ -1271,20 +1277,11 @@ function SubmitDialog({
                 </FormControl>
               );
             }
-            const choiceParam = entry.parameters.find((item) =>
-              dropdownOptions(item).some((option) => isCustomChoice(option))
+            const { value: shown, readOnly: readOnlyConfig } = submittedWorkflowParamValue(
+              p,
+              params,
+              entry.parameters,
             );
-            const choiceOptions = choiceParam ? dropdownOptions(choiceParam) : [];
-            const chosenRaw = choiceParam ? (params[choiceParam.name] ?? '') : '';
-            const chosen = choiceOptions.includes(chosenRaw) ? chosenRaw : (choiceOptions[0] ?? '');
-            const readOnlyConfig =
-              choiceOptions.some((option) => isCustomChoice(option)) &&
-              !isCustomChoice(chosen) &&
-              (p.default ?? value).includes('\n');
-            const template = predefinedTemplate(p.description);
-            const shown = readOnlyConfig
-              ? configForChoice(template, chosen) || (p.default ?? value)
-              : value;
             const yaml = isYamlWorkflowParam(shown || (p.default ?? ''));
             const customNote = customSelected ? androidCustomNote(p.description) : '';
             return (
