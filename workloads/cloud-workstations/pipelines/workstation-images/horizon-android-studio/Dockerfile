@@ -13,12 +13,12 @@
 # limitations under the License.
 
 # Horizon Android Studio image.
-# Thin child of the published horizon-gnome base image: adds Android Studio,
+# Thin child of the published horizon-desktop base image: adds Android Studio,
 # the Android SDK/emulator, and Android-specific desktop integration on top of
-# the inherited GNOME desktop, gnome-remote-desktop (RDP), Guacamole (DinD),
-# Chrome, systemd, Gemini CLI/ADK, gemini-mcp-agent, and the Antigravity 2.0
-# Agent already baked into horizon-gnome. Do not re-declare any of those; they
-# are inherited unchanged.
+# the inherited X11 desktop (Xtigervnc display streamed to the browser by
+# Selkies), Chrome, systemd, Gemini CLI/ADK, gemini-mcp-agent, and the
+# Antigravity 2.0 Agent already baked into horizon-desktop. Do not re-declare
+# any of those; they are inherited unchanged.
 
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -46,11 +46,12 @@ ENV PATH="/opt/google/cmdline-tools/bin:${ANDROID_HOME}/platform-tools:${ANDROID
 
 # Registers Android Studio as the primary application: the inherited
 # desktop_apply_integration (google/scripts/build/desktop_integration.sh)
-# pins it to the dock and autostarts it via /etc/xdg/autostart.
+# pins it to the desktop's dock or panel and autostarts it via
+# /etc/xdg/autostart.
 ENV WORKSTATION_DEFAULT_APP=jetbrains-studio
 
 # Merge Android Studio assets: the SDK/IDE installation build hook, the
-# XWayland-safe launcher, the desktop entry, and the hardened SDK overlay
+# X11 display-aware launcher, the desktop entry, and the hardened SDK overlay
 # startup hook.
 COPY assets/ /
 
@@ -78,5 +79,5 @@ RUN test -x /opt/google/android-studio/bin/studio.sh && \
     test -d /opt/google/Android/Sdk/system-images/android-34/google_apis_playstore/x86_64
 
 # No ENTRYPOINT declared: Docker inherits /google/scripts/entrypoint.sh from
-# horizon-gnome, which hands over to systemd after running
+# horizon-desktop, which hands over to systemd after running
 # /etc/workstation-startup.d hooks.

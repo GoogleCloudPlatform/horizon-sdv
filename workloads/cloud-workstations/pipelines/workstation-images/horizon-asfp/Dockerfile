@@ -16,7 +16,7 @@
 
 ARG GCP_REGION=us-central1
 
-# Published horizon-gnome image URI
+# Published horizon-desktop image URI (X11 desktop streamed by Selkies)
 ARG BASE_IMAGE
 
 ###############################################################
