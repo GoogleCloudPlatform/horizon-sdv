@@ -265,8 +265,7 @@ spec:
             valueFrom:
               path: /tmp/gnome-uri
       container:
-        {{- /* Fallback to alpine:3.24 when config.alpine is missing. GitOps overrides this value. */}}
-        image: {{ index ((index (.Values.config | default dict) "alpine") | default dict) "image" | default "alpine" }}:{{ index ((index (.Values.config | default dict) "alpine") | default dict) "tag" | default "3.24" }}
+        image: {{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}
         command: [sh, -eu, -c]
         {{- include "cws.nonRootSecurityContext" . | nindent 8 }}
         env:
@@ -410,8 +409,7 @@ spec:
           - name: context
             path: /out
       container:
-        {{- /* Fallback to alpine:3.24 when config.alpine is missing. GitOps overrides this value. */}}
-        image: {{ index ((index (.Values.config | default dict) "alpine") | default dict) "image" | default "alpine" }}:{{ index ((index (.Values.config | default dict) "alpine") | default dict) "tag" | default "3.24" }}
+        image: {{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}
         command: [sh, -eu, -c]
         {{- include "cws.nonRootSecurityContext" . | nindent 8 }}
         volumeMounts:
