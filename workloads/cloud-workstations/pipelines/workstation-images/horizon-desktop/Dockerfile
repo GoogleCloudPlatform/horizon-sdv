@@ -101,7 +101,7 @@ ARG CURL_OPTS="-fsSL --retry 3 --connect-timeout 10 --max-time 300"
 ARG DPKG_OPTS="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 ARG APT_OPTS="-y --no-install-recommends"
 
-ARG BASE_PKGS="apt-transport-artifact-registry curl dbus-user-session dbus-x11 gettext-base gnome-keyring gnupg libsecret-tools nginx openssh-server systemd unzip"
+ARG BASE_PKGS="apt-transport-artifact-registry curl dbus-user-session dbus-x11 gettext-base gnome-keyring gnupg libsecret-tools nginx nftables openssh-server systemd unzip"
 # X server plus the tools and libraries Selkies and pixelflux use at runtime
 # (xrandr, cvt, xdotool, GBM, pixman, xkbcommon).
 ARG DISPLAY_PKGS="libegl-mesa0 libegl1 libgbm1 libgl1-mesa-dri libglx-mesa0 libpixman-1-0 libxkbcommon0 python3-venv tigervnc-standalone-server x11-utils x11-xserver-utils xcvt xdotool"
@@ -238,7 +238,7 @@ RUN if [ "$INSTALL_ANTIGRAVITY_AGENT" = "true" ]; then \
 
 # Fail the build, not the boot, when the display stack or the profile is incomplete.
 RUN set -eu; \
-    for bin in Xtigervnc xdpyinfo xrandr xset xdotool cvt dbus-run-session gnome-keyring-daemon gnome-terminal nginx selkies; do \
+    for bin in Xtigervnc xdpyinfo xrandr xset xdotool cvt dbus-run-session gnome-keyring-daemon gnome-terminal nginx nft selkies; do \
       command -v "${bin}" >/dev/null || { echo "Missing binary: ${bin}" >&2; exit 1; }; \
     done; \
     test -x /usr/local/bin/google-chrome-stable; \

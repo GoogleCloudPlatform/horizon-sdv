@@ -23,7 +23,21 @@ configure_system() {
   echo "Configuring system settings..."
 
   /sbin/ldconfig -Xv
-  glib-compile-schemas /usr/share/glib-2.0/schemas
+  local schema_compiler=""
+  if command -v glib-compile-schemas >/dev/null 2>&1; then
+    schema_compiler="glib-compile-schemas"
+  else
+    local candidate
+    for candidate in /usr/lib/*/glib-2.0/glib-compile-schemas; do
+      if [[ -x "${candidate}" ]]; then
+        schema_compiler="${candidate}"
+        break
+      fi
+    done
+  fi
+  if [[ -n "${schema_compiler}" && -d /usr/share/glib-2.0/schemas ]]; then
+    "${schema_compiler}" /usr/share/glib-2.0/schemas
+  fi
 
   # Only the GNOME desktop pulls in the release upgrader.
   if [[ -f "${RELEASE_UPGRADER_CHECK}" ]]; then
