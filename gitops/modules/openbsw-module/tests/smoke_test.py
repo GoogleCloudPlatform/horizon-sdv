@@ -359,6 +359,9 @@ def check_workflows():
     for needed in ("prepare-pipeline-git-creds.Succeeded", "check-image.Succeeded"):
         if needed not in main["fetch-pipeline"]["depends"]:
             fail(f"fetch-pipeline must wait for {needed}")
+    bsw_spec = templates["openbsw-bsw-builder"]["spec"]
+    if bsw_spec.get("synchronization", {}).get("mutex", {}).get("name") != "openbsw-bsw-builder":
+        fail("openbsw-bsw-builder must lock the workflow-level mutex so concurrent builds queue, not overlap")
     image_spec = templates["openbsw-builder-image"]["spec"]
     if image_spec.get("synchronization", {}).get("mutex", {}).get("name") != "openbsw-builder-image":
         fail("openbsw-builder-image must lock the workflow-level mutex")
