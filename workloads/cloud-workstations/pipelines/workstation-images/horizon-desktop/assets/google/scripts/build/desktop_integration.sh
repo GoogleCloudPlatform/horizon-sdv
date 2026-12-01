@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,8 +18,24 @@
 set -euo pipefail
 
 # This utility script centralizes the orchestration of desktop integration.
-# It allows child layers to register applications for autostart and dock pinning
-# via standard .desktop metadata.
+# It allows child layers to register applications for autostart and pinning
+# via standard .desktop metadata. The desktop-agnostic part (metadata, XDG
+# autostart) lives here; pinning is delegated to the profile of the desktop the
+# image was built for: /google/scripts/build/desktop_pinning/<DESKTOP>.sh
+# defines desktop_pin_favorites <desktop file name>...
+
+# Not readonly: configure_workstation.sh sources this file more than once.
+DESKTOP_PINNING_DIR="/google/scripts/build/desktop_pinning"
+DESKTOP_ENV_FILE="/etc/horizon-desktop.env"
+
+# Prints the desktop the image was built for (DESKTOP build arg).
+desktop_current() {
+  local desktop="${DESKTOP:-}"
+  if [[ -z "${desktop}" && -r "${DESKTOP_ENV_FILE}" ]]; then
+    desktop=$(sed -n 's/^DESKTOP=//p' "${DESKTOP_ENV_FILE}" | tail -n 1)
+  fi
+  echo "${desktop}"
+}
 
 # Registers an application with custom metadata keys.
 # Usage: desktop_register_app <desktop_file_path> [priority] [autostart=true|false] [favorite=true|false]
@@ -54,12 +71,53 @@ desktop_register_app() {
   chmod 644 "${desktop_file}"
 }
 
+# Prints the favorite .desktop file names, ordered by priority then name.
+desktop_list_favorites() {
+  local apps_dir="/usr/share/applications"
+  local favorite_apps
+  favorite_apps=$(grep -l "X-Workstation-Favorite=true" "${apps_dir}"/*.desktop 2>/dev/null || true)
+
+  local desktop_file
+  for desktop_file in ${favorite_apps}; do
+    local priority
+    priority=$(grep "^X-Workstation-Favorite-Priority=" "${desktop_file}" | cut -d'=' -f2 || echo "50")
+    echo "${priority:-50} $(basename "${desktop_file}")"
+  done | sort -k1,1n -k2,2 | awk '{print $2}'
+}
+
+# Pins the favorites using the pinning function of the current desktop.
+desktop_apply_pinning() {
+  local desktop
+  desktop=$(desktop_current)
+  if [[ -z "${desktop}" ]]; then
+    echo "Warning: DESKTOP is not set; skipping favorite pinning." >&2
+    return 0
+  fi
+
+  local pinning_file="${DESKTOP_PINNING_DIR}/${desktop}.sh"
+  if [[ ! -f "${pinning_file}" ]]; then
+    echo "Error: no pinning profile for DESKTOP=${desktop} (${pinning_file})" >&2
+    return 1
+  fi
+
+  local -a favorites=()
+  mapfile -t favorites < <(desktop_list_favorites)
+  if (( ${#favorites[@]} == 0 )); then
+    echo "No favorites registered; skipping pinning."
+    return 0
+  fi
+
+  echo "Pinning favorites for ${desktop}: ${favorites[*]}"
+  # shellcheck source=/dev/null
+  source "${pinning_file}"
+  desktop_pin_favorites "${favorites[@]}"
+}
+
 # Scans all .desktop files and applies system-wide integration.
 desktop_apply_integration() {
   local apps_dir="/usr/share/applications"
   local autostart_dir="/etc/xdg/autostart"
   local schema_dir="/usr/share/glib-2.0/schemas"
-  local override_file="${schema_dir}/99-workstation-favorites.gschema.override"
 
   echo "Applying centralized desktop integration..."
 
@@ -93,6 +151,8 @@ desktop_apply_integration() {
   done
 
   # 2. Autostart Integration
+  # Every desktop's session manager (gnome-session, plasma, xfce4-session,
+  # openbox-session) runs XDG autostart entries from this directory.
   mkdir -p "${autostart_dir}"
   local autostart_apps
   autostart_apps=$(grep -l "X-GNOME-Autostart-enabled=true" "${apps_dir}"/*.desktop 2>/dev/null || true)
@@ -103,39 +163,10 @@ desktop_apply_integration() {
     ln -sf "${desktop_file}" "${autostart_dir}/${filename}"
   done
 
-  # 3. Dock Pinning (Favorite Apps)
-  # We find all favorites, sort them by priority, and build the GSettings array.
-  local tmp_favs
-  tmp_favs=$(mktemp)
+  # 3. Favorite pinning (dock, taskbar, panel or launcher of the current desktop)
+  desktop_apply_pinning
 
-  local favorite_apps
-  favorite_apps=$(grep -l "X-Workstation-Favorite=true" "${apps_dir}"/*.desktop 2>/dev/null || true)
-  for desktop_file in ${favorite_apps}; do
-    local filename
-    filename=$(basename "${desktop_file}")
-    local priority
-    priority=$(grep "^X-Workstation-Favorite-Priority=" "${desktop_file}" | cut -d'=' -f2 || echo "50")
-    echo "${priority} ${filename}" >> "${tmp_favs}"
-  done
-
-  # Sort by priority (numeric) and then filename
-  if [[ -s "${tmp_favs}" ]]; then
-    echo "Generating dock favorites override..."
-    local apps_list
-    apps_list=$(sort -n -k1 "${tmp_favs}" | awk '{print $2}' | xargs | sed "s/ /', '/g")
-
-    cat > "${override_file}" <<EOF
-[org.gnome.shell]
-favorite-apps=['${apps_list}']
-
-[org.gnome.shell:ubuntu]
-favorite-apps=['${apps_list}']
-EOF
-    echo "  -> Favorites: [${apps_list}]"
-  fi
-  rm -f "${tmp_favs}"
-
-  # 3. System Maintenance
+  # 4. System Maintenance
   echo "Refreshing system databases..."
   if [[ -d "${schema_dir}" ]]; then
     glib-compile-schemas "${schema_dir}"

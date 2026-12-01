@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -18,33 +19,34 @@
 
 readonly DESKTOP_POLL_INTERVAL=1
 
-# wait_for_monitor: Polls Mutter's DisplayConfig via DBus until at least one
-# active monitor is reported by GNOME Shell.
+# display_ready: Returns 0 when the X server on ${DISPLAY} accepts clients.
+display_ready() {
+  if command -v xdpyinfo >/dev/null 2>&1; then
+    xdpyinfo >/dev/null 2>&1
+  else
+    xset q >/dev/null 2>&1
+  fi
+}
+
+# wait_for_display: Polls the X server on ${DISPLAY:-:1} until it accepts
+# clients.
 #
-# In headless cloud environments, GNOME Shell may start before a virtual monitor
-# is fully initialized (e.g., waiting for a Guacamole/RDP connection).
-# Launching graphics-intensive or Java/AWT applications before a monitor is
-# available can lead to startup failures or "no screen devices" errors.
+# The Xtigervnc server can still be starting (first boot) or restarting when
+# the desktop session autostarts applications. Java/AWT and Electron apps
+# launched before the display accepts connections fail with "Can't connect to
+# X11 window server" or "no screen devices".
 #
 # Uses bash integer arithmetic only (no external calculator utility).
 #
 # Arguments:
 #   $1: Timeout in seconds (default: 60)
-wait_for_monitor() {
+wait_for_display() {
   local timeout="${1:-60}"
   local elapsed=0
 
-  # Ensure critical environment variables are set for the monitor check.
-  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
-  export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-  # Ensure gdbus can find the session bus
-  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+  export DISPLAY="${DISPLAY:-:1}"
 
-  # We check for 'is-current' which indicates an active, usable monitor in GNOME's state.
-  until gdbus call --session \
-                   --dest org.gnome.Mutter.DisplayConfig \
-                   --object-path /org/gnome/Mutter/DisplayConfig \
-                   --method org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null | grep -q "is-current"; do
+  until display_ready; do
     if (( elapsed >= timeout )); then
       # If we time out, we proceed anyway as a best-effort fallback.
       break

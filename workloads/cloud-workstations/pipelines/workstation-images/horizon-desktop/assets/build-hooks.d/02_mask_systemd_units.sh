@@ -18,9 +18,9 @@ set -euo pipefail
 
 # Masks host-oriented systemd units that are not needed in this headless
 # container image (physical tty, host module loading, etc.). SSH is
-# intentionally left unmasked: openssh-server is installed and Guacamole's
-# user-mapping advertises an SSH connection (preflight's SUPPORTED_PROTOCOLS
-# includes SSH), so masking it here would break an advertised feature.
+# intentionally left unmasked: openssh-server is installed and preflight
+# advertises SSH (SUPPORTED_PROTOCOLS includes SSH), so masking it here would
+# break an advertised feature.
 # These masks are created here at build time rather than committed as
 # symlinks in the repo, because Argo CD blocks out-of-bounds symlinks
 # (any symlink resolving to a target outside the repo, e.g. -> /dev/null)

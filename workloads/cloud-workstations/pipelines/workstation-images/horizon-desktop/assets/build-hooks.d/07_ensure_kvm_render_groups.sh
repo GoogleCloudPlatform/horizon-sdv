@@ -16,7 +16,7 @@
 
 set -euo pipefail
 
-# Ensure kvm and render groups exist in the GNOME base image so child images
+# Ensure kvm and render groups exist in the desktop base image so child images
 # (e.g. Android Studio) can grant workstation users access to /dev/kvm and
 # GPU render nodes. Without these groups, boot hooks that call usermod -aG
 # silently skip and the Android emulator fails with permission denied.

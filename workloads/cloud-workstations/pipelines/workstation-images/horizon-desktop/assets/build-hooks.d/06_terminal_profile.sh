@@ -16,8 +16,9 @@
 
 set -euo pipefail
 
-# Default GNOME Terminal profile: DejaVu Sans Mono 12 for readability over RDP.
-# Inherited by every GNOME thin-child. fonts-dejavu is already in GUI_PKGS.
+# Default GNOME Terminal profile: DejaVu Sans Mono 12 for readability over the
+# browser stream. gnome-terminal is installed on every desktop and inherited by
+# every thin-child. fonts-dejavu is already in GUI_PKGS.
 
 echo "Configuring GNOME Terminal default font profile..."
 

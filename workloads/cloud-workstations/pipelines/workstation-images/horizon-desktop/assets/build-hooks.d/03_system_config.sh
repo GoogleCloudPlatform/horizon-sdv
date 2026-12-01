@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2025-2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,21 +17,18 @@
 
 set -euo pipefail
 
-configure_system() {
-  echo "Configuring system settings and rendering templates..."
+readonly RELEASE_UPGRADER_CHECK="/usr/lib/ubuntu-release-upgrader/check-new-release-gtk"
 
-  # Dynamic setup for systemd units and other configs
+configure_system() {
+  echo "Configuring system settings..."
+
   /sbin/ldconfig -Xv
   glib-compile-schemas /usr/share/glib-2.0/schemas
 
-  export DESKTOP_SERVICE="gnome-session@user.service"
-  # These variables should be available from the build environment
-  envsubst '${GUACAMOLE_VERSION} ${DESKTOP_SERVICE} ${CONTAINER_REGISTRY}' < /etc/systemd/system/guacd.service.template > /etc/systemd/system/guacd.service
-  envsubst '${GUACAMOLE_VERSION} ${DESKTOP_SERVICE} ${CONTAINER_REGISTRY}' < /etc/systemd/system/guacamole.service.template > /etc/systemd/system/guacamole.service
-
-  # Clean up templates and default files
-  rm -f /etc/systemd/system/guacd.service.template /etc/systemd/system/guacamole.service.template
-  chmod -x /usr/lib/ubuntu-release-upgrader/check-new-release-gtk
+  # Only the GNOME desktop pulls in the release upgrader.
+  if [[ -f "${RELEASE_UPGRADER_CHECK}" ]]; then
+    chmod -x "${RELEASE_UPGRADER_CHECK}"
+  fi
 }
 
 main() {

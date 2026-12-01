@@ -17,14 +17,14 @@ pipelineJob('Cloud-Workstations/Workstation-Images/Horizon GNOME') {
     <br/><h3 style="margin-bottom: 10px;">Workstation Image Builder</h3>
     <p>This job builds the Horizon GNOME base image used by IDE child images (ASfP, Android Studio).</p>
     <h4 style="margin-bottom: 10px;">Image Configuration</h4>
-    <p>Bootable headless GNOME desktop with <code>gnome-remote-desktop</code> (internal RDP), Apache Guacamole (<code>guacd</code> + web app) via in-image Docker, Gemini CLI, Python ADK, the Antigravity 2.0 Agent, and Horizon customizations (<code>gemini-mcp-agent</code>, <code>HORIZON_DOMAIN</code>/<code>GOOGLE_CLOUD_PROJECT</code>). Consumes the published <code>horizon-preflight</code> image via the <code>BASE_IMAGE</code> parameter. GNOME thin-children (Android Studio, ASfP) inherit the Antigravity 2.0 Agent from this base; do not re-install it there.</p>
+    <p>Bootable X11 desktop on Xtigervnc, streamed to the browser by Selkies behind the preflight nginx, with Gemini CLI, Python ADK, the Antigravity 2.0 Agent, and Horizon customizations (<code>gemini-mcp-agent</code>, <code>HORIZON_DOMAIN</code>/<code>GOOGLE_CLOUD_PROJECT</code>). Consumes the published <code>horizon-preflight</code> image via the <code>BASE_IMAGE</code> parameter. GNOME thin-children (Android Studio, ASfP) inherit the Antigravity 2.0 Agent from this base; do not re-install it there.</p>
     <h4 style="margin-bottom: 10px;">Pushing Changes to the Registry</h4>
     <p>To push changes to the registry, set the parameter <code>NO_PUSH=false</code>.</p>
     <p>The image will be pushed to <code>${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_GNOME_IMAGE_NAME}</code></p>
     <h4 style="margin-bottom: 10px;">Verifying Changes</h4>
     <p>When working with new Dockerfile updates, it's recommended to set <code>NO_PUSH=true</code> to verify the changes before pushing the image to the registry.</p>
     <h4 style="margin-bottom: 10px;">Important Notes</h4>
-    <p>Requires a previously built and pushed <code>horizon-preflight</code> image. Set <code>BASE_IMAGE</code> to that published tag. TigerVNC and Chrome Remote Desktop remain disabled.</p>
+    <p>Requires a previously built and pushed <code>horizon-preflight</code> image. Set <code>BASE_IMAGE</code> to that published tag.</p>
     <br/><div style="border-top: 1px solid #ccc; width: 100%;"></div><br/>
   """)
 

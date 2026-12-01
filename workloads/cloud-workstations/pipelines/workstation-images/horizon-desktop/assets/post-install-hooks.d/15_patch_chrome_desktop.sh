@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,56 +18,28 @@
 set -euo pipefail
 
 # The Dockerfile dpkg-diverts /usr/bin/google-chrome-stable ->
-# /usr/bin/google-chrome-stable.real so a GPU-safe wrapper can sit on PATH.
-# This hook creates that wrapper, restores the diverted path as a symlink, and
-# points the .desktop entry at the wrapper.
+# /usr/bin/google-chrome-stable.real so the X11 wrapper shipped in assets
+# (/usr/local/bin/google-chrome-stable) can sit on PATH. This hook restores the
+# diverted path as a symlink to that wrapper and points the .desktop entry at it.
 
 DESKTOP_FILE="/usr/share/applications/google-chrome.desktop"
 WRAPPER_BIN="/usr/local/bin/google-chrome-stable"
 DIVERTED_BIN="/usr/bin/google-chrome-stable.real"
-OPT_BIN="/opt/google/chrome/google-chrome"
 CHROME_SYMLINK="/usr/bin/google-chrome-stable"
 
-install_chrome_wrapper() {
-  local real_bin=""
-  if [[ -x "${DIVERTED_BIN}" ]]; then
-    real_bin="${DIVERTED_BIN}"
-  elif [[ -x "${OPT_BIN}" ]]; then
-    real_bin="${OPT_BIN}"
-  else
-    echo "Error: Chrome binary not found at ${DIVERTED_BIN} or ${OPT_BIN}" >&2
+link_chrome_wrapper() {
+  if [[ ! -x "${DIVERTED_BIN}" ]]; then
+    echo "Error: diverted Chrome binary not found at ${DIVERTED_BIN}" >&2
     return 1
   fi
-
-  echo "Installing Chrome wrapper at ${WRAPPER_BIN} -> ${real_bin}"
-  install -d "$(dirname "${WRAPPER_BIN}")"
-  cat > "${WRAPPER_BIN}" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-
-# Software-rendered Guacamole/RDP sessions (no discrete GPU): match Horizon
-# Antigravity / legacy Android Studio Chrome workarounds.
-export QT_X11_NO_MITSHM=1
-export _X11_NO_MITSHM=1
-export _MITSHM=0
-
-FLAGS=(
-  --disable-gpu
-  --disable-dev-shm-usage
-  --use-gl=swiftshader
-)
-
-exec "${real_bin}" "\${FLAGS[@]}" "\$@"
-EOF
-  chmod 0755 "${WRAPPER_BIN}"
-
-  # Restore PATH / update-alternatives / x-www-browser chain after divert.
-  ln -sfn "${WRAPPER_BIN}" "${CHROME_SYMLINK}"
-
   if [[ ! -x "${WRAPPER_BIN}" ]]; then
     echo "Error: Chrome wrapper is not executable: ${WRAPPER_BIN}" >&2
     return 1
   fi
+
+  # Restore PATH / update-alternatives / x-www-browser chain after divert.
+  ln -sfn "${WRAPPER_BIN}" "${CHROME_SYMLINK}"
+
   if [[ ! -x "${CHROME_SYMLINK}" ]]; then
     echo "Error: Chrome symlink is not executable: ${CHROME_SYMLINK}" >&2
     return 1
@@ -82,7 +55,7 @@ patch_chrome_desktop() {
   echo "Patching ${DESKTOP_FILE} to use the Chrome wrapper..."
   sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=/usr/local/bin/google-chrome-stable|g' "${DESKTOP_FILE}"
 
-  # Hide the entry if the wrapper disappears (GNOME respects TryExec).
+  # Hide the entry if the wrapper disappears (desktops respect TryExec).
   if grep -q '^TryExec=' "${DESKTOP_FILE}"; then
     sed -i "s|^TryExec=.*|TryExec=${WRAPPER_BIN}|" "${DESKTOP_FILE}"
   else
@@ -103,7 +76,7 @@ patch_chrome_desktop() {
 }
 
 main() {
-  install_chrome_wrapper
+  link_chrome_wrapper
   patch_chrome_desktop
 }
 

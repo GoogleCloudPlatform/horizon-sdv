@@ -14,8 +14,8 @@
 
 // Description:
 // This pipeline builds the Horizon GNOME base image for GCP Cloud Workstations.
-// Bootable GNOME + gnome-remote-desktop + Guacamole (DinD), consuming
-// horizon-preflight via BASE_IMAGE. Pipeline uses BuildKit.
+// Bootable X11 desktop on Xtigervnc streamed to the browser by Selkies,
+// consuming horizon-preflight via BASE_IMAGE. Pipeline uses BuildKit.
 //
 // References:
 //   * https://github.com/moby/buildkit
