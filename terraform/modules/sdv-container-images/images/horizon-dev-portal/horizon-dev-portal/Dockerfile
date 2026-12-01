@@ -14,8 +14,9 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-# CLI sources are staged into ./cli, including *_test.go (terraform local_file, or copy tools/horizon).
-FROM golang:1.27.2-alpine AS cli
+# CLI sources are staged into ./cli (terraform local_file, or copy tools/horizon/*.{go,mod,sum}).
+ARG GO_VERSION
+FROM golang:${GO_VERSION}-alpine AS cli
 WORKDIR /src
 COPY cli/ ./
 ARG HORIZON_CLI_VERSION=dev
@@ -39,11 +40,11 @@ ARG VITEST_MAX_WORKERS=2
 RUN if [ "$RUN_TESTS" = "true" ]; then npm run test -- --maxWorkers="${VITEST_MAX_WORKERS}"; fi
 RUN npm run build
 
-FROM golang:1.27.2-alpine AS backend
+FROM golang:${GO_VERSION}-alpine AS backend
 WORKDIR /src
 COPY proxy/go.mod proxy/go.sum* ./
 RUN go mod download
-COPY proxy/ ./
+COPY proxy/*.go ./
 # Test against the committed spa fixture. The Vite build replaces it below, which the embed then compiles in.
 ARG RUN_TESTS=true
 RUN if [ "$RUN_TESTS" = "true" ]; then CGO_ENABLED=0 go test -p 2 ./...; fi

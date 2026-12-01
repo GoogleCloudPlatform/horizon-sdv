@@ -205,11 +205,18 @@ module "sdv_container_images" {
   gcp_region      = var.sdv_region
   gcp_registry_id = var.sdv_artifact_registry_repository_id
 
+  container_image_no_cache    = var.sdv_container_image_no_cache
+  container_image_pull_parent = var.sdv_container_image_pull_parent
+
   images = {
     for name, image in local.images : name => {
       directory = image.directory
       version   = image.build_version
       build_args = merge(
+        {
+          GO_VERSION      = local.go_version
+          KUBECTL_VERSION = local.kubectl_version
+        },
         try(image.build_args, {}),
         name == "horizon-dev-portal" ? { HORIZON_CLI_VERSION = local.horizon_core_version } : {}
       )
@@ -282,6 +289,7 @@ module "sdv_gke_cluster" {
   build_node_pool_machine_type   = var.sdv_build_node_pool_machine_type
   build_node_pool_min_node_count = var.sdv_build_node_pool_min_node_count
   build_node_pool_max_node_count = var.sdv_build_node_pool_max_node_count
+  build_node_locations           = var.sdv_build_node_locations
 
   maintenance_recurring_window_start_time = var.sdv_cluster_maintenance_recurring_window_start_time
   maintenance_recurring_window_end_time   = var.sdv_cluster_maintenance_recurring_window_end_time
@@ -329,6 +337,7 @@ module "sdv_gke_apps" {
   gcp_storage_location    = var.sdv_location
   gcp_compute_sa_email    = var.sdv_gcp_compute_sa_email
   cluster_node_locations  = var.sdv_cluster_node_locations
+  build_node_locations    = var.sdv_build_node_locations
   cluster_release_channel = var.sdv_cluster_release_channel
   # CASFS-pinned GKE node version for abfs-client-module-ubuntu KCC ContainerNodePool
   abfs_build_node_pool_version = var.sdv_abfs_build_node_pool_version

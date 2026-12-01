@@ -166,6 +166,12 @@ variable "sdv_gcp_zone" {
   type        = string
 }
 
+variable "sdv_build_node_locations" {
+  description = "Zones of the Android and ABFS build node pools. Empty (default): they stay in sdv_gcp_zone, as before. Set several zones so that a capacity shortage in one zone does not stop the builds; the node limit of a pool then counts for the whole pool. All other node pools stay in sdv_gcp_zone."
+  type        = list(string)
+  default     = []
+}
+
 variable "sdv_gcp_backend_bucket" {
   description = "GCP cloud bucket name that stores tfstate file"
   type        = string
@@ -333,6 +339,18 @@ variable "sdv_dns_use_static_a_records" {
 
 variable "sdv_enable_kms_encryption" {
   description = "Enable KMS encryption for GKE secrets. Note: KMS keyrings cannot be deleted once created in GCP. Set to false to avoid KMS entirely."
+  type        = bool
+  default     = false
+}
+
+variable "sdv_container_image_no_cache" {
+  description = "False reuses finished image layers. True rebuilds every layer for one apply, including apk and apt upgrades."
+  type        = bool
+  default     = false
+}
+
+variable "sdv_container_image_pull_parent" {
+  description = "False reuses the local parent image. True pulls each FROM image again."
   type        = bool
   default     = false
 }

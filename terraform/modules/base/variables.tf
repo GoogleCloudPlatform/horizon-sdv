@@ -172,6 +172,12 @@ variable "sdv_cluster_node_locations" {
   type        = list(string)
 }
 
+variable "sdv_build_node_locations" {
+  description = "Zones of the Android and ABFS build node pools. Empty (default): the same zones as the other node pools (sdv_cluster_node_locations), so an existing cluster is not changed."
+  type        = list(string)
+  default     = []
+}
+
 variable "sdv_network_egress_router_name" {
   description = "Define the name of the egress router of the network"
   type        = string
@@ -479,6 +485,18 @@ variable "sdv_dns_use_static_a_records" {
 
 variable "sdv_enable_kms_encryption" {
   description = "Enable KMS encryption for GKE secrets"
+  type        = bool
+  default     = false
+}
+
+variable "sdv_container_image_no_cache" {
+  description = "False reuses finished image layers. True rebuilds every layer for one apply, including apk and apt upgrades."
+  type        = bool
+  default     = false
+}
+
+variable "sdv_container_image_pull_parent" {
+  description = "False reuses the local parent image. True pulls each FROM image again."
   type        = bool
   default     = false
 }

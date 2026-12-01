@@ -61,7 +61,8 @@ resource "docker_image" "sdv-container-images" {
 
   name = "${var.gcp_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/${each.key}:${each.value.version}"
   build {
-    no_cache = true
+    no_cache    = var.container_image_no_cache
+    pull_parent = var.container_image_pull_parent
 
     context    = local.docker_context[each.key]
     tag        = ["${var.gcp_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/${each.key}:${each.value.version}"]

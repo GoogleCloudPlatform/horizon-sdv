@@ -20,12 +20,19 @@ locals {
     module.sdv_gke_cluster.name
   )
 
-  common_nginx_version = "1.31.2-alpine3.23"
+  # nginx image tag for GitOps sidecars (token-injector, module-overview). Source: tools.nginx.tag
+  # in the repo-root versions.yaml; do not hardcode it here.
+  common_nginx_version = local.versions.tools.nginx.tag
 
   # Horizon platform version(s) from the repo-root versions.yaml. components.horizoncore is also the
   # Developer Portal image tag (build_version / deploy_version of "horizon-dev-portal" below).
+  # tools.nginx.tag from the same file feeds common_nginx_version above.
+  # tools.go.version is the Go image patch passed as build-arg GO_VERSION.
+  # tools.kubectl.version is the kubectl release passed as build-arg KUBECTL_VERSION.
   versions             = yamldecode(file("${path.module}/../../../versions.yaml"))
   horizon_core_version = local.versions.components.horizoncore
+  go_version           = local.versions.tools.go.version
+  kubectl_version      = local.versions.tools.kubectl.version
 
   images = {
     # build_version: version of container images to be built and pushed to Artifact Registry.
@@ -33,28 +40,28 @@ locals {
 
     "storage-gcs-module-app" = {
       directory      = "storage-gcs-module"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "cloud-workstations-module-app" = {
       directory      = "cloud-workstations-module"
-      build_version  = "0.2.1"
-      deploy_version = "0.2.1"
+      build_version  = "0.2.2"
+      deploy_version = "0.2.2"
     }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
-    }
-    "gerrit-post" = {
-      directory      = "gerrit"
       build_version  = "1.0.2"
       deploy_version = "1.0.2"
     }
+    "gerrit-post" = {
+      directory      = "gerrit"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
+    }
     "mtk-connect-post" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "mtk-connect-post-key" = {
       directory      = "mtk-connect"
@@ -63,8 +70,8 @@ locals {
     }
     "grafana-post" = {
       directory      = "grafana"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-mcp-gateway-registry" = {
       directory      = "keycloak"
@@ -78,28 +85,28 @@ locals {
     }
     "keycloak-post-gerrit" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-jenkins" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-argocd" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-headlamp" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-mtk-connect" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-grafana" = {
       directory      = "keycloak"
@@ -132,18 +139,18 @@ locals {
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.7"
-      deploy_version = "0.3.7"
+      build_version  = "0.3.8"
+      deploy_version = "0.3.8"
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "horizon-api-app" = {
       directory      = "horizon-api"
-      build_version  = "1.1.1"
-      deploy_version = "1.1.1"
+      build_version  = "1.1.2"
+      deploy_version = "1.1.2"
     }
     "kcc-webhook-cert-monitor" = {
       directory      = "kcc-webhook-cert-monitor"

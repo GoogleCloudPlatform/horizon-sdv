@@ -178,6 +178,7 @@ module "base" {
 
   sdv_build_node_pool_machine_type   = "c2d-highcpu-112"
   sdv_build_node_pool_max_node_count = 20
+  sdv_build_node_locations           = var.sdv_build_node_locations
 
   sdv_openbsw_build_node_pool_machine_type   = "c2d-highcpu-8"
   sdv_openbsw_build_node_pool_max_node_count = 20
@@ -692,6 +693,10 @@ module "base" {
   sdv_enable_network_policies = var.sdv_enable_network_policies
   # KMS encryption for GKE secrets (optional)
   sdv_enable_kms_encryption = var.sdv_enable_kms_encryption
+  # False reuses finished Docker layers. True rebuilds all layers
+  sdv_container_image_no_cache = var.sdv_container_image_no_cache
+  # False keeps the parent image already on the Docker host. True pulls each FROM image again.
+  sdv_container_image_pull_parent = var.sdv_container_image_pull_parent
   # DNSSEC configuration for Cloud DNS
   sdv_dns_dnssec_enabled = var.sdv_dns_dnssec_enabled
   # Static A records: no zone delegation, LB cert auth; add A records to parent zone manually

@@ -91,6 +91,7 @@ Main entry point for terraform execution is `env/main.tf` file. This file contai
 - sdv_gcp_compute_sa_email (Main GCE Computer Service Account)
 - sdv_gcp_region (GCP Cloud Region)
 - sdv_gcp_zone (GCP Cloud Zone)
+- sdv_build_node_locations (optional; zones of the Android and ABFS build node pools. Empty = they stay in sdv_gcp_zone. With several zones the node limit counts for the whole pool; all other node pools stay in sdv_gcp_zone)
 - sdv_gcp_backend_bucket (GCP Backend Bucket to store tfstate)
 - enable_arm64_dedicated_subnet (Create dedicated ARM64 VPC subnet/NAT in arm64_region; false = ARM64 uses primary sdv-subnet, jobs still supported)
 - arm64_region, arm64_zone, arm64_subnetwork (ARM64 Cuttlefish placement; independent of sdv_gcp_region/sdv_gcp_zone)
@@ -179,6 +180,10 @@ Creates Google Artifact Registry repository for docker repository for Horizon SD
 
 ## Module - sdv-container-images
 Builds and pushes the required container images to Google Artifact Registry. Detects changes in container build files within `images/`, rebuilds and pushes images to Google Artifact Registry.
+
+`sdv_container_image_no_cache` defaults to `false`: Docker reuses unchanged layers. Set the environment variable `TF_VAR_sdv_container_image_no_cache=true` before the script to rerun every Dockerfile instruction for that apply, including `apk` and `apt` upgrades. Set it back to `false` before the next run to reuse the cache again.
+
+`sdv_container_image_pull_parent` defaults to `false`: Docker uses the parent image already on the build host, so a normal rebuild does not pull it again. A parent that is not present locally is still pulled once. Set the environment variable `TF_VAR_sdv_container_image_pull_parent=true` before the script for one apply when a floating base tag has moved and the copy on the build host would be older download of that tag. Set it back to `false` before the next run to keep the local parent.
 
 ## Module - sdv-dns-zone
 Creates and configures Google Cloud DNS Zone. Manages DNS records within the Cloud DNS Zone. Creates Google certificate manager certificate CNAME record required for DNS Authz.
@@ -272,6 +277,15 @@ The automated deployment scripts are located in `tools/scripts/deployment/`. The
 ### Execution methods
 There are two ways to run the deployment. Via Docker and Host Machine.
 
+Both variables default to `false`. To pull each `FROM` image again and skip the layer cache for that run, set both to `true` on the command:
+
+```shell
+TF_VAR_sdv_container_image_no_cache=true TF_VAR_sdv_container_image_pull_parent=true ./container-deploy.sh --apply
+TF_VAR_sdv_container_image_no_cache=true TF_VAR_sdv_container_image_pull_parent=true ./deploy.sh --apply
+```
+
+Set each one back to `false` before the next run if need to re-use docker layer cache and don't pull FROM image again.
+
 #### Docker
 This runs the deployment script within a containerized environment. You do not need to install Terraform, the Docker CLI, or the specific Gcloud CLI version on your local machine, only Docker is required.
 
@@ -313,13 +327,15 @@ Both scripts (Containerized and Host Machine) accept the same arguments, which a
 
 **Containerized**:
 ```shell
-./container-deploy.sh --apply
+TF_VAR_sdv_container_image_no_cache=true TF_VAR_sdv_container_image_pull_parent=true ./container-deploy.sh --apply
 ```
 
 **Host Machine**:
 ```shell
-./deploy.sh --apply
+TF_VAR_sdv_container_image_no_cache=true TF_VAR_sdv_container_image_pull_parent=true ./deploy.sh --apply
 ```
+
+Set both variables to `false` when the run should use the docker layer cache and not pull the parent image.
 
 ### Destroy (Teardown):
 Initializes Terraform and runs `terraform destroy -auto-approve`.
