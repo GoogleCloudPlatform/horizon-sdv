@@ -30,8 +30,8 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | Method and path | Minimum role | Purpose |
 |---|---|---|
 | `GET /v1/me` | viewer | The caller's name, role and capabilities. |
-| `GET /v1/catalog` | viewer | Exposed templates of enabled modules, with their parameters. |
-| `POST /v1/modules/{module}/workflowTemplates/{template}/submit` | developer for a non-destructive workflow, admin otherwise | Start a run. Body: `{"parameters": {"<name>": "<value>"}}`. Returns `202` once the event is dispatched to Argo Events. |
+| `GET /v1/catalog` | viewer | Exposed templates of enabled modules, with their parameters, `requiredRole`, and `requiredRoleReason` when the template sets one. |
+| `POST /v1/modules/{module}/workflowTemplates/{template}/submit` | developer, and the template's required role | Start a run. Body: `{"parameters": {"<name>": "<value>"}}`. Returns `202` once the event is dispatched to Argo Events. |
 | `GET /v1/workflows/running` | viewer | Runs in progress. `limit` defaults to 50, maximum 500. |
 | `GET /v1/workflows/history` | viewer | Finished runs. Takes `limit`, `continue` and filters such as `phase`; `continue` can't be combined with filters. |
 | `GET /v1/workflows/{workflowName}` | viewer | Detail of one run, including archived log and artifact locations. |
@@ -43,6 +43,8 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `GET /v1/artifacts/buckets/{bucket}/objects` | viewer | Objects in a bucket by name. Takes `prefix`, `pageToken` and `limit` (1–1000). Proxied in-cluster to the storage-gcs module. |
 
 The minimum roles apply when role checks are on. Set `config.roleChecks: true` in the GitOps values to turn them on; they are off by default, and then every signed-in caller can make every call. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
+
+Submit has a further minimum, per template. `GET /v1/catalog` returns it as `requiredRole` (default `developer`) and as `requiredRoleReason` when the template sets one. The values come from the WorkflowTemplate annotations `horizon-sdv.io/required-role` and `horizon-sdv.io/required-role-reason`, read when the catalog is rebuilt. See [Who may submit an exposed template](05_creating-modules.md#2-who-may-submit-an-exposed-template). With role checks on, submit needs `developer` and then that role. A caller below it gets the 403 body below, with `requiredRole` set to the template's role and `reason` set to the annotation. A role that is not in the role order (`roles` on `GET /v1/me`) refuses every caller. With role checks off, the template role is not applied.
 
 A caller below the minimum role gets `403` with this body, which the portal and the CLI show as it is:
 

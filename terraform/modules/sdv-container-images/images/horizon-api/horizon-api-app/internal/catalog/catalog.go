@@ -34,16 +34,21 @@ import (
 )
 
 const (
-	labelExpose    = "horizon-sdv.io/expose"
-	labelModule    = "horizon-sdv.io/module"
-	labelExposeVal = "true"
+	labelExpose                  = "horizon-sdv.io/expose"
+	labelModule                  = "horizon-sdv.io/module"
+	labelExposeVal               = "true"
+	annotationRequiredRole       = "horizon-sdv.io/required-role"
+	annotationRequiredRoleReason = "horizon-sdv.io/required-role-reason"
+	defaultRequiredRole          = "developer"
 )
 
 type Entry struct {
-	Module       string      `json:"module"`
-	TemplateName string      `json:"templateName"`
-	Namespace    string      `json:"namespace"`
-	Parameters   []Parameter `json:"parameters"`
+	Module             string      `json:"module"`
+	TemplateName       string      `json:"templateName"`
+	Namespace          string      `json:"namespace"`
+	RequiredRole       string      `json:"requiredRole"`
+	RequiredRoleReason string      `json:"requiredRoleReason,omitempty"`
+	Parameters         []Parameter `json:"parameters"`
 }
 
 type Parameter struct {
@@ -170,11 +175,18 @@ func (c *Catalog) ingestExposedTemplate(next map[string]Entry, enabledModules ma
 		log.Printf("catalog: skip %s/%s: %v", loc, name, err)
 		return
 	}
+	annotations := item.GetAnnotations()
+	role := strings.TrimSpace(annotations[annotationRequiredRole])
+	if role == "" {
+		role = defaultRequiredRole
+	}
 	e := Entry{
-		Module:       mod,
-		TemplateName: name,
-		Namespace:    entryNamespace,
-		Parameters:   params,
+		Module:             mod,
+		TemplateName:       name,
+		Namespace:          entryNamespace,
+		RequiredRole:       role,
+		RequiredRoleReason: strings.TrimSpace(annotations[annotationRequiredRoleReason]),
+		Parameters:         params,
 	}
 	next[key(mod, name)] = e
 }
@@ -366,12 +378,16 @@ func submitOperationParameters() []interface{} {
 	}
 }
 
-func submitResponsesDoc() map[string]interface{} {
+func submitResponsesDoc(e Entry) map[string]interface{} {
+	also := ""
+	if e.RequiredRole != defaultRequiredRole {
+		also = ", or below `" + e.RequiredRole + "`, which this template requires"
+	}
 	return map[string]interface{}{
 		"202": map[string]interface{}{"description": "Dispatched to Argo Events"},
 		"400": map[string]interface{}{"description": "Bad request"},
 		"401": map[string]interface{}{"description": "Unauthorized"},
-		"403": forbiddenResponseDoc("developer", ""),
+		"403": forbiddenResponseDoc("developer", also),
 		"404": map[string]interface{}{"description": "Unknown module/template"},
 		"502": map[string]interface{}{"description": "Argo Events webhook error"},
 		"503": map[string]interface{}{"description": "Webhook URL not configured"},
@@ -480,6 +496,14 @@ func openapiComponentSchemas() map[string]interface{} {
 				"module":       map[string]interface{}{"type": "string"},
 				"templateName": map[string]interface{}{"type": "string"},
 				"namespace":    map[string]interface{}{"type": "string"},
+				"requiredRole": map[string]interface{}{
+					"type":        "string",
+					"description": "Minimum role to submit the template, from its `horizon-sdv.io/required-role` annotation, else `developer`. Applies while role checks are on, in addition to the `workflows.submit` capability. A role that is not in the role order (`roles` in `GET /v1/me`) refuses every caller.",
+				},
+				"requiredRoleReason": map[string]interface{}{
+					"type":        "string",
+					"description": "Why the template needs `requiredRole`, from its `horizon-sdv.io/required-role-reason` annotation. It is the reason in the 403 body. Omitted when the template gives none.",
+				},
 				"parameters": map[string]interface{}{
 					"type": "array",
 					"items": map[string]interface{}{
@@ -487,7 +511,7 @@ func openapiComponentSchemas() map[string]interface{} {
 					},
 				},
 			},
-			"required": []interface{}{"module", "templateName", "namespace", "parameters"},
+			"required": []interface{}{"module", "templateName", "namespace", "requiredRole", "parameters"},
 		},
 		"CatalogResponse": map[string]interface{}{
 			"type": "object",
@@ -1126,7 +1150,6 @@ func OpenAPISpec(entries []Entry, meta RetentionOpenAPI) ([]byte, error) {
 	for k, v := range openapiArtifactsPaths() {
 		paths[k] = v
 	}
-	responses := submitResponsesDoc()
 	for _, e := range entries {
 		pathKey := submitPathForEntry(e.Module, e.TemplateName)
 		opID := "submitWorkflow_" + sanitizeOperationIDPart(e.Module) + "_" + sanitizeOperationIDPart(e.TemplateName)
@@ -1147,7 +1170,7 @@ func OpenAPISpec(entries []Entry, meta RetentionOpenAPI) ([]byte, error) {
 						},
 					},
 				},
-				"responses": responses,
+				"responses": submitResponsesDoc(e),
 			},
 		}
 	}
@@ -1161,7 +1184,7 @@ func OpenAPISpec(entries []Entry, meta RetentionOpenAPI) ([]byte, error) {
 				"Endpoints: `{issuer}/protocol/openid-connect/auth/device` (device), `{issuer}/protocol/openid-connect/token` (code + device token + client_credentials). " +
 				"Submit runs a template via `POST /v1/modules/{module}/workflowTemplates/{template}/submit` with body `{\"parameters\":{...}}` and optional header `X-Horizon-Submitted-From` (`api` default, `developer-portal`, `horizon-cli`); OpenAPI lists one such operation per catalog entry with named parameters. " +
 				"The submitter comes from the access token: the `submittedBy` parameter is the caller's `preferred_username` and the workflow `owner` is the token subject. A `submittedBy` parameter or `X-Horizon-Submitted-By` header sent by the client is ignored, unless the caller holds the `horizon-api` client role `impersonate`; the owner is still that caller. " +
-				"Roles: the caller's role is the highest ranked `horizon-api` client role in the token, and a caller with none has the lowest role. When role checks are on, reads need `viewer`, submit needs `developer`, abort needs `developer` for the caller's own workflow (its `owner` is the caller's token subject) and `admin` for any other, and delete needs `admin`. A caller below that gets 403 with a `Forbidden` body. When role checks are off, every signed-in caller may make every call. `GET /v1/me` returns the caller's role, whether role checks are on, and what the caller may do. " +
+				"Roles: the caller's role is the highest ranked `horizon-api` client role in the token, and a caller with none has the lowest role. When role checks are on, reads need `viewer`, submit needs `developer` and the template's `requiredRole` (from its `horizon-sdv.io/required-role` annotation, default `developer`), abort needs `developer` for the caller's own workflow (its `owner` is the caller's token subject) and `admin` for any other, and delete needs `admin`. A caller below that gets 403 with a `Forbidden` body. When role checks are off, every signed-in caller may make every call. `GET /v1/me` returns the caller's role, whether role checks are on, and what the caller may do. " +
 				"Workflow lifecycle: `GET /v1/workflows/running`, `GET /v1/workflows/history`, `GET /v1/workflows/{workflowName}`, `DELETE /v1/workflows/{workflowName}` (terminal only), `GET /v1/workflows/{workflowName}/log`, `POST /v1/workflows/{workflowName}/abort`, `GET /v1/workflows/{workflowName}/downloadArtifact/{artifactName}` (JSON signed URL by default; `inline` streams bytes for browsers). " +
 				"History and terminal status may include `archivedLogs` with `gs://` URIs derived from Workflow status artifacts. " +
 				"Live logs: `GET /v1/workflows/{workflowName}/log` without `podName` for a combined NDJSON stream (Argo workflow log or multiplexed pods); optional `podName` for a single pod. " +
