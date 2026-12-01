@@ -119,6 +119,24 @@ def render(module_name, sub_environment):
     return docs(run(cmd))
 
 
+def sensor_trigger(sensor):
+    """The Workflow trigger of a Sensor.
+
+    openbsw-bsw-builder is created with a k8s trigger because the Sensor image
+    cannot validate {{tasks.<task>.hostNodeName}}. Every other Sensor submits
+    with argoWorkflow.
+    """
+    name = sensor["metadata"]["name"]
+    template = sensor["spec"]["triggers"][0]["template"]
+    if name == "webhook-openbsw-bsw-builder":
+        if "argoWorkflow" in template or template.get("k8s", {}).get("operation") != "create":
+            fail(f"{name} must create the Workflow with a k8s trigger")
+        return template["k8s"]
+    if "k8s" in template or template.get("argoWorkflow", {}).get("operation") != "submit":
+        fail(f"{name} must submit the Workflow with an argoWorkflow trigger")
+    return template["argoWorkflow"]
+
+
 def by_kind(rendered, kind):
     return [doc for doc in rendered if doc.get("kind") == kind]
 
@@ -326,7 +344,7 @@ def check_workflows():
         sensor = sensors[sensor_name]
         if sensor["metadata"]["namespace"] != "argo-events":
             fail(f"{sensor_name} must be in the argo-events namespace")
-        trigger = sensor["spec"]["triggers"][0]["template"]["argoWorkflow"]
+        trigger = sensor_trigger(sensor)
         workflow = trigger["source"]["resource"]
         if workflow["spec"]["workflowTemplateRef"]["name"] != name:
             fail(f"{sensor_name} must submit {name}")
@@ -618,7 +636,7 @@ def simulate_event(sensor, body):
         key = flt["path"].removeprefix("body.")
         if not any(re.search(pattern, str(body.get(key, ""))) for pattern in flt["value"]):
             return None
-    trigger = sensor["spec"]["triggers"][0]["template"]["argoWorkflow"]
+    trigger = sensor_trigger(sensor)
     workflow = copy.deepcopy(trigger["source"]["resource"])
     for mapping in trigger["parameters"]:
         dest = mapping["dest"]
