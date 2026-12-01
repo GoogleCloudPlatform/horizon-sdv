@@ -78,15 +78,6 @@
       "repository": "https://unsplash.com/@bryangoffphoto"
     },
     {
-      "name": "Guacamole Server",
-      "version": "1.6.0",
-      "group": "Workstation Core",
-      "license_id": "Apache-2.0",
-      "supplier": "Apache Software Foundation",
-      "url": "https://guacamole.apache.org/",
-      "repository": "https://github.com/apache/guacamole-server"
-    },
-    {
       "name": "NGINX",
       "version": "1.24.0",
       "group": "Workstation Core",
@@ -112,15 +103,6 @@
       "supplier": "Canonical Ltd.",
       "url": "https://ubuntu.com/",
       "repository": "https://github.com/canonical/ubuntu"
-    },
-    {
-      "name": "Docker",
-      "version": "29.4.0",
-      "group": "Workstation Core",
-      "license_id": "Apache-2.0",
-      "supplier": "Docker Inc.",
-      "url": "https://www.docker.com/",
-      "repository": "https://github.com/moby/moby"
     },
     {
       "name": "Gemini CLI",

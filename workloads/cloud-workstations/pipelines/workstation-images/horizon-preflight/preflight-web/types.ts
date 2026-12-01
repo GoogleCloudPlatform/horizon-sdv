@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,6 +15,8 @@
  * limitations under the License.
  */
 
+import { DEFAULT_BACKEND_PROXY_PATH } from "./constants";
+
 /**
  * Configuration for the Preflight application.
  */
@@ -27,6 +30,7 @@ export interface AppConfig {
   readonly lang: string;
   readonly connectionId: string;
   readonly connectionTypes: ReadonlyArray<string>;
+  readonly backendProxyPath: string;
   readonly clientIp: string;
 }
 
@@ -105,8 +109,9 @@ export const DEFAULT_CONFIG: AppConfig = {
   autoRedirect: true,
   showDebug: false,
   lang: "en",
-  connectionId: "RDP",
-  connectionTypes: ["RDP", "SSH"],
+  connectionId: "HTTP",
+  connectionTypes: ["HTTP", "SSH"],
+  backendProxyPath: DEFAULT_BACKEND_PROXY_PATH,
   clientIp: "0.0.0.0",
 };
 
@@ -201,6 +206,7 @@ declare global {
       hostname?: string;
       uplink?: string;
       supportedProtocols?: string[];
+      backendProxyPath?: string;
       serverLang?: string;
       clientIp?: string;
     };
