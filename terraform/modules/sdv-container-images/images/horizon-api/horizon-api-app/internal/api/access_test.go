@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -308,6 +309,7 @@ func TestPermissionMatrix(t *testing.T) {
 		{"list artifact objects", "GET", "/v1/artifacts/buckets/some-bucket/objects", "", 503, allowed, allowed, allowed},
 
 		{"submit a template", "POST", "/v1/modules/sample/workflowTemplates/smoke/submit", `{"parameters":{"note":"n"}}`, 202, "developer", allowed, allowed},
+		{"submit an admin template", "POST", "/v1/modules/sample/workflowTemplates/wipe/submit", `{"parameters":{}}`, 202, "developer", "admin", allowed},
 		{"abort own running workflow", "POST", "/v1/workflows/alice-running/abort", "", 202, "developer", allowed, allowed},
 		{"abort another user's workflow", "POST", "/v1/workflows/bob-running/abort", "", 202, "developer", "admin", allowed},
 		{"abort a workflow with no owner", "POST", "/v1/workflows/ownerless-running/abort", "", 202, "developer", "admin", allowed},
@@ -551,6 +553,144 @@ func TestSubmitNeedsDeveloper(t *testing.T) {
 	}
 }
 
+func TestSubmitNeedsTemplateRole(t *testing.T) {
+	auth := newAuthFixture(t)
+	maintainerClaims := map[string]any{"resource_access": authtest.Roles("maintainer")}
+	const fourRoles = "viewer,developer,maintainer,admin"
+	tests := []struct {
+		name       string
+		roleOrder  string // empty is the default order
+		roleChecks bool
+		template   string
+		params     string // JSON object; empty is {}
+		claims     map[string]any
+		// wantStatus 403 uses wantRequired, wantCurrent and wantReason.
+		wantStatus   int
+		wantRequired string
+		wantCurrent  string
+		wantReason   string
+	}{
+		{
+			name:     "developer submits a template without the annotation",
+			template: "smoke", params: `{"note":"n"}`,
+			claims: developerClaims, roleChecks: true,
+			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:     "developer cannot submit an admin template",
+			template: "wipe",
+			claims:   developerClaims, roleChecks: true,
+			wantStatus: http.StatusForbidden, wantRequired: "admin", wantCurrent: "developer", wantReason: wipeReason,
+		},
+		{
+			name:     "admin submits an admin template",
+			template: "wipe",
+			claims:   adminClaims, roleChecks: true,
+			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:     "viewer is refused by the submit floor first",
+			template: "wipe",
+			claims:   viewerClaims, roleChecks: true,
+			wantStatus: http.StatusForbidden, wantRequired: "developer", wantCurrent: "viewer", wantReason: capSubmit.Reason,
+		},
+		{
+			// The role is checked before the body, so the answer does not depend on it.
+			name:     "refused before the parameters are checked",
+			template: "wipe", params: `{"unknown":"x"}`,
+			claims: developerClaims, roleChecks: true,
+			wantStatus: http.StatusForbidden, wantRequired: "admin", wantCurrent: "developer", wantReason: wipeReason,
+		},
+		{
+			name:     "unknown template is not found",
+			template: "missing",
+			claims:   developerClaims, roleChecks: true,
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			// A template without a reason gets the default reason of horizonauth.
+			name:     "a role the role order lacks refuses even admin",
+			template: "release",
+			claims:   adminClaims, roleChecks: true,
+			wantStatus: http.StatusForbidden, wantRequired: "maintainer", wantCurrent: "admin", wantReason: "Requires the maintainer role.",
+		},
+		{
+			name:      "a role added to the role order can be required",
+			roleOrder: fourRoles, template: "release",
+			claims: maintainerClaims, roleChecks: true,
+			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:      "developer is below a role added above developer",
+			roleOrder: fourRoles, template: "release",
+			claims: developerClaims, roleChecks: true,
+			wantStatus: http.StatusForbidden, wantRequired: "maintainer", wantCurrent: "developer", wantReason: "Requires the maintainer role.",
+		},
+		{
+			name:     "role checks off: developer submits an admin template",
+			template: "wipe",
+			claims:   developerClaims, roleChecks: false,
+			wantStatus: http.StatusAccepted,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.roleOrder == "" {
+				tc.roleOrder = horizonauth.DefaultRoleOrder
+			}
+			if tc.params == "" {
+				tc.params = "{}"
+			}
+			e := newRoleEnv(t, auth, tc.roleOrder, tc.roleChecks)
+			rec := e.call("POST", "/v1/modules/sample/workflowTemplates/"+tc.template+"/submit", `{"parameters":`+tc.params+`}`, tc.claims)
+			if tc.wantStatus == http.StatusForbidden {
+				if f := wantForbidden(t, rec, tc.wantRequired, tc.wantCurrent); f.Reason != tc.wantReason {
+					t.Errorf("reason = %q, want %q", f.Reason, tc.wantReason)
+				}
+			} else if rec.Code != tc.wantStatus {
+				t.Fatalf("submit = %d %s, want %d", rec.Code, rec.Body, tc.wantStatus)
+			}
+			wantSubmits := int32(0)
+			if tc.wantStatus == http.StatusAccepted {
+				wantSubmits = 1
+			}
+			if got := e.submits.Load(); got != wantSubmits {
+				t.Errorf("%d workflows were dispatched, want %d", got, wantSubmits)
+			}
+		})
+	}
+}
+
+func TestCatalogReturnsTemplateRoles(t *testing.T) {
+	auth := newAuthFixture(t)
+	e := newRoleEnv(t, auth, horizonauth.DefaultRoleOrder, true)
+	rec := e.call("GET", "/v1/catalog", "", viewerClaims)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /v1/catalog = %d %s, want 200", rec.Code, rec.Body)
+	}
+	var body struct {
+		Entries []map[string]any `json:"entries"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	// The role and the reason of each template. A template without a reason has no reason field.
+	type roleAndReason struct{ role, reason any }
+	got := make(map[any]roleAndReason, len(body.Entries))
+	for _, entry := range body.Entries {
+		got[entry["templateName"]] = roleAndReason{entry["requiredRole"], entry["requiredRoleReason"]}
+	}
+	want := map[any]roleAndReason{
+		"launcher": {"developer", nil},
+		"smoke":    {"developer", nil},
+		"wipe":     {"admin", wipeReason},
+		"release":  {"maintainer", nil},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("roles and reasons = %v, want %v", got, want)
+	}
+}
+
 func TestMe(t *testing.T) {
 	auth := newAuthFixture(t)
 	type capabilityRow struct {
@@ -757,6 +897,8 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 		{"GET", "/v1/catalog", "viewer"},
 		{"POST", "/v1/modules/sample/workflowTemplates/launcher/submit", "developer"},
 		{"POST", "/v1/modules/sample/workflowTemplates/smoke/submit", "developer"},
+		{"POST", "/v1/modules/sample/workflowTemplates/wipe/submit", "admin"},
+		{"POST", "/v1/modules/sample/workflowTemplates/release/submit", "maintainer"},
 		{"GET", "/v1/workflows/running", "viewer"},
 		{"GET", "/v1/workflows/history", "viewer"},
 		{"GET", "/v1/workflows/{workflowName}/log", "viewer"},
