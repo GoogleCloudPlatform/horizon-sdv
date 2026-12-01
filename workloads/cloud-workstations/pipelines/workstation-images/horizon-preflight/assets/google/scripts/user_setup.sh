@@ -44,8 +44,11 @@ setup_home_dir() {
     usermod -aG docker "${WORKSTATION_USER}" || true
   fi
 
-  # Use -h to avoid dereferencing symlinks
-  chown -R -h "${WORKSTATION_UID}:${WORKSTATION_UID}" "/home/${WORKSTATION_USER}"
+  # -xdev: do not descend into mounts under the home (the Android SDK overlay),
+  # a recursive chown there copies the whole lower layer up and delays the desktop by minutes.
+  # -h avoids dereferencing symlinks; only entries with wrong ownership are touched.
+  find "/home/${WORKSTATION_USER}" -xdev \( -not -uid "${WORKSTATION_UID}" -o -not -gid "${WORKSTATION_UID}" \) \
+    -exec chown -h "${WORKSTATION_UID}:${WORKSTATION_UID}" {} +
 }
 
 # Executes any modular user-level hooks (as root, but can use runuser inside).
