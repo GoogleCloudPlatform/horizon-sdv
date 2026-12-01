@@ -268,6 +268,9 @@ GO_VERSION=""
 # as the KUBECTL_VERSION build-arg (local.kubectl_version in locals.tf).
 KUBECTL_VERSION=""
 
+# Alpine tag from versions.yaml (tools.alpine.tag). Same value as build-arg ALPINE_VERSION.
+ALPINE_VERSION=""
+
 read_horizon_core_version() {
   if [[ ! -f "$VERSIONS_FILE" ]]; then
     log_err "versions.yaml not found at: ${VERSIONS_FILE}"
@@ -394,6 +397,45 @@ PY
   fi
 }
 
+# Read tools.alpine.tag from versions.yaml. Docker builds use this as --build-arg ALPINE_VERSION.
+read_alpine_version() {
+  local py_out=""
+  if ! py_out="$(python3 - "$VERSIONS_FILE" 2>&1 <<'PY'
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required to read versions.yaml", file=sys.stderr)
+    sys.exit(2)
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    data = yaml.safe_load(f)
+tools = data.get("tools") if isinstance(data, dict) else None
+if not isinstance(tools, dict):
+    print(f"{path}: missing or invalid 'tools' mapping", file=sys.stderr)
+    sys.exit(1)
+alpine = tools.get("alpine")
+if not isinstance(alpine, dict):
+    print(f"{path}: missing or invalid tools.alpine", file=sys.stderr)
+    sys.exit(1)
+alpine_tag = alpine.get("tag")
+if alpine_tag is None or isinstance(alpine_tag, (dict, list)):
+    print(f"{path}: missing or invalid tools.alpine.tag", file=sys.stderr)
+    sys.exit(1)
+print(str(alpine_tag).strip(), end="")
+PY
+  )"; then
+    log_err "Could not read tools.alpine.tag from ${VERSIONS_FILE}."
+    [[ -n "$py_out" ]] && log_err "${py_out}"
+    exit 1
+  fi
+  ALPINE_VERSION="$py_out"
+  if [[ -z "$ALPINE_VERSION" ]]; then
+    log_err "tools.alpine.tag in ${VERSIONS_FILE} is empty."
+    exit 1
+  fi
+}
+
 parse_image_catalog() {
   if [[ ! -f "$LOCALS_FILE" ]]; then
     log_err "locals.tf not found at: ${LOCALS_FILE}"
@@ -407,6 +449,7 @@ parse_image_catalog() {
   # merge in base/main.tf.
   read_go_version
   read_kubectl_version
+  read_alpine_version
   # Pass 1: extract simple local variable assignments for resolving build_arg references
   # (e.g.  common_nginx_version = "1.28.1-alpine3.23")
   declare -A local_vars
@@ -613,7 +656,7 @@ build_image() {
   # ARG GO_VERSION or ARG KUBECTL_VERSION use them. Images that do not declare an
   # arg ignore it.
   [[ -n "$build_args_raw" ]] && build_args_raw+=","
-  build_args_raw+="GO_VERSION=${GO_VERSION},KUBECTL_VERSION=${KUBECTL_VERSION}"
+  build_args_raw+="GO_VERSION=${GO_VERSION},KUBECTL_VERSION=${KUBECTL_VERSION},ALPINE_VERSION=${ALPINE_VERSION}"
 
   # The portal embeds the horizon CLI; stamp it with the Horizon version, as Terraform does
   # (terraform/modules/base/main.tf passes HORIZON_CLI_VERSION = local.horizon_core_version).

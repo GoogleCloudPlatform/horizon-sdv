@@ -15,7 +15,8 @@
 # Minimal image for kcc-webhook-cert-monitor CronJob: openssl, curl, jq (no runtime apk).
 # Matches Kubernetes pod securityContext runAsUser 65534 (nobody).
 # Alpine 3.24 is still supported. USER nobody matches runAsUser 65534.
-FROM --platform=linux/amd64 alpine:3.24
+ARG ALPINE_VERSION
+FROM --platform=linux/amd64 alpine:${ALPINE_VERSION}
 
 RUN apk add --no-cache openssl curl jq \
   && rm -rf /var/cache/apk/*

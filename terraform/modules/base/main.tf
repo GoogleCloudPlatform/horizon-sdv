@@ -216,6 +216,7 @@ module "sdv_container_images" {
         {
           GO_VERSION      = local.go_version
           KUBECTL_VERSION = local.kubectl_version
+          ALPINE_VERSION  = local.common_alpine_version
         },
         try(image.build_args, {}),
         name == "horizon-dev-portal" ? { HORIZON_CLI_VERSION = local.horizon_core_version } : {}
