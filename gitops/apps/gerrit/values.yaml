@@ -15,3 +15,22 @@
 spec:
   destination:
     server: https://kubernetes.default.svc
+
+gerrit:
+  plugins:
+    oauth:
+      name: gerrit-oauth-provider
+      url: https://github.com/davido/gerrit-oauth-provider/releases/download/v3.13.4/gerrit-oauth-provider.jar
+      sha1: 20e0f7157909f97529aa2324a0f8c19137f2c236
+    # Plugins served by gerrit-plugin-mirror from the private bucket
+    # <projectID>-gerrit-plugins. Upload each JAR to gs://<projectID>-gerrit-plugins/<object>
+    # before syncing: the mirror, and so Gerrit, does not start while an object is
+    # missing or its sha1 differs. Use a new object path for a new version.
+    mirrored:
+      # Apache 2.0 source: googlesource plugins/zookeeper-refdb stable-3.12 at
+      # 04b3cb44776593a54a504da59e6e5c63592a2b81, the newest Apache branch. The
+      # Gerrit image in gitops/values.yaml does not contain zookeeper-refdb, and
+      # gerrit-init stops without it because the refdb is ZOOKEEPER.
+      - name: zookeeper-refdb
+        object: zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar
+        sha1: 5fb96830f613cea85e68cd688db0fd9237706527

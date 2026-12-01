@@ -19,6 +19,7 @@ This page documents Horizon SDV Gerrit application component versions so that we
 - TAA-1018: [7] GitOps applications/Gerrit, Gerrit Operator and Gerrit plugins security updates
 
   - [Summary](#summary)
+  - [Gerrit 3.14.2](#gerrit-3142)
   - [References](#references)
   - [Components](#components)
     - [k8sgerrit](#k8sgerrit)
@@ -41,6 +42,51 @@ We do need to assess the changes around zookeeper plugin licensing and support i
 Refer to RefDB issue in Problems below, which describes the problem and identifies the fix, yet to be backported to a compatible release for us to upgrade which describes the problem and identifies the fix, yet to be backported to a compatible release for us to upgrade.
 
 Version 3.13 requires changes to Zookeeper plugin as licensing has changed, this must now be built, refer to Problems below.
+
+The blockers above are resolved by the upgrade to Gerrit 3.14.2. See [Gerrit 3.14.2](#gerrit-3142) for the current pins.
+
+### Gerrit 3.14.2
+
+Gerrit moves from 3.11.1 to the k8s-gerrit 3.14.2 build, keeping the data. The migration procedure is in [gerrit_3_11_1_to_3_14_2_migration.md](../guides/gerrit_3_11_1_to_3_14_2_migration.md).
+
+**Gerrit Code Review:** `3.14.2-867-ge39fb28ce8`. This is Gerrit `master` commit `e39fb28ce8`, not the `stable-3.14` release build. Bundled plugins report `Gerrit-ApiVersion: 3.15.0-SNAPSHOT`.
+**Docker Image:** `k8sgerrit/gerrit:v0.1-838-gfcfe8f33e2-3.14.2-867-ge39fb28ce8`
+**Java in the image:** OpenJDK `25.0.4`
+**Gerrit Operator:** `v0.1-838-gfcfe8f33`, `GerritCluster` API `gerritoperator.google.com/v1beta18`
+
+```yaml
+# gitops/values.yaml
+config:
+  chartVersions:
+    gerrit:
+      operator:
+        repoURL: "https://github.com/GerritCodeReview/k8s-gerrit"
+        targetRevision: "fcfe8f33e280b3896e18de98daa3da6d0aa730c1"
+        imageTag: "v0.1-838-gfcfe8f33"
+      apiVersion: "gerritoperator.google.com/v1beta18"
+      imageTag: "v0.1-838-gfcfe8f33e2-3.14.2-867-ge39fb28ce8"
+```
+
+Plugins set in `gitops/apps/gerrit/values.yaml`:
+
+| Plugin | Version | Source | sha1 |
+|--------|---------|--------|------|
+| gerrit-oauth-provider | v3.13.4 | `https://github.com/davido/gerrit-oauth-provider/releases/download/v3.13.4/gerrit-oauth-provider.jar` | `20e0f7157909f97529aa2324a0f8c19137f2c236` |
+| zookeeper-refdb | `v3.3.0-44-g04b3cb4`, API `3.12.13-SNAPSHOT`, Apache 2.0 `stable-3.12` commit `04b3cb44776593a54a504da59e6e5c63592a2b81` | `gs://<project>-gerrit-plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar`, served by `gerrit-plugin-mirror` | `5fb96830f613cea85e68cd688db0fd9237706527` |
+
+`zookeeper-refdb` is not in the image, and Gerrit does not start without it. Horizon builds it and uploads it to the private bucket `<project>-gerrit-plugins`. The `gerrit-plugin-mirror` Deployment reads the bucket through Workload Identity, checks the sha1, and serves the JAR to `gerrit-init` inside the cluster. Further plugins that the image does not ship are added the same way, as entries in `gerrit.plugins.mirrored`. The JAR loaded and connected to ZooKeeper in local tests of this image and of the 3.11.1 image. The build, upload and test details are in Section #1 of the migration guide.
+
+Plugins inside the image. `gitops/apps/gerrit/templates/gerrit.yaml` enables `delete-project`, `download-commands`, and `gitiles`. The operator always installs `healthcheck`, and installs `global-refdb` as a lib module because the refdb is ZooKeeper.
+
+| Plugin | Version | API Version |
+|--------|---------|-------------|
+| delete-project | `v3.14.2-5-g3603583484` | `3.15.0-SNAPSHOT` |
+| download-commands | `v3.14.2-2-g5a38fcbf74` | `3.15.0-SNAPSHOT` |
+| gitiles | `v3.14.2-4-gaf35ead2d8` | `3.15.0-SNAPSHOT` |
+| healthcheck | `v3.5.6-69-ga23444f5b2` | `3.15.0-SNAPSHOT` |
+| global-refdb | `v3.8.1-88-g8d77484a6f` | `3.15.0-SNAPSHOT` |
+
+**ZooKeeper server:** Bitnami chart `zookeeper/13.8.7`, unchanged.
 
 ### References
 
