@@ -17,10 +17,11 @@
 set -euo pipefail
 
 # Masks host-oriented systemd units that are not needed in this headless
-# container image (physical tty, host module loading, etc.). SSH is
-# intentionally left unmasked: openssh-server is installed and preflight
-# advertises SSH (SUPPORTED_PROTOCOLS includes SSH), so masking it here would
-# break an advertised feature.
+# container image (physical tty, host module loading, etc.).
+# /etc/workstation-startup.d/020_start-sshd.sh starts sshd directly on port 22
+# before systemd init (preflight advertises SUPPORTED_PROTOCOLS=HTTP,SSH), so
+# Ubuntu 24.04's socket-activated ssh.socket collides on port 22 and leaves
+# systemd in degraded state unless masked.
 # These masks are created here at build time rather than committed as
 # symlinks in the repo, because Argo CD blocks out-of-bounds symlinks
 # (any symlink resolving to a target outside the repo, e.g. -> /dev/null)
@@ -29,6 +30,7 @@ set -euo pipefail
 MASK_UNITS=(
   "getty@tty1.service"
   "ldconfig.service"
+  "ssh.socket"
   "systemd-modules-load.service"
 )
 
