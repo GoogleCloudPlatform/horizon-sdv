@@ -142,3 +142,102 @@ func TestSpaHandlerHidesDocs(t *testing.T) {
 		}
 	}
 }
+
+func TestDocsRepoConfig(t *testing.T) {
+	accepted := []struct{ name, url, ref, wantURL, wantRef string }{
+		{"unset", "", "", "", ""},
+		{"blank", "  ", "  ", "", ""},
+		{"plain", "https://github.com/acme/horizon-sdv", "main", "https://github.com/acme/horizon-sdv", "main"},
+		{"trims, drops .git and trailing slash", " https://github.com/acme/horizon-sdv.git/ ", " rel/5.0.9 ", "https://github.com/acme/horizon-sdv", "rel/5.0.9"},
+		{"slash in branch is kept", "https://github.com/acme/horizon-sdv", "feature/TAA-1782-docs", "https://github.com/acme/horizon-sdv", "feature/TAA-1782-docs"},
+		{"upper case scheme", "HTTPS://github.com/acme/horizon-sdv", "main", "https://github.com/acme/horizon-sdv", "main"},
+		{"port and nested path", "https://gitlab.example:8443/group/sub/horizon-sdv", "main", "https://gitlab.example:8443/group/sub/horizon-sdv", "main"},
+		{"dots inside a name", "https://github.com/acme/horizon-sdv", "HORIZON_RELEASE_5.0.9", "https://github.com/acme/horizon-sdv", "HORIZON_RELEASE_5.0.9"},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			gotURL, gotRef, err := docsRepoConfig(tc.url, tc.ref)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if gotURL != tc.wantURL || gotRef != tc.wantRef {
+				t.Fatalf("got (%q, %q), want (%q, %q)", gotURL, gotRef, tc.wantURL, tc.wantRef)
+			}
+		})
+	}
+
+	refused := []struct{ name, url, ref string }{
+		{"http", "http://github.com/acme/horizon-sdv", "main"},
+		{"ssh", "ssh://git@github.com/acme/horizon-sdv", "main"},
+		{"scp style", "git@github.com:acme/horizon-sdv.git", "main"},
+		{"file", "file:///srv/horizon-sdv", "main"},
+		{"javascript", "javascript:alert(1)", "main"},
+		{"no scheme", "github.com/acme/horizon-sdv", "main"},
+		{"no host", "https:///acme/horizon-sdv", "main"},
+		{"backslash in url", `https://github.com\acme\horizon-sdv`, "main"},
+		{"space in url", "https://github.com/acme/my repo", "main"},
+		{"control character in url", "https://github.com/acme/horizon-sdv\x01", "main"},
+		{"credentials", "https://user:secret@github.com/acme/horizon-sdv", "main"},
+		{"user only", "https://token@github.com/acme/horizon-sdv", "main"},
+		{"query", "https://github.com/acme/horizon-sdv?x=1", "main"},
+		{"fragment", "https://github.com/acme/horizon-sdv#frag", "main"},
+		{"dot dot in url path", "https://github.com/acme/../horizon-sdv", "main"},
+		{"url without branch", "https://github.com/acme/horizon-sdv", ""},
+		{"branch without url", "", "main"},
+		{"dot dot branch", "https://github.com/acme/horizon-sdv", "feature/../main"},
+		{"only dot dot", "https://github.com/acme/horizon-sdv", ".."},
+		{"dot dot inside a name", "https://github.com/acme/horizon-sdv", "a..b"},
+		{"leading slash", "https://github.com/acme/horizon-sdv", "/main"},
+		{"trailing slash", "https://github.com/acme/horizon-sdv", "main/"},
+		{"empty segment", "https://github.com/acme/horizon-sdv", "feature//x"},
+		{"dot segment", "https://github.com/acme/horizon-sdv", "feature/./x"},
+		{"backslash", "https://github.com/acme/horizon-sdv", `feature\x`},
+		{"space", "https://github.com/acme/horizon-sdv", "my branch"},
+		{"control character", "https://github.com/acme/horizon-sdv", "main\x00"},
+	}
+	for _, tc := range refused {
+		t.Run("refuses "+tc.name, func(t *testing.T) {
+			gotURL, gotRef, err := docsRepoConfig(tc.url, tc.ref)
+			if err == nil {
+				t.Fatalf("expected an error, got (%q, %q)", gotURL, gotRef)
+			}
+			if gotURL != "" || gotRef != "" {
+				t.Fatalf("refused values must not be returned, got (%q, %q)", gotURL, gotRef)
+			}
+			// The error is logged, so it must not echo credentials from the URL.
+			if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "token@") {
+				t.Fatalf("error leaks the URL: %v", err)
+			}
+		})
+	}
+}
+
+func TestDocsRepoFromEnv(t *testing.T) {
+	t.Run("valid", func(t *testing.T) {
+		t.Setenv("SCM_REPO_URL", "https://github.com/acme/horizon-sdv.git")
+		t.Setenv("SCM_REPO_BRANCH", "feature/x")
+		repo, ref := docsRepoFromEnv()
+		if repo != "https://github.com/acme/horizon-sdv" || ref != "feature/x" {
+			t.Fatalf("got (%q, %q)", repo, ref)
+		}
+	})
+	t.Run("unset", func(t *testing.T) {
+		t.Setenv("SCM_REPO_URL", "")
+		t.Setenv("SCM_REPO_BRANCH", "")
+		if repo, ref := docsRepoFromEnv(); repo != "" || ref != "" {
+			t.Fatalf("got (%q, %q)", repo, ref)
+		}
+	})
+	t.Run("refused values are not published, not even the valid half", func(t *testing.T) {
+		t.Setenv("SCM_REPO_URL", "https://github.com/acme/horizon-sdv")
+		t.Setenv("SCM_REPO_BRANCH", "a/../b")
+		if repo, ref := docsRepoFromEnv(); repo != "" || ref != "" {
+			t.Fatalf("got (%q, %q)", repo, ref)
+		}
+		t.Setenv("SCM_REPO_URL", "http://github.com/acme/horizon-sdv")
+		t.Setenv("SCM_REPO_BRANCH", "main")
+		if repo, ref := docsRepoFromEnv(); repo != "" || ref != "" {
+			t.Fatalf("got (%q, %q)", repo, ref)
+		}
+	})
+}

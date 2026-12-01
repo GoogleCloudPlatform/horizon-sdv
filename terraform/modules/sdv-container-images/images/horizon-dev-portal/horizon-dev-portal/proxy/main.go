@@ -105,13 +105,17 @@ func main() {
 	haURL := mustParseURL(haBase)
 	ci := newCITokenSource(tokenURL, ciID, ciSecret)
 
+	// Repository and branch the deployment is synced with (chart: spec.source.repoURL/targetRevision).
+	// Validated once here; the SPA links guide references to files that are not bundled into it.
+	docsRepoURL, docsGitRef := docsRepoFromEnv()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("GET /config.js", func(w http.ResponseWriter, r *http.Request) {
-		serveConfigJS(w, env("PUBLIC_BASE_URL", ""), normalizePublicPath(env("PUBLIC_PATH", "")), env("KEYCLOAK_TOKEN_PATH", "/auth/realms/horizon/protocol/openid-connect/token"), env("KEYCLOAK_CLIENT_ID", "horizon-dev-portal"), ciID, env("HORIZON_VERSION", ""))
+		serveConfigJS(w, env("PUBLIC_BASE_URL", ""), normalizePublicPath(env("PUBLIC_PATH", "")), env("KEYCLOAK_TOKEN_PATH", "/auth/realms/horizon/protocol/openid-connect/token"), env("KEYCLOAK_CLIENT_ID", "horizon-dev-portal"), ciID, env("HORIZON_VERSION", ""), docsRepoURL, docsGitRef)
 	})
 	mux.Handle("/api/mm/", newMMProxy(mmURL, verifier))
 	var cliVer bearerVerifier = oidcBearerVerifier{inner: verifier}
@@ -200,7 +204,9 @@ func htmlEscapeAttr(s string) string {
 	return s
 }
 
-func serveConfigJS(w http.ResponseWriter, publicBase, publicPath, keycloakTokenPath, clientID, horizonApiOAuthClientID, horizonVersion string) {
+// serveConfigJS publishes docsRepoUrl and docsGitRef only when both are set. Callers pass values
+// already checked by docsRepoConfig, which refuses non-https URLs and branches containing "..".
+func serveConfigJS(w http.ResponseWriter, publicBase, publicPath, keycloakTokenPath, clientID, horizonApiOAuthClientID, horizonVersion, docsRepoURL, docsGitRef string) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	cfg := map[string]string{
@@ -214,6 +220,10 @@ func serveConfigJS(w http.ResponseWriter, publicBase, publicPath, keycloakTokenP
 	}
 	if strings.TrimSpace(horizonVersion) != "" {
 		cfg["horizonVersion"] = strings.TrimSpace(horizonVersion)
+	}
+	if strings.TrimSpace(docsRepoURL) != "" && strings.TrimSpace(docsGitRef) != "" {
+		cfg["docsRepoUrl"] = strings.TrimSpace(docsRepoURL)
+		cfg["docsGitRef"] = strings.TrimSpace(docsGitRef)
 	}
 	payload, err := json.Marshal(cfg)
 	if err != nil {

@@ -39,7 +39,7 @@ import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { loadDocsImageUrl } from '../docs/bundleClient';
 import { documentationHref } from '../docs/catalog';
-import { resolveDocHref } from '../docs/docLinks';
+import { resolveDocHref, type DocsRepo } from '../docs/docLinks';
 import { renderMermaidSvg } from '../docs/mermaidRender';
 
 hljs.registerLanguage('bash', bash);
@@ -309,7 +309,7 @@ async function openDocsImage(imagePath: string): Promise<void> {
 function markdownComponents(
   docPath: string,
   bundled: ReadonlySet<string>,
-  gitRef: string,
+  repo: DocsRepo,
   pageHref: string
 ): Components {
   return {
@@ -317,7 +317,7 @@ function markdownComponents(
       if (!href) {
         return <span>{children}</span>;
       }
-      const resolved = resolveDocHref(docPath, href, bundled, gitRef);
+      const resolved = resolveDocHref(docPath, href, bundled, repo);
       if (resolved.kind === 'doc') {
         return <Link to={documentationHref(resolved.path, resolved.hash)}>{children}</Link>;
       }
@@ -348,7 +348,7 @@ function markdownComponents(
       if (!src || typeof src !== 'string') {
         return null;
       }
-      const resolved = resolveDocHref(docPath, src, bundled, gitRef);
+      const resolved = resolveDocHref(docPath, src, bundled, repo);
       if (resolved.kind === 'asset') {
         return (
           <AuthImage imagePath={resolved.imagePath} alt={alt ?? ''} width={width} height={height} />
@@ -390,19 +390,19 @@ export const DocMarkdown = memo(function DocMarkdown({
   docPath,
   markdown,
   bundled,
-  gitRef,
+  repo,
   pageHref,
 }: {
   docPath: string;
   markdown: string;
   bundled: readonly string[];
-  gitRef: string;
+  repo: DocsRepo;
   pageHref: string;
 }) {
   const bundledSet = useMemo(() => new Set(bundled), [bundled]);
   const components = useMemo(
-    () => markdownComponents(docPath, bundledSet, gitRef, pageHref),
-    [docPath, bundledSet, gitRef, pageHref]
+    () => markdownComponents(docPath, bundledSet, repo, pageHref),
+    [docPath, bundledSet, repo, pageHref]
   );
 
   return (

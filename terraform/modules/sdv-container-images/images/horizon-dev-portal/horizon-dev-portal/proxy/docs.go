@@ -17,8 +17,12 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
+	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"path"
 	"strings"
 )
@@ -59,6 +63,79 @@ func cleanDocsPath(p string) (string, bool) {
 		}
 	}
 	return p, true
+}
+
+// hasUnsafeDocsChar reports whitespace, control characters and backslashes, which are never valid in
+// a repository URL or branch name.
+func hasUnsafeDocsChar(s string) bool {
+	for _, r := range s {
+		if r <= ' ' || r == 0x7f || r == '\\' {
+			return true
+		}
+	}
+	return false
+}
+
+// validDocsGitRef accepts a branch (or tag) name that is safe to put in a repository link: no "..",
+// no empty or "." segments (so a leading, trailing or doubled "/" is out), no whitespace,
+// control characters or backslashes. A "/" inside the name, as in "feature/x", is fine.
+func validDocsGitRef(ref string) bool {
+	if ref == "" || strings.Contains(ref, "..") || hasUnsafeDocsChar(ref) {
+		return false
+	}
+	for _, seg := range strings.Split(ref, "/") {
+		if seg == "" || seg == "." {
+			return false
+		}
+	}
+	return true
+}
+
+// docsRepoConfig validates the repository the guides link to for files that are not bundled
+// (the chart's scm_repo_url and scm_repo_branch). Both unset is valid and means "use the
+// portal's built-in default". Otherwise both must be set; the URL must be https without
+// credentials, query or fragment, and the branch must pass validDocsGitRef. The returned URL has
+// no trailing "/" or ".git". Errors never include the rejected values, because a URL may carry
+// credentials and the result is logged.
+func docsRepoConfig(rawURL, rawRef string) (repoURL, gitRef string, err error) {
+	rawURL, rawRef = strings.TrimSpace(rawURL), strings.TrimSpace(rawRef)
+	if rawURL == "" && rawRef == "" {
+		return "", "", nil
+	}
+	if rawURL == "" || rawRef == "" {
+		return "", "", errors.New("SCM_REPO_URL and SCM_REPO_BRANCH must both be set")
+	}
+	u, perr := url.Parse(rawURL)
+	if perr != nil || u.Scheme != "https" || u.Hostname() == "" || hasUnsafeDocsChar(rawURL) {
+		return "", "", errors.New("SCM_REPO_URL must be an https URL")
+	}
+	if u.User != nil {
+		return "", "", errors.New("SCM_REPO_URL must not contain credentials")
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", "", errors.New("SCM_REPO_URL must not contain a query or fragment")
+	}
+	repoPath := strings.TrimSuffix(strings.TrimRight(u.EscapedPath(), "/"), ".git")
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return "", "", errors.New("SCM_REPO_URL must not contain relative path segments")
+		}
+	}
+	if !validDocsGitRef(rawRef) {
+		return "", "", errors.New("SCM_REPO_BRANCH is not a valid branch name")
+	}
+	return "https://" + u.Host + repoPath, rawRef, nil
+}
+
+// docsRepoFromEnv reads SCM_REPO_URL and SCM_REPO_BRANCH. A rejected value is logged once at
+// startup and published as unset, so the SPA falls back to its default repository.
+func docsRepoFromEnv() (repoURL, gitRef string) {
+	repoURL, gitRef, err := docsRepoConfig(os.Getenv("SCM_REPO_URL"), os.Getenv("SCM_REPO_BRANCH"))
+	if err != nil {
+		log.Printf("docs repository links use the default repository: %v", err)
+		return "", ""
+	}
+	return repoURL, gitRef
 }
 
 func registerDocsRoutes(mux *http.ServeMux, spa fs.FS, v bearerVerifier) {

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -40,7 +40,12 @@ import {
   type PortalGuide,
 } from '../docs/catalog';
 import { loadBundledDoc, loadBundledManifest } from '../docs/bundleClient';
-import { DOCS_GIT_REF, normalizeRepoPath } from '../docs/docLinks';
+import {
+  DEFAULT_DOCS_GIT_REF,
+  DEFAULT_DOCS_REPO_URL,
+  normalizeRepoPath,
+  resolveDocsRepo,
+} from '../docs/docLinks';
 import { documentTitle, extractHeadings, type DocHeading } from '../docs/headings';
 import { DocMarkdown } from './DocMarkdown';
 
@@ -328,7 +333,11 @@ export function DocumentationPage() {
   const pageHref = useHref({ pathname, search });
   const [load, setLoad] = useState<LoadState | null>(null);
   const horizonVersion = config.getString('horizonVersion', '');
-  const gitRef = DOCS_GIT_REF;
+  // Repository and branch the deployment is synced with (config.js, from scm_repo_url / scm_repo_branch).
+  // Unset, as under `npm run dev`, or refused by resolveDocsRepo: the public repository at main.
+  const docsRepoUrl = config.getString('docsRepoUrl', DEFAULT_DOCS_REPO_URL);
+  const docsGitRef = config.getString('docsGitRef', DEFAULT_DOCS_GIT_REF);
+  const repo = useMemo(() => resolveDocsRepo(docsRepoUrl, docsGitRef), [docsRepoUrl, docsGitRef]);
 
   const exact = guideForPath(docPath);
   const section = sectionForPath(docPath);
@@ -470,7 +479,7 @@ export function DocumentationPage() {
                     docPath={docPath}
                     markdown={current.markdown}
                     bundled={current.bundled}
-                    gitRef={gitRef}
+                    repo={repo}
                     pageHref={pageHref}
                   />
                 </Box>
