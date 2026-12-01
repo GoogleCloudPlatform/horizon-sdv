@@ -20,6 +20,8 @@ kind: NetworkPolicy
 metadata:
   name: allow-module-manager-ingress
   namespace: {{ .Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app.kubernetes.io/name: module-manager
 spec:
