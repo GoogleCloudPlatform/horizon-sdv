@@ -20,6 +20,7 @@ import {
   argoBrowserBaseUrl,
   argoWorkflowUiUrl,
   buildWorkflowLogUrl,
+  cfInstanceTemplateSubmitWarning,
   configForChoice,
   dropdownChoice,
   dropdownLabel,
@@ -47,6 +48,7 @@ import {
   sortWorkflowsForHistory,
   sortWorkflowsForRunning,
   stageLabelFromDisplayLine,
+  submittedWorkflowParamValue,
   templateNames,
   trimBySheddingBusiestStage,
   visibleParamDescription,
@@ -294,6 +296,94 @@ describe('workflow parameters', () => {
   it('treats a multi-line value as YAML', () => {
     expect(isYamlWorkflowParam('a: 1\nb: 2')).toBe(true);
     expect(isYamlWorkflowParam('plain')).toBe(false);
+  });
+
+  it('warns only on the Cuttlefish instance template workflows', () => {
+    const warning = 'WARNING Never run parallel with Jenkins Instance Template creation jobs';
+    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-x86')).toBe(warning);
+    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-arm64')).toBe(warning);
+    expect(cfInstanceTemplateSubmitWarning('cf-instance-template')).toBeUndefined();
+    expect(cfInstanceTemplateSubmitWarning('android-build')).toBeUndefined();
+  });
+});
+
+describe('submittedWorkflowParamValue', () => {
+  const choice = {
+    name: 'REPO',
+    enum: ['AndroidCustom (main)', 'Pixel (release-1)'],
+  };
+  const config = {
+    name: 'CONFIG',
+    default: 'name: custom\nbranch: dev\nurl: custom-url',
+    description: 'Repo config # predefined-template\nname: old\nbranch: old\nurl: https://repo',
+  };
+  const parameters = [choice, config];
+
+  it('submits the stored value for a dropdown parameter', () => {
+    expect(submittedWorkflowParamValue(choice, { REPO: 'Pixel (release-1)' }, parameters)).toEqual({
+      value: 'Pixel (release-1)',
+      readOnly: false,
+    });
+  });
+
+  it('submits the stored value when the workflow has no custom-choice dropdown', () => {
+    const plain = { name: 'TARGET', default: 'a\nb' };
+    expect(submittedWorkflowParamValue(plain, { TARGET: 'edited' }, [plain])).toEqual({
+      value: 'edited',
+      readOnly: false,
+    });
+    expect(submittedWorkflowParamValue(plain, {}, [plain])).toEqual({ value: '', readOnly: false });
+  });
+
+  it('keeps the editable value when the custom choice is selected or defaulted', () => {
+    const stored = 'name: mine\nbranch: topic';
+    expect(
+      submittedWorkflowParamValue(
+        config,
+        { REPO: 'AndroidCustom (main)', CONFIG: stored },
+        parameters
+      )
+    ).toEqual({ value: stored, readOnly: false });
+    expect(submittedWorkflowParamValue(config, { CONFIG: stored }, parameters)).toEqual({
+      value: stored,
+      readOnly: false,
+    });
+    expect(
+      submittedWorkflowParamValue(config, { REPO: 'Gone (x)', CONFIG: stored }, parameters)
+    ).toEqual({ value: stored, readOnly: false });
+  });
+
+  it('submits the template filled for a predefined row as read-only', () => {
+    expect(
+      submittedWorkflowParamValue(
+        config,
+        { REPO: 'Pixel (release-1)', CONFIG: config.default },
+        parameters
+      )
+    ).toEqual({
+      value: 'name: Pixel\nbranch: release-1\nurl: https://repo',
+      readOnly: true,
+    });
+  });
+
+  it('only locks multi-line parameters', () => {
+    const single = { name: 'LABEL', default: 'one line', description: config.description };
+    expect(
+      submittedWorkflowParamValue(single, { REPO: 'Pixel (release-1)', LABEL: 'typed' }, [
+        choice,
+        single,
+      ])
+    ).toEqual({ value: 'typed', readOnly: false });
+  });
+
+  it('falls back to the default when a predefined row has no template', () => {
+    const noTemplate = { name: 'CONFIG', default: 'a: 1\nb: 2' };
+    expect(
+      submittedWorkflowParamValue(noTemplate, { REPO: 'Pixel (release-1)', CONFIG: 'x' }, [
+        choice,
+        noTemplate,
+      ])
+    ).toEqual({ value: 'a: 1\nb: 2', readOnly: true });
   });
 });
 

@@ -253,6 +253,52 @@ export function isYamlWorkflowParam(value: string): boolean {
   return value.includes('\n');
 }
 
+const CF_INSTANCE_TEMPLATE_SUBMIT_WARNING =
+  'WARNING Never run parallel with Jenkins Instance Template creation jobs';
+
+export function cfInstanceTemplateSubmitWarning(templateName: string): string | undefined {
+  if (
+    templateName === 'cf-instance-template-x86' ||
+    templateName === 'cf-instance-template-arm64'
+  ) {
+    return CF_INSTANCE_TEMPLATE_SUBMIT_WARNING;
+  }
+  return undefined;
+}
+
+type WorkflowFormParam = { name: string; default?: string; description?: string; enum?: string[] };
+
+/**
+ * Value submitted for one workflow parameter. A predefined uploader row shows a read-only
+ * Configuration built from the description template; that block must be the submitted value
+ * so the Argo workflow page shows the selected row rather than the custom default.
+ */
+export function submittedWorkflowParamValue(
+  p: WorkflowFormParam,
+  params: Record<string, string>,
+  parameters: WorkflowFormParam[]
+): { value: string; readOnly: boolean } {
+  const stored = params[p.name] ?? '';
+  if (dropdownOptions(p).length > 0) {
+    return { value: stored, readOnly: false };
+  }
+  const choiceParam = parameters.find((item) =>
+    dropdownOptions(item).some((option) => isCustomChoice(option))
+  );
+  const choiceOptions = choiceParam ? dropdownOptions(choiceParam) : [];
+  const chosenRaw = choiceParam ? (params[choiceParam.name] ?? '') : '';
+  const chosen = choiceOptions.includes(chosenRaw) ? chosenRaw : (choiceOptions[0] ?? '');
+  const readOnly =
+    choiceOptions.some((option) => isCustomChoice(option)) &&
+    !isCustomChoice(chosen) &&
+    (p.default ?? stored).includes('\n');
+  if (!readOnly) {
+    return { value: stored, readOnly: false };
+  }
+  const filled = configForChoice(predefinedTemplate(p.description), chosen);
+  return { value: filled || (p.default ?? stored), readOnly: true };
+}
+
 /** Mirrors Horizon API / workflow archive heuristics for log-type outputs. */
 export function isLogArtifactName(name: string): boolean {
   const n = name.toLowerCase().trim();
