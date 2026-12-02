@@ -71,7 +71,15 @@ import { workflowPassesSubmittedFromFilter } from '../utils/workflowVisibilityDi
 import { usePortalAccess } from '../rbac/AccessProvider';
 import { HoverTooltip, RoleBadge } from '../rbac/GatedControl';
 import { responseErrorText } from '../rbac/forbidden';
-import { abortDecision, CAP, gatedTooltip, hasGrant, submitDecision } from '../rbac/portalAccess';
+import {
+  abortDecision,
+  applicationAllowed,
+  applicationGrantId,
+  CAP,
+  gatedTooltip,
+  hasGrant,
+  submitDecision,
+} from '../rbac/portalAccess';
 import type {
   CatalogEntry,
   CatalogResponse,
@@ -156,6 +164,7 @@ export function ModulePage() {
   const hasTemplates = entries.length > 0;
 
   const [moduleApplications, setModuleApplications] = useState<ModuleApplication[]>([]);
+  const access = usePortalAccess();
   const [moduleMetaLoaded, setModuleMetaLoaded] = useState(false);
   const hasApplications = moduleApplications.length > 0;
 
@@ -496,23 +505,35 @@ export function ModulePage() {
           {moduleApplications.map((app) => {
             const href = resolveApplicationHref(app.url);
             const label = (app.title ?? app.id).trim() || app.id;
+            // Same rule as the landing page: the card's grant is the one for its audience, and
+            // unknown access keeps the link closed.
+            const allowed = applicationAllowed(access, app.id, 'developer');
+            const tip = !access
+              ? 'Checking your access…'
+              : allowed
+                ? ''
+                : gatedTooltip(access, applicationGrantId(app.id, 'developer'));
             return (
               <Card key={app.id} variant="outlined">
                 <CardContent>
                   <Typography variant="subtitle1" gutterBottom>
                     {label}
                   </Typography>
-                  <Button
-                    component="a"
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="contained"
-                    endIcon={<OpenInNewOutlinedIcon />}
-                    fullWidth
-                  >
-                    Open
-                  </Button>
+                  <HoverTooltip title={tip} fullWidth>
+                    <Button
+                      component={allowed ? 'a' : 'button'}
+                      href={allowed ? href : undefined}
+                      target={allowed ? '_blank' : undefined}
+                      rel={allowed ? 'noopener noreferrer' : undefined}
+                      variant="contained"
+                      disabled={!allowed}
+                      startIcon={!allowed ? <LockOutlinedIcon /> : undefined}
+                      endIcon={allowed ? <OpenInNewOutlinedIcon /> : undefined}
+                      fullWidth
+                    >
+                      Open
+                    </Button>
+                  </HoverTooltip>
                 </CardContent>
               </Card>
             );
@@ -1170,8 +1191,20 @@ function WorkflowDetailDialog({
     };
   }, [open, workflowName, detail?.phase]);
 
+  // Argo Workflows gives direct control over every workflow, so the link follows the same grant
+  // as the landing page card. Unknown access keeps it closed.
+  const argoAllowed = hasGrant(access, CAP.openArgoWorkflows);
+  const argoLocked = !argoAllowed || argoReachable === false;
+  const argoTooltip = !access
+    ? 'Checking your access…'
+    : !argoAllowed
+      ? gatedTooltip(access, CAP.openArgoWorkflows)
+      : argoReachable === false
+        ? 'This workflow is no longer in the cluster (TTL or delete). It will not appear in Argo Workflows.'
+        : 'Open workflow in Argo Workflows UI';
+
   const argoUrl =
-    detail?.namespace && argoReachable !== false
+    detail?.namespace && !argoLocked
       ? argoWorkflowUiUrl(workflowName, detail.namespace)
       : undefined;
 
@@ -1295,26 +1328,26 @@ function WorkflowDetailDialog({
           >
             <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
               {detail?.namespace ? (
-                <Tooltip
-                  title={
-                    argoReachable === false
-                      ? 'This workflow is no longer in the cluster (TTL or delete). It will not appear in Argo Workflows.'
-                      : 'Open workflow in Argo Workflows UI'
-                  }
-                >
+                <Tooltip title={argoTooltip}>
                   <span style={{ alignSelf: 'flex-start' }}>
                     <Button
                       size="small"
                       variant="text"
-                      startIcon={<OpenInNewOutlinedIcon sx={{ fontSize: 18 }} />}
+                      startIcon={
+                        argoLocked ? (
+                          <LockOutlinedIcon sx={{ fontSize: 18 }} />
+                        ) : (
+                          <OpenInNewOutlinedIcon sx={{ fontSize: 18 }} />
+                        )
+                      }
                       href={argoUrl}
-                      component={argoReachable === false ? 'button' : 'a'}
-                      target={argoReachable === false ? undefined : '_blank'}
-                      rel={argoReachable === false ? undefined : 'noopener noreferrer'}
-                      disabled={argoReachable === false}
+                      component={argoLocked ? 'button' : 'a'}
+                      target={argoLocked ? undefined : '_blank'}
+                      rel={argoLocked ? undefined : 'noopener noreferrer'}
+                      disabled={argoLocked}
                       sx={{
                         textTransform: 'none',
-                        color: argoReachable === false ? 'text.disabled' : undefined,
+                        color: argoLocked ? 'text.disabled' : undefined,
                       }}
                     >
                       Open in Argo Workflows

@@ -97,6 +97,37 @@ describe('AccessProvider', () => {
     expect(screen.getByText('none')).toBeInTheDocument();
   });
 
+  it('asks again when the user returns to the window while access is unknown', async () => {
+    apiHorizonMock
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(json(meBody('developer', { name: 'qa-developer' })));
+    render(
+      <AccessProvider retryDelaysMs={[]}>
+        <Probe />
+      </AccessProvider>
+    );
+    await waitFor(() => expect(apiHorizonMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('none')).toBeInTheDocument();
+
+    window.dispatchEvent(new Event('focus'));
+
+    expect(await screen.findByText('developer')).toBeInTheDocument();
+    expect(apiHorizonMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask again on focus once access is known', async () => {
+    apiHorizonMock.mockResolvedValue(json(meBody('admin')));
+    render(
+      <AccessProvider retryDelaysMs={[]}>
+        <Probe />
+      </AccessProvider>
+    );
+    expect(await screen.findByText('admin')).toBeInTheDocument();
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(apiHorizonMock).toHaveBeenCalledTimes(1);
+  });
+
   it('retries a transient 503 and shows access once the API recovers', async () => {
     apiHorizonMock
       .mockResolvedValueOnce(new Response('restarting', { status: 503 }))
