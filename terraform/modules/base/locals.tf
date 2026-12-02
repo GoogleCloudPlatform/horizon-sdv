@@ -124,8 +124,8 @@ locals {
     }
     "keycloak-post-horizon-api" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     # Developer portal (Vite + Go proxy). context_path is set so sdv-container-images trigger hashing skips node_modules/dist (same as former external client tree).
     # Image tag (build_version / deploy_version) follows components.horizoncore from the repo-root versions.yaml; do not edit here.
@@ -138,8 +138,8 @@ locals {
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.8"
-      deploy_version = "0.3.8"
+      build_version  = "0.4.0"
+      deploy_version = "0.4.0"
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"
@@ -148,8 +148,8 @@ locals {
     }
     "horizon-api-app" = {
       directory      = "horizon-api"
-      build_version  = "1.1.2"
-      deploy_version = "1.1.2"
+      build_version  = "1.5.0"
+      deploy_version = "1.5.0"
     }
     "kcc-webhook-cert-monitor" = {
       directory      = "kcc-webhook-cert-monitor"
