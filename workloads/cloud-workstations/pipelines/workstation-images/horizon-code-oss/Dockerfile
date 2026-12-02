@@ -14,7 +14,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM golang:1.27.2-alpine AS horizon-cli
+ARG GO_VERSION
+FROM golang:${GO_VERSION}-alpine AS horizon-cli
 WORKDIR /src
 COPY ./tools/horizon ./
 # Same source as the Developer Portal image tag: versions.yaml components.horizoncore.

@@ -46,7 +46,8 @@ tools:
     tag: "1.31.2-alpine3.23"
   # Go patch used as the Docker build-arg GO_VERSION.
   # Readers: Terraform (terraform/modules/base), tools/scripts/container-images/build.sh,
-  # and workloads/sample/pipelines/environment/docker_image_template/Jenkinsfile.
+  # workloads/sample/pipelines/environment/docker_image_template/Jenkinsfile,
+  # and Cloud Workstation GNOME / Code OSS Jenkinsfiles (build-arg GO_VERSION).
   go:
     version: "1.27.4"
   # kubectl release used as the Docker build-arg KUBECTL_VERSION.

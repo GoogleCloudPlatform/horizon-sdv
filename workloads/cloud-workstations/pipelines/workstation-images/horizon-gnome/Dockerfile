@@ -25,6 +25,8 @@ ARG GCP_REGION=us-central1
 ARG CWS_BASE_IMAGE_TAG=latest
 
 ARG ALPINE_VERSION=3.19
+# tools.go.version from versions.yaml, passed as build-arg GO_VERSION.
+ARG GO_VERSION
 
 # Published horizon-preflight image URI (Alpine /export/ provider).
 ARG BASE_IMAGE
@@ -32,7 +34,7 @@ ARG BASE_IMAGE
 ###############################################################
 # Stage: horizon-cli (tools/horizon; not Developer Portal /api/cli)
 ###############################################################
-FROM golang:1.27.2-alpine AS horizon-cli
+FROM golang:${GO_VERSION}-alpine AS horizon-cli
 WORKDIR /src
 COPY ./tools/horizon ./
 # Same source as the Developer Portal image tag: versions.yaml components.horizoncore.

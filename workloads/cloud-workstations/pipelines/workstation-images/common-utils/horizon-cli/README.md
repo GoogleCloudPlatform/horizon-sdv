@@ -43,7 +43,7 @@ The CLI is a default install on `PATH`. `install-horizon-cli.sh` runs when `INST
 
 The script accepts one source, in this order: `HORIZON_CLI_BIN` (pre-built binary; what the Dockerfiles pass), `HORIZON_CLI_SRC` (`tools/horizon`; needs `go`), or `HORIZON_CLI_URL` (optional `HORIZON_CLI_SHA256`).
 
-`horizon-gnome` and `horizon-code-oss` compile `tools/horizon` in a `golang:1.27.2-alpine` stage. The version is `components.horizoncore` in `versions.yaml`. The build does not call Developer Portal `/api/cli`.
+`horizon-gnome` and `horizon-code-oss` compile `tools/horizon` in a `golang:${GO_VERSION}-alpine` stage. `GO_VERSION` is `tools.go.version` in `versions.yaml` (Jenkins and Argo pass it as a build-arg). The CLI version stamp is `components.horizoncore`. The build does not call Developer Portal `/api/cli`.
 
 The CLI does not start with the workstation. `horizon version` and `horizon --help` print the version and banner.
 
