@@ -184,25 +184,37 @@ func NewHandler(
 }
 
 // Routes returns the http.ServeMux for the API. Every endpoint needs a token, the API
-// description included: only the portal proxy calls Module Manager.
+// description included: only the portal proxy calls Module Manager. Every write endpoint is
+// registered through audited so it emits one structured audit log entry per call.
 func (h *Handler) Routes(auth *Auth) *http.ServeMux {
 	mux := http.NewServeMux()
 	authed := func(pattern string, a access, next http.HandlerFunc) {
 		mux.HandleFunc(pattern, auth.require(a, next))
 	}
+	audited := func(pattern string, a access, action string, target func(*http.Request) string, next http.HandlerFunc) {
+		mux.HandleFunc(pattern, auth.audit.Wrap(action, target, auth.require(a, next)))
+	}
 	authed("GET /openapi.json", accessRead, h.serveOpenAPI)
 	authed("GET /swagger", accessRead, h.serveSwaggerUI)
 	authed("GET /settings/workflows-visibility", accessRead, h.getWorkflowsVisibility)
-	authed("PUT /settings/workflows-visibility", accessSettings, h.putWorkflowsVisibility)
+	audited("PUT /settings/workflows-visibility", accessSettings, "settings.update", staticAuditTarget("workflows-visibility"), h.putWorkflowsVisibility)
 	authed("GET /modules", accessRead, h.listModules)
 	authed("GET /modules/{idOrName}/status", accessRead, h.getModuleStatus)
 	authed("GET /modules/{idOrName}/overview", accessRead, h.getModuleOverview)
-	authed("PUT /modules/{idOrName}/target-revision", accessTargetRevision, h.putModuleTargetRevision)
-	authed("DELETE /modules/{idOrName}/target-revision", accessTargetRevision, h.deleteModuleTargetRevision)
-	authed("POST /modules/{idOrName}/enable", accessEnable, h.enableModule)
-	authed("DELETE /modules/{idOrName}/disable", accessDisable, h.disableModule)
+	audited("PUT /modules/{idOrName}/target-revision", accessTargetRevision, "modules.setTargetRevision", moduleAuditTarget, h.putModuleTargetRevision)
+	audited("DELETE /modules/{idOrName}/target-revision", accessTargetRevision, "modules.resetTargetRevision", moduleAuditTarget, h.deleteModuleTargetRevision)
+	audited("POST /modules/{idOrName}/enable", accessEnable, "modules.enable", moduleAuditTarget, h.enableModule)
+	audited("DELETE /modules/{idOrName}/disable", accessDisable, "modules.disable", moduleAuditTarget, h.disableModule)
 	authed("GET /modules/{idOrName}", accessRead, h.getModule)
 	return mux
+}
+
+func staticAuditTarget(target string) func(*http.Request) string {
+	return func(*http.Request) string { return target }
+}
+
+func moduleAuditTarget(r *http.Request) string {
+	return r.PathValue("idOrName")
 }
 
 func (h *Handler) serveOpenAPI(w http.ResponseWriter, r *http.Request) {

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +39,7 @@ type Options struct {
 	Catalog          *catalog.Catalog
 	Verifier         *horizonauth.Verifier
 	Authorizer       *horizonauth.Authorizer
+	Audit            *horizonauth.AuditLogger
 	WorkflowsNS      string
 	HTTPAddr         string
 	EventsWebhookURL string
@@ -89,15 +91,21 @@ func New(opt Options) *Server {
 		}
 		opt.Authorizer = horizonauth.NewAuthorizer(order, false)
 	}
+	if opt.Audit == nil {
+		opt.Audit = horizonauth.NewAuditLogger(opt.Authorizer, os.Stdout)
+	}
 	mux := http.NewServeMux()
 	s := &Server{opt: opt}
-	// Register routes only through public and authed, so that every route is either served
-	// without a token or declares the capability a caller needs.
+	// Register routes only through public, authed (reads) and audited (writes), so every route
+	// declares its capability and every write emits one audit log entry.
 	public := func(pattern string, h http.HandlerFunc) {
 		mux.HandleFunc(pattern, h)
 	}
 	authed := func(pattern string, c capability, h authedHandler) {
 		mux.HandleFunc(pattern, s.withAuth(c, h))
+	}
+	audited := func(pattern string, c capability, action string, target func(*http.Request) string, h authedHandler) {
+		mux.HandleFunc(pattern, opt.Audit.Wrap(action, target, s.withAuth(c, h)))
 	}
 	public("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -109,17 +117,17 @@ func New(opt Options) *Server {
 
 	authed("GET /v1/me", capView, s.handleMe)
 	authed("GET /v1/catalog", capView, s.handleCatalog)
-	authed("POST /v1/modules/{module}/workflowTemplates/{template}/submit", capSubmit, s.handleSubmit)
+	audited("POST /v1/modules/{module}/workflowTemplates/{template}/submit", capSubmit, "workflows.submit", submitAuditTarget, s.handleSubmit)
 	authed("GET /v1/workflows/running", capView, s.handleWorkflowsRunning)
 	authed("GET /v1/workflows/history", capView, s.handleWorkflowsHistory)
 	authed("GET /v1/workflows/{workflowName}/log", capView, s.handleWorkflowLogs)
 	authed("GET /v1/workflows/{workflowName}/downloadArtifact/{artifactName}", capView, s.handleWorkflowDownloadArtifact)
 	authed("GET /v1/workflows/{workflowName}", capView, s.handleWorkflowGet)
 	// Admin only, including for the caller's own workflows.
-	authed("DELETE /v1/workflows/{workflowName}", capDelete, s.handleWorkflowDelete)
+	audited("DELETE /v1/workflows/{workflowName}", capDelete, "workflows.delete", workflowAuditTarget, s.handleWorkflowDelete)
 	// capAbortOwn is the floor. The handler also requires capAbortOthers unless the caller
 	// owns the workflow.
-	authed("POST /v1/workflows/{workflowName}/abort", capAbortOwn, s.handleWorkflowAbort)
+	audited("POST /v1/workflows/{workflowName}/abort", capAbortOwn, "workflows.abort", workflowAuditTarget, s.handleWorkflowAbort)
 	authed("GET /v1/artifacts/buckets", capView, s.handleArtifactsListBuckets)
 	authed("GET /v1/artifacts/buckets/{bucket}/objects", capView, s.handleArtifactsListObjects)
 
@@ -164,12 +172,21 @@ func (s *Server) withAuth(c capability, next authedHandler) http.HandlerFunc {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		horizonauth.SetAuditPrincipal(w, p)
 		if f := s.opt.Authorizer.Check(p, c.RequiredRole, c.Reason); f != nil {
 			horizonauth.WriteForbidden(w, f)
 			return
 		}
 		next(w, r, p)
 	}
+}
+
+func submitAuditTarget(r *http.Request) string {
+	return r.PathValue("module") + "/" + r.PathValue("template")
+}
+
+func workflowAuditTarget(r *http.Request) string {
+	return r.PathValue("workflowName")
 }
 
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request, _ *horizonauth.Principal) {
