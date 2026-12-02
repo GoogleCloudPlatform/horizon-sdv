@@ -286,6 +286,10 @@ func TestOpenAPICache(t *testing.T) {
 	if err != nil || found.OperationID != "listCatalog" {
 		t.Fatalf("embedded catalog = %+v %v", found, err)
 	}
+	meOp, err := FindOperation(doc.Operations, "GET", "/v1/me", "")
+	if err != nil || meOp.OperationID != "getMe" {
+		t.Fatalf("embedded /v1/me = %+v %v", meOp, err)
+	}
 
 	cachePath := filepath.Join(dir, "horizon", "openapi.json")
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {

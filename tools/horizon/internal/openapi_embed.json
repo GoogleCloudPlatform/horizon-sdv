@@ -12,6 +12,32 @@
     }
   ],
   "paths": {
+    "/v1/me": {
+      "get": {
+        "tags": ["Access"],
+        "summary": "The caller's name, role and capabilities",
+        "operationId": "getMe",
+        "responses": {
+          "200": {
+            "description": "The caller",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MeResponse" }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Forbidden" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/catalog": {
       "get": {
         "tags": ["Catalog"],
@@ -322,11 +348,53 @@
           "module": { "type": "string" },
           "templateName": { "type": "string" },
           "namespace": { "type": "string" },
+          "requiredRole": { "type": "string" },
+          "requiredRoleReason": { "type": "string" },
           "parameters": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/CatalogParameter" }
           }
         }
+      },
+      "Forbidden": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "enum": ["forbidden"] },
+          "requiredRole": { "type": "string" },
+          "currentRole": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["error", "requiredRole", "currentRole", "reason"]
+      },
+      "MeCapability": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "group": { "type": "string" },
+          "label": { "type": "string" },
+          "requiredRole": { "type": "string" },
+          "allowed": { "type": "boolean" },
+          "reason": { "type": "string" }
+        },
+        "required": ["id", "group", "label", "requiredRole", "allowed"]
+      },
+      "MeResponse": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "subject": { "type": "string" },
+          "role": { "type": "string" },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "roleChecks": { "type": "boolean" },
+          "capabilities": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MeCapability" }
+          }
+        },
+        "required": ["name", "subject", "role", "roles", "roleChecks", "capabilities"]
       },
       "CatalogResponse": {
         "type": "object",
