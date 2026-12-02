@@ -17,40 +17,49 @@ terraform {
 
   required_providers {
     google = {
-      source  = "hashicorp/google"
-      version = "7.12.0"
+      source = "hashicorp/google"
+      # HORIZON_VERSION_TF_GOOGLE
+      version = "8.12.0"
     }
     google-beta = {
-      source  = "hashicorp/google-beta"
-      version = "7.12.0"
+      source = "hashicorp/google-beta"
+      # HORIZON_VERSION_TF_GOOGLE_BETA
+      version = "8.12.0"
     }
     helm = {
-      source  = "hashicorp/helm"
-      version = "~> 3.0"
+      source = "hashicorp/helm"
+      # HORIZON_VERSION_TF_HELM
+      version = "3.3.0"
     }
     kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "~> 2.0"
+      source = "hashicorp/kubernetes"
+      # HORIZON_VERSION_TF_KUBERNETES
+      version = "3.6.0"
     }
     docker = {
-      source  = "kreuzwerker/docker"
-      version = "3.6.2"
+      source = "kreuzwerker/docker"
+      # HORIZON_VERSION_TF_DOCKER
+      version = "4.7.0"
     }
     kubectl = {
-      source  = "gavinbunney/kubectl"
-      version = "~> 1.14"
+      source = "gavinbunney/kubectl"
+      # HORIZON_VERSION_TF_KUBECTL
+      version = "1.19.0"
     }
     tls = {
-      source  = "hashicorp/tls",
-      version = ">= 4.0.0"
+      source = "hashicorp/tls"
+      # HORIZON_VERSION_TF_TLS
+      version = "4.4.2"
     }
     local = {
-      source  = "hashicorp/local",
-      version = ">= 2.4.0"
+      source = "hashicorp/local"
+      # HORIZON_VERSION_TF_LOCAL
+      version = "2.9.1"
     }
     external = {
-      source  = "hashicorp/external",
-      version = ">= 2.3.0"
+      source = "hashicorp/external"
+      # HORIZON_VERSION_TF_EXTERNAL
+      version = "2.4.2"
     }
   }
 }
