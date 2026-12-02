@@ -17,6 +17,7 @@ import { meBody, portalAccess } from '../test/portalAccessFixture';
 import {
   abortDecision,
   applicationAllowed,
+  applicationBadge,
   applicationGrantId,
   capabilityById,
   CAP,
@@ -259,6 +260,27 @@ describe('applications', () => {
     expect(applicationGrantId('grafana', 'admin')).toBe(CAP.adminApplications);
     expect(applicationGrantId('argo-workflows', 'developer')).toBe(CAP.openArgoWorkflows);
     expect(applicationGrantId('gerrit', 'developer')).toBe(CAP.view);
+  });
+
+  it('badges admin cards always and a developer card only when it is locked above the lowest role', () => {
+    const viewer = portalAccess('viewer');
+    const developer = portalAccess('developer');
+    const admin = portalAccess('admin');
+
+    // Admin applications keep the Admin badge for every caller, and while access is unknown.
+    expect(applicationBadge(viewer, 'keycloak', 'admin')).toBe('Admin');
+    expect(applicationBadge(admin, 'keycloak', 'admin')).toBe('Admin');
+    expect(applicationBadge(null, 'keycloak', 'admin')).toBe('Admin');
+
+    // Argo Workflows needs Developer, so only a viewer sees the badge.
+    expect(applicationBadge(viewer, 'argo-workflows', 'developer')).toBe('Developer');
+    expect(applicationBadge(developer, 'argo-workflows', 'developer')).toBeNull();
+    expect(applicationBadge(admin, 'argo-workflows', 'developer')).toBeNull();
+    expect(applicationBadge(null, 'argo-workflows', 'developer')).toBeNull();
+
+    // Apps that need only the lowest role never carry a badge.
+    expect(applicationBadge(viewer, 'gerrit', 'developer')).toBeNull();
+    expect(applicationBadge(developer, 'gerrit', 'developer')).toBeNull();
   });
 });
 

@@ -40,7 +40,12 @@ import {
 import type { ReactElement } from 'react';
 import { usePortalAccess } from '../rbac/AccessProvider';
 import { HoverTooltip, RoleBadge } from '../rbac/GatedControl';
-import { applicationAllowed, applicationGrantId, gatedTooltip } from '../rbac/portalAccess';
+import {
+  applicationAllowed,
+  applicationBadge,
+  applicationGrantId,
+  gatedTooltip,
+} from '../rbac/portalAccess';
 
 type ApplicationCard = {
   id: string;
@@ -56,6 +61,7 @@ function ApplicationCardView({ card }: { card: ApplicationCard }) {
   const access = usePortalAccess();
   const audience = card.audience;
   const allowed = applicationAllowed(access, card.id, audience);
+  const badge = applicationBadge(access, card.id, audience);
   const tooltip = !access
     ? 'Checking your access…'
     : allowed
@@ -75,8 +81,7 @@ function ApplicationCardView({ card }: { card: ApplicationCard }) {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns:
-            audience === 'admin' ? 'auto minmax(0, 1fr) auto' : 'auto minmax(0, 1fr)',
+          gridTemplateColumns: badge ? 'auto minmax(0, 1fr) auto' : 'auto minmax(0, 1fr)',
           alignItems: 'center',
           columnGap: 1.5,
           px: 2,
@@ -96,7 +101,7 @@ function ApplicationCardView({ card }: { card: ApplicationCard }) {
         >
           {card.title}
         </Typography>
-        {audience === 'admin' ? <RoleBadge label="Admin" /> : null}
+        {badge ? <RoleBadge label={badge} /> : null}
       </Box>
       <CardContent>
         <Typography

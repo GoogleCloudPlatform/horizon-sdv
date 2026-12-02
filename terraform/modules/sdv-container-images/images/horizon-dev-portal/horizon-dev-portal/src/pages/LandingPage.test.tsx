@@ -88,6 +88,30 @@ describe('LandingPage', () => {
     expect(tooltip).not.toHaveTextContent('Admin applications manage the whole platform');
   });
 
+  it('marks Argo Workflows with a Developer badge for a viewer and nothing else', () => {
+    accessBox.current = portalAccess('viewer');
+    renderThemed(<LandingPage />);
+    expect(within(card('Argo Workflows')).getByText('Developer')).toBeInTheDocument();
+    expect(within(card('Argo Workflows')).getByRole('button', { name: 'Open' })).toBeDisabled();
+    // Shared apps stay open to a viewer and carry no role badge.
+    expect(within(card('Gerrit')).queryByText('Developer')).not.toBeInTheDocument();
+    expect(within(card('Gerrit')).getByRole('link', { name: 'Open' })).toBeInTheDocument();
+    // Admin applications keep their Admin badge.
+    expect(within(card('Keycloak')).getByText('Admin')).toBeInTheDocument();
+  });
+
+  it.each(['developer', 'admin'] as const)(
+    'opens Argo Workflows without a badge for a %s',
+    (role) => {
+      accessBox.current = portalAccess(role);
+      renderThemed(<LandingPage />);
+      expect(
+        within(card('Argo Workflows')).getByRole('link', { name: 'Open' })
+      ).toBeInTheDocument();
+      expect(within(card('Argo Workflows')).queryByText('Developer')).not.toBeInTheDocument();
+    }
+  );
+
   it('keeps every application locked while access is unknown', () => {
     accessBox.current = null;
     renderThemed(<LandingPage />);

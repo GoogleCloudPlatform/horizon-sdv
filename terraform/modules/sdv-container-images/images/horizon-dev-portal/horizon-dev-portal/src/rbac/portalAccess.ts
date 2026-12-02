@@ -230,6 +230,29 @@ export function applicationAllowed(
   return hasGrant(access, applicationGrantId(id, audience));
 }
 
+/**
+ * Role badge for an application card. Admin cards always carry the Admin badge. A developer
+ * card gets one only when the caller cannot open it and the role it needs is above the lowest
+ * role, so Argo Workflows shows Developer to a viewer while Gerrit and Jenkins show nothing.
+ */
+export function applicationBadge(
+  access: PortalAccess | null,
+  id: string,
+  audience: 'developer' | 'admin'
+): string | null {
+  if (audience === 'admin') {
+    return roleLabel('admin');
+  }
+  if (!access) {
+    return null;
+  }
+  const capability = capabilityById(access, applicationGrantId(id, audience));
+  if (!capability || capability.allowed || capability.requiredRole === access.roles[0]) {
+    return null;
+  }
+  return roleLabel(capability.requiredRole);
+}
+
 export interface SubmitDecision {
   /** The form may be opened: the caller may submit workflows at all. */
   canOpen: boolean;
