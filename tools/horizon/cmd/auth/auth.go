@@ -29,6 +29,7 @@ func NewAuthCmd() *cobra.Command {
 	authCmd.AddCommand(NewAuthLoginCmd())
 	authCmd.AddCommand(NewAuthLogoutCmd())
 	authCmd.AddCommand(NewAuthRefreshCmd())
+	authCmd.AddCommand(NewAuthStatusCmd())
 	authCmd.AddCommand(NewAuthWhoamiCmd())
 
 	return authCmd
