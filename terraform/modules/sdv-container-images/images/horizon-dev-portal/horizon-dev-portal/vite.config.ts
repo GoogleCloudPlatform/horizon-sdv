@@ -43,6 +43,8 @@ function cliDistDir(): string {
   return path.join(os.tmpdir(), 'horizon-cli-dist');
 }
 
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -83,6 +85,11 @@ function horizonCliDevApi(): Plugin {
         const apiIdx = pathOnly.indexOf('/api/cli/');
         if (apiIdx < 0) {
           next();
+          return;
+        }
+        // No bearer check here, so answer only this machine even when started with `vite --host`.
+        if (!LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '')) {
+          sendJson(res, 403, { error: 'cli dev API is only served to localhost' });
           return;
         }
         const apiPath = pathOnly.slice(apiIdx);
@@ -144,8 +151,6 @@ const DOCS_IMAGE_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
 };
-
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 function docsContentType(kind: string, rel: string): string | null {
   if (kind === 'images') {
