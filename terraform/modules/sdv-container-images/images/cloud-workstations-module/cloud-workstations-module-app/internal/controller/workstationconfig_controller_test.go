@@ -198,13 +198,9 @@ func TestWorkstationConfigReconcile_CreateKCC_MappingAndParentRef(t *testing.T) 
 		t.Errorf("expected host VM SA = %s, got %q", testHostServiceAccount, saEmail)
 	}
 
-	accels, _, _ := unstructured.NestedSlice(kccObj.Object, "spec", "host", "gceInstance", "accelerators")
-	if len(accels) != 1 {
-		t.Fatalf("expected 1 accelerator, got %d", len(accels))
-	}
-	accel, _ := accels[0].(map[string]interface{})
-	if accel["type"] != "nvidia-tesla-t4" || accel["count"] != int64(1) {
-		t.Errorf("expected accelerator nvidia-tesla-t4 x1, got %v", accel)
+	// Config Connector has no accelerators field, so the GPU is applied through the Workstations API.
+	if _, found, _ := unstructured.NestedSlice(kccObj.Object, "spec", "host", "gceInstance", "accelerators"); found {
+		t.Error("accelerators must not be written to the Config Connector object")
 	}
 
 	img, _, _ := unstructured.NestedString(kccObj.Object, "spec", "container", "image")

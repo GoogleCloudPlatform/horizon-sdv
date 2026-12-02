@@ -38,11 +38,11 @@ Start and stop are not fields. The `cws-user-start-workstation` and `cws-user-st
 | `clusterRef` | Config Connector `parentRef`. The parent name is the Horizon cluster name. |
 | `displayName`, `idleTimeout`, `runningTimeout`, `replicaZones`, `resourceID` | Config Connector, when set |
 | `container` | Config Connector. Copied fields: `image`, `command`, `args`, `env`, `runAsUser`, `workingDir`. |
-| `host.gceInstance` | Config Connector. Copied fields: `machineType`, `bootDiskSizeGB`, `serviceAccountScopes`, `disablePublicIPAddresses`, `enableNestedVirtualization`, `accelerators`, `poolSize`, `tags`, `shieldedInstanceConfig`, `confidentialInstanceConfig`. |
+| `host.gceInstance` | Config Connector. Copied fields: `machineType`, `bootDiskSizeGB`, `serviceAccountScopes`, `disablePublicIPAddresses`, `enableNestedVirtualization`, `poolSize`, `tags`, `shieldedInstanceConfig`, `confidentialInstanceConfig`. |
 | Host VM service account | Config Connector `serviceAccountRef`. The controller always sets `gke-cws-host-vm-sa`. It is not a Horizon spec field. `poolSize` is `0` when unset. |
 | `persistentDirectories` | Config Connector. Copied fields: `mountPath`, and on `gcePD`: `diskType`, `fsType`, `reclaimPolicy`, `sizeGB`, `sourceSnapshot`. |
 | `readinessChecks`, `encryptionKey`, `labels`, `annotations` | Config Connector, when set |
-| `disableSsh`, `allowedPorts`, `ephemeralDirectories` | Workstations API. The controller sends only `host.gce_instance.disable_ssh`, `allowed_ports`, and `ephemeral_directories`. The last read is `status.posture`. |
+| `disableSsh`, `allowedPorts`, `ephemeralDirectories`, `host.gceInstance.accelerators` | Workstations API. Config Connector has no accelerators field. The controller sends only `host.gce_instance.disable_ssh`, `allowed_ports`, `ephemeral_directories`, and `host.gce_instance.accelerators`. The last read is `status.posture`. |
 | `admins` | Workstations API `setIamPolicy` for `roles/workstations.admin`. Required, with at least one entry: the API server rejects an omitted or empty list. Members not on the list lose the role, including unconditional members granted outside Horizon. Other roles and conditional bindings stay. |
 
 `clusterRef` and `resourceID` cannot be changed after they are set. `replicaZones` is create-only in the Portal workflow.

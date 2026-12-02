@@ -25,11 +25,13 @@ import (
 )
 
 const (
-	// MaskDisableSSH, MaskAllowedPorts and MaskEphemeralDirectories are the only
-	// WorkstationConfig update paths this client may send.
+	// MaskDisableSSH, MaskAllowedPorts, MaskEphemeralDirectories and MaskAccelerators
+	// are the only WorkstationConfig update paths this client may send.
 	MaskDisableSSH           = "host.gce_instance.disable_ssh"
 	MaskAllowedPorts         = "allowed_ports"
 	MaskEphemeralDirectories = "ephemeral_directories"
+	// Config Connector has no accelerators field, so the GPU is applied through the API.
+	MaskAccelerators = "host.gce_instance.accelerators"
 
 	// serverDefaultEphemeralDiskType is the disk type Google fills when the user leaves it unset.
 	serverDefaultEphemeralDiskType = "pd-standard"
@@ -40,6 +42,7 @@ type Posture struct {
 	DisableSsh           bool
 	AllowedPorts         []wsv1alpha1.PortRange
 	EphemeralDirectories []EphemeralDirectory
+	Accelerators         []wsv1alpha1.AcceleratorConfig
 }
 
 // EphemeralDirectory is one ephemeral mount. A nil disk type matches an empty
@@ -65,6 +68,9 @@ func DesiredPosture(spec wsv1alpha1.WorkstationConfigSpec) Posture {
 		ports = []wsv1alpha1.PortRange{{First: 80, Last: 80}, {First: 1024, Last: 65535}}
 	}
 	out := Posture{DisableSsh: disable, AllowedPorts: append([]wsv1alpha1.PortRange(nil), ports...)}
+	if spec.Host != nil && spec.Host.GceInstance != nil {
+		out.Accelerators = append(out.Accelerators, spec.Host.GceInstance.Accelerators...)
+	}
 	for _, dir := range spec.EphemeralDirectories {
 		item := EphemeralDirectory{MountPath: dir.MountPath}
 		if dir.GcePD != nil {
@@ -100,12 +106,15 @@ func PostureMatches(live *pb.WorkstationConfig, desired Posture) bool {
 	if !portsEqual(live.GetAllowedPorts(), desired.AllowedPorts) {
 		return false
 	}
+	if !acceleratorsEqual(live.GetHost().GetGceInstance().GetAccelerators(), desired.Accelerators) {
+		return false
+	}
 	return ephemeralEqual(live.GetEphemeralDirectories(), desired.EphemeralDirectories)
 }
 
 // BuildPostureUpdate builds an update that carries only the posture fields.
 func BuildPostureUpdate(name, etag string, desired Posture) (*pb.UpdateWorkstationConfigRequest, error) {
-	mask := &fieldmaskpb.FieldMask{Paths: []string{MaskDisableSSH, MaskAllowedPorts, MaskEphemeralDirectories}}
+	mask := &fieldmaskpb.FieldMask{Paths: []string{MaskDisableSSH, MaskAllowedPorts, MaskEphemeralDirectories, MaskAccelerators}}
 	if err := ValidateUpdateMask(mask); err != nil {
 		return nil, err
 	}
@@ -124,6 +133,7 @@ func ValidateUpdateMask(mask *fieldmaskpb.FieldMask) error {
 		MaskDisableSSH:           {},
 		MaskAllowedPorts:         {},
 		MaskEphemeralDirectories: {},
+		MaskAccelerators:         {},
 	}
 	for _, path := range mask.GetPaths() {
 		if _, ok := allowed[path]; !ok {
@@ -169,17 +179,41 @@ func postureProto(name, etag string, desired Posture) *pb.WorkstationConfig {
 		item.DirectoryType = &pb.WorkstationConfig_EphemeralDirectory_GcePd{GcePd: disk}
 		dirs = append(dirs, item)
 	}
+	accels := make([]*pb.WorkstationConfig_Host_GceInstance_Accelerator, 0, len(desired.Accelerators))
+	for _, a := range desired.Accelerators {
+		accels = append(accels, &pb.WorkstationConfig_Host_GceInstance_Accelerator{Type: a.Type, Count: int32(a.Count)})
+	}
 	return &pb.WorkstationConfig{
 		Name: name,
 		Etag: etag,
 		Host: &pb.WorkstationConfig_Host{
 			Config: &pb.WorkstationConfig_Host_GceInstance_{
-				GceInstance: &pb.WorkstationConfig_Host_GceInstance{DisableSsh: desired.DisableSsh},
+				GceInstance: &pb.WorkstationConfig_Host_GceInstance{DisableSsh: desired.DisableSsh, Accelerators: accels},
 			},
 		},
 		AllowedPorts:         pbPorts,
 		EphemeralDirectories: dirs,
 	}
+}
+
+func acceleratorsEqual(live []*pb.WorkstationConfig_Host_GceInstance_Accelerator, desired []wsv1alpha1.AcceleratorConfig) bool {
+	want := map[string]int32{}
+	for _, a := range desired {
+		want[a.Type] += int32(a.Count)
+	}
+	got := map[string]int32{}
+	for _, a := range live {
+		got[a.GetType()] += a.GetCount()
+	}
+	if len(got) != len(want) {
+		return false
+	}
+	for t, n := range want {
+		if got[t] != n {
+			return false
+		}
+	}
+	return true
 }
 
 func portsEqual(live []*pb.WorkstationConfig_PortRange, desired []wsv1alpha1.PortRange) bool {

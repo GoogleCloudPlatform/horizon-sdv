@@ -83,12 +83,13 @@ func TestBuildPostureUpdatePopulatesOnlyPostureFields(t *testing.T) {
 			DiskType:  &disk,
 			ReadOnly:  &readOnly,
 		}},
+		Accelerators: []wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	gotMask := append([]string(nil), req.GetUpdateMask().GetPaths()...)
-	wantMask := []string{MaskDisableSSH, MaskAllowedPorts, MaskEphemeralDirectories}
+	wantMask := []string{MaskDisableSSH, MaskAllowedPorts, MaskEphemeralDirectories, MaskAccelerators}
 	if strings.Join(gotMask, ",") != strings.Join(wantMask, ",") {
 		t.Fatalf("mask = %v", gotMask)
 	}
@@ -103,6 +104,9 @@ func TestBuildPostureUpdatePopulatesOnlyPostureFields(t *testing.T) {
 		if !posturePathAllowed(path) {
 			t.Errorf("populated field %q is outside the posture allowlist", path)
 		}
+	}
+	if accels := cfg.GetHost().GetGceInstance().GetAccelerators(); len(accels) != 1 || accels[0].GetType() != "nvidia-tesla-t4" || accels[0].GetCount() != 1 {
+		t.Fatalf("accelerators = %+v", accels)
 	}
 	if cfg.GetIdleTimeout() != nil || cfg.GetContainer() != nil || cfg.GetHost().GetGceInstance().GetMachineType() != "" {
 		t.Fatal("KCC-owned fields were populated on the update")
@@ -132,6 +136,32 @@ func TestPostureMatchesIgnoresServerDiskDefaultAndPortOrder(t *testing.T) {
 	desired.EphemeralDirectories[0].DiskType = proto.String("pd-ssd")
 	if PostureMatches(live, desired) {
 		t.Fatal("explicit disk type mismatch was ignored")
+	}
+}
+
+func TestPostureMatchesAcceleratorDrift(t *testing.T) {
+	gpu := &pb.WorkstationConfig_Host_GceInstance_Accelerator{Type: "nvidia-tesla-t4", Count: 1}
+	live := func(accels ...*pb.WorkstationConfig_Host_GceInstance_Accelerator) *pb.WorkstationConfig {
+		return &pb.WorkstationConfig{
+			Host: &pb.WorkstationConfig_Host{Config: &pb.WorkstationConfig_Host_GceInstance_{
+				GceInstance: &pb.WorkstationConfig_Host_GceInstance{DisableSsh: true, Accelerators: accels},
+			}},
+			AllowedPorts: []*pb.WorkstationConfig_PortRange{{First: 80, Last: 80}, {First: 1024, Last: 65535}},
+		}
+	}
+	withGPU := DesiredPosture(wsv1alpha1.WorkstationConfigSpec{Host: &wsv1alpha1.HostConfig{
+		GceInstance: &wsv1alpha1.GceInstanceConfig{Accelerators: []wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}}},
+	}})
+	noGPU := DesiredPosture(wsv1alpha1.WorkstationConfigSpec{})
+
+	if !PostureMatches(live(gpu), withGPU) || !PostureMatches(live(), noGPU) {
+		t.Fatal("matching accelerators were treated as drift")
+	}
+	if PostureMatches(live(), withGPU) {
+		t.Fatal("missing GPU was not reported as drift")
+	}
+	if PostureMatches(live(gpu), noGPU) {
+		t.Fatal("GPU that should be removed was not reported as drift")
 	}
 }
 
@@ -224,7 +254,7 @@ func TestPostureMatchesRejectsDuplicateDesiredMountPath(t *testing.T) {
 
 func posturePathAllowed(path string) bool {
 	switch path {
-	case "name", "etag", "host", "host.gce_instance", "host.gce_instance.disable_ssh", "allowed_ports", "ephemeral_directories":
+	case "name", "etag", "host", "host.gce_instance", "host.gce_instance.disable_ssh", "host.gce_instance.accelerators", "allowed_ports", "ephemeral_directories":
 		return true
 	default:
 		return false

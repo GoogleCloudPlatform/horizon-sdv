@@ -238,7 +238,7 @@ func TestWorkstationConfigReconcile_DefaultPosturePatchAndReadBack(t *testing.T)
 		t.Fatal(err)
 	}
 	got := append([]string(nil), req.GetUpdateMask().GetPaths()...)
-	want := []string{wsapi.MaskDisableSSH, wsapi.MaskAllowedPorts, wsapi.MaskEphemeralDirectories}
+	want := []string{wsapi.MaskDisableSSH, wsapi.MaskAllowedPorts, wsapi.MaskEphemeralDirectories, wsapi.MaskAccelerators}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("mask = %v", got)
 	}
