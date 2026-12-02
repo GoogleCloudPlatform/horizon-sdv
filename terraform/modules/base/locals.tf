@@ -29,10 +29,14 @@ locals {
   # tools.nginx.tag from the same file feeds common_nginx_version above.
   # tools.go.version is the Go image patch passed as build-arg GO_VERSION.
   # tools.kubectl.version is the kubectl release passed as build-arg KUBECTL_VERSION.
+  # tools.nodejs.version is the Node image tag passed as build-arg NODE_VERSION.
+  # tools.pip.version is the pip release passed as build-arg PIP_VERSION.
   versions             = yamldecode(file("${path.module}/../../../versions.yaml"))
   horizon_core_version = local.versions.components.horizoncore
   go_version           = local.versions.tools.go.version
   kubectl_version      = local.versions.tools.kubectl.version
+  nodejs_version       = local.versions.tools.nodejs.version
+  pip_version          = local.versions.tools.pip.version
 
   images = {
     # build_version: version of container images to be built and pushed to Artifact Registry.
@@ -55,73 +59,73 @@ locals {
     }
     "gerrit-post" = {
       directory      = "gerrit"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = "1.0.4"
+      deploy_version = "1.0.4"
     }
     "mtk-connect-post" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "mtk-connect-post-key" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "grafana-post" = {
       directory      = "grafana"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "keycloak-post-mcp-gateway-registry" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = "1.0.2"
+      deploy_version = "1.0.2"
     }
     "keycloak-post-gerrit" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "keycloak-post-jenkins" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "keycloak-post-argocd" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "keycloak-post-headlamp" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "keycloak-post-mtk-connect" = {
+      directory      = "keycloak"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
+    }
+    "keycloak-post-grafana" = {
       directory      = "keycloak"
       build_version  = "1.0.2"
       deploy_version = "1.0.2"
     }
-    "keycloak-post-grafana" = {
+    "keycloak-post-argo-workflows" = {
       directory      = "keycloak"
       build_version  = "1.0.1"
       deploy_version = "1.0.1"
     }
-    "keycloak-post-argo-workflows" = {
-      directory      = "keycloak"
-      build_version  = "1.0.0"
-      deploy_version = "1.0.0"
-    }
     "keycloak-post-horizon-api" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.1"
+      deploy_version = "1.0.1"
     }
     # Developer portal (Vite + Go proxy). context_path is set so sdv-container-images trigger hashing skips node_modules/dist (same as former external client tree).
     # Image tag (build_version / deploy_version) follows components.horizoncore from the repo-root versions.yaml; do not edit here.
@@ -131,16 +135,11 @@ locals {
       deploy_version = local.horizon_core_version
       context_path   = abspath("${path.module}/../sdv-container-images/images/horizon-dev-portal/horizon-dev-portal")
       platform       = "linux/amd64"
-      # Dockerfile ARGs. RUN_TESTS=false skips Vitest and both Go suites. VITEST_MAX_WORKERS caps the Vitest pool.
-      build_args = {
-        RUN_TESTS          = "true"
-        VITEST_MAX_WORKERS = "2"
-      }
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.9"
-      deploy_version = "0.3.9"
+      build_version  = "0.3.8"
+      deploy_version = "0.3.8"
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"
@@ -149,8 +148,8 @@ locals {
     }
     "horizon-api-app" = {
       directory      = "horizon-api"
-      build_version  = "1.4.0"
-      deploy_version = "1.4.0"
+      build_version  = "1.1.2"
+      deploy_version = "1.1.2"
     }
     "kcc-webhook-cert-monitor" = {
       directory      = "kcc-webhook-cert-monitor"

@@ -21,7 +21,9 @@ RUN echo "deb http://security.debian.org/debian-security bookworm-security main"
     apt update -y && apt upgrade -y && \
     apt clean && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --upgrade pip
+# pip release from tools.pip.version in versions.yaml, passed as build-arg PIP_VERSION.
+ARG PIP_VERSION
+RUN pip install --no-cache-dir "pip==${PIP_VERSION}"
 
 WORKDIR /app
 
