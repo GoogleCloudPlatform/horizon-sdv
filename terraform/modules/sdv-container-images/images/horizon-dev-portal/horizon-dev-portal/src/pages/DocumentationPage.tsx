@@ -40,12 +40,7 @@ import {
   type PortalGuide,
 } from '../docs/catalog';
 import { loadBundledDoc, loadBundledManifest } from '../docs/bundleClient';
-import {
-  DEFAULT_DOCS_GIT_REF,
-  DEFAULT_DOCS_REPO_URL,
-  normalizeRepoPath,
-  resolveDocsRepo,
-} from '../docs/docLinks';
+import { normalizeRepoPath, resolveDocsRepo } from '../docs/docLinks';
 import { documentTitle, extractHeadings, type DocHeading } from '../docs/headings';
 import { DocMarkdown } from './DocMarkdown';
 
@@ -334,9 +329,9 @@ export function DocumentationPage() {
   const [load, setLoad] = useState<LoadState | null>(null);
   const horizonVersion = config.getString('horizonVersion', '');
   // Repository and branch the deployment is synced with (config.js, from scm_repo_url / scm_repo_branch).
-  // Unset, as under `npm run dev`, or refused by resolveDocsRepo: the public repository at main.
-  const docsRepoUrl = config.getString('docsRepoUrl', DEFAULT_DOCS_REPO_URL);
-  const docsGitRef = config.getString('docsGitRef', DEFAULT_DOCS_GIT_REF);
+  // Missing or empty stays empty, so resolveDocsRepo applies its one fallback: the public repository at main.
+  const docsRepoUrl = config.getString('docsRepoUrl', '');
+  const docsGitRef = config.getString('docsGitRef', '');
   const repo = useMemo(() => resolveDocsRepo(docsRepoUrl, docsGitRef), [docsRepoUrl, docsGitRef]);
 
   const exact = guideForPath(docPath);

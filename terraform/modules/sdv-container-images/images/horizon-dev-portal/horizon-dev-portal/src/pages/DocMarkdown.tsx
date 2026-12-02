@@ -324,6 +324,9 @@ function markdownComponents(
       if (resolved.kind === 'hash') {
         return <a href={`${pageHref}${resolved.hash}`}>{children}</a>;
       }
+      if (resolved.kind === 'plain') {
+        return <span>{resolved.path}</span>;
+      }
       if (resolved.kind === 'asset') {
         const { imagePath } = resolved;
         return (

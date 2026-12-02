@@ -103,6 +103,39 @@ function encodeRef(ref: string): string {
   return ref.split('/').map(encodeURIComponent).join('/');
 }
 
+/** Hosts whose file URL layout this builder knows. Anything else is shown as text. */
+function repoHost(repoUrl: string): 'github' | 'gitlab' | 'other' {
+  const host = new URL(repoUrl).hostname.toLowerCase();
+  if (host === 'github.com' || host.startsWith('github.')) {
+    return 'github';
+  }
+  if (host === 'gitlab.com' || host.startsWith('gitlab.')) {
+    return 'gitlab';
+  }
+  return 'other';
+}
+
+/**
+ * URL of a file or directory in `repo`. GitHub uses `/blob/` and `/tree/`; GitLab inserts `/-/`
+ * before those. Any other host returns null, and the caller shows the path as text.
+ */
+function externalRepoUrl(
+  repo: DocsRepo,
+  gitKind: 'blob' | 'tree',
+  gitPath: string,
+  hash: string
+): string | null {
+  const suffix = `${gitKind}/${encodeRef(repo.ref)}/${gitPath}${hash}`;
+  switch (repoHost(repo.url)) {
+    case 'github':
+      return `${repo.url}/${suffix}`;
+    case 'gitlab':
+      return `${repo.url}/-/${suffix}`;
+    default:
+      return null;
+  }
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -142,7 +175,8 @@ export type ResolvedHref =
   | { kind: 'doc'; path: string; hash: string }
   | { kind: 'hash'; hash: string }
   | { kind: 'asset'; imagePath: string }
-  | { kind: 'external'; url: string };
+  | { kind: 'external'; url: string }
+  | { kind: 'plain'; path: string };
 
 export function normalizeRepoPath(input: string): string {
   const parts: string[] = [];
@@ -170,8 +204,8 @@ function decodeSegment(value: string): string {
 /**
  * Map a Markdown link onto a bundled document, a bundled image, an in-page
  * anchor, or an external URL. Relative links to files we did not bundle open
- * the same path in `repo` at its ref: the repository and branch this
- * deployment is synced with, so the target matches the installed version.
+ * the same path in `repo` at its ref when the host is GitHub or GitLab. On any
+ * other host the path is returned as text.
  */
 export function resolveDocHref(
   fromRepoPath: string,
@@ -244,8 +278,9 @@ export function resolveDocHref(
     .map((segment) => encodeURIComponent(segment))
     .join('/');
   const gitKind = directory ? 'tree' : 'blob';
-  return {
-    kind: 'external',
-    url: `${repo.url}/${gitKind}/${encodeRef(repo.ref)}/${gitPath}${hash}`,
-  };
+  const url = externalRepoUrl(repo, gitKind, gitPath, hash);
+  if (url === null) {
+    return { kind: 'plain', path: joined.replace(/\/$/, '') };
+  }
+  return { kind: 'external', url };
 }
