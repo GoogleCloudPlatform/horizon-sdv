@@ -16,9 +16,8 @@
 # limitations under the License.
 
 # Desktop session entrypoint (horizon-session.service, runs as the workstation
-# user). Dispatches on DESKTOP from /etc/horizon-desktop.env to the profile in
-# /usr/local/lib/horizon-desktop/<desktop>/session.sh, which defines
-# desktop_session_start().
+# user). Starts a KDE Plasma 5.27 session on X11 with kwin_x11 (compositing off).
+# KWallet is disabled in favour of gnome-keyring (see /etc/xdg/kwalletrc).
 
 set -euo pipefail
 
@@ -29,25 +28,9 @@ source /google/scripts/desktop_utils.sh
 # shellcheck source=/dev/null
 source /google/scripts/keyring_setup.sh
 
-readonly HORIZON_DESKTOP_ENV="/etc/horizon-desktop.env"
-readonly HORIZON_DESKTOP_LIB="/usr/local/lib/horizon-desktop"
 # Read by log_event in common.sh.
 # shellcheck disable=SC2034
 SERVICE="horizon-session"
-
-# systemd passes the file via EnvironmentFile=; sourcing keeps manual runs working.
-load_desktop_env() {
-  if [[ -z "${DESKTOP:-}" && -r "${HORIZON_DESKTOP_ENV}" ]]; then
-    set -a
-    # shellcheck source=/dev/null
-    source "${HORIZON_DESKTOP_ENV}"
-    set +a
-  fi
-  if [[ -z "${DESKTOP:-}" ]]; then
-    log "error: DESKTOP is not set (expected in ${HORIZON_DESKTOP_ENV})."
-    exit 1
-  fi
-}
 
 setup_environment() {
   # No PAM login runs for this unit, so pick up the system locale here.
@@ -81,40 +64,33 @@ disable_blanking() {
 }
 
 # Second stage, inside the session bus: unlock the keyring first so autostart
-# applications never see a locked Secret Service, then hand over to the desktop.
+# applications never see a locked Secret Service, then hand over to Plasma.
 start_in_session_bus() {
-  local profile="${1}"
-
   setup_keyring || log "error: keyring initialization failed before desktop startup"
 
-  # shellcheck source=/dev/null
-  source "${profile}"
-  log_event SERVICE_READY "Starting ${DESKTOP} desktop" INFO DESKTOP="${DESKTOP}"
-  desktop_session_start
+  log_event SERVICE_READY "Starting KDE desktop" INFO
+  export XDG_CURRENT_DESKTOP="KDE"
+  export XDG_SESSION_DESKTOP="KDE"
+  export DESKTOP_SESSION="plasma"
+  export KDE_FULL_SESSION="true"
+  export KDE_SESSION_VERSION="5"
+  exec startplasma-x11
 }
 
 main() {
-  load_desktop_env
-
-  local profile="${HORIZON_DESKTOP_LIB}/${DESKTOP}/session.sh"
-  if [[ ! -r "${profile}" ]]; then
-    log "error: no session profile for DESKTOP=${DESKTOP} at ${profile}."
-    exit 1
-  fi
-
   if [[ "${1:-}" == "--in-session-bus" ]]; then
-    start_in_session_bus "${profile}"
-    log "error: desktop_session_start returned for ${DESKTOP}."
+    start_in_session_bus
+    log "error: startplasma-x11 returned."
     exit 1
   fi
 
-  log_event SERVICE_STARTING "Starting ${DESKTOP} desktop session" INFO DESKTOP="${DESKTOP}"
+  log_event SERVICE_STARTING "Starting KDE desktop session" INFO
   setup_environment
   wait_for_display 60
   disable_blanking
 
   # The unit runs without PAM, so there is no logind user bus; every session
-  # start gets its own bus, which Plasma and GNOME on X11 need.
+  # start gets its own bus, which Plasma needs.
   exec dbus-run-session -- "${BASH_SOURCE[0]}" --in-session-bus
 }
 

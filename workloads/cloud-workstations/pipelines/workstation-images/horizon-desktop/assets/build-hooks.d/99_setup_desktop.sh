@@ -19,23 +19,6 @@ set -euo pipefail
 
 # This hook triggers the centralized workstation configuration.
 
-# Prints the file manager .desktop file of the given desktop.
-file_manager_desktop_file() {
-  local apps_dir="${1}"
-  local -a candidates=()
-  case "${2}" in
-    kde) candidates=(org.kde.dolphin.desktop) ;;
-  esac
-
-  local candidate
-  for candidate in "${candidates[@]}"; do
-    if [[ -f "${apps_dir}/${candidate}" ]]; then
-      echo "${candidate}"
-      return 0
-    fi
-  done
-}
-
 main() {
   local apps_dir="/usr/share/applications"
 
@@ -49,13 +32,10 @@ main() {
     desktop_register_app "${apps_dir}/google-chrome.desktop" 10 false true
   fi
 
-  local desktop file_manager
-  desktop=$(desktop_current)
-  file_manager=$(file_manager_desktop_file "${apps_dir}" "${desktop}")
-  if [[ -n "${file_manager}" ]]; then
-    desktop_register_app "${apps_dir}/${file_manager}" 20 false true
+  if [[ -f "${apps_dir}/org.kde.dolphin.desktop" ]]; then
+    desktop_register_app "${apps_dir}/org.kde.dolphin.desktop" 20 false true
   else
-    echo "Warning: no file manager entry found for DESKTOP=${desktop}." >&2
+    echo "Warning: no file manager entry found (org.kde.dolphin.desktop)." >&2
   fi
 
   if [[ -f "${apps_dir}/org.gnome.Terminal.desktop" ]]; then

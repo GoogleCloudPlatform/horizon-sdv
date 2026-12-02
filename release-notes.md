@@ -379,7 +379,7 @@ limitations under the License. -->
 <p>Selkies is pinned to release 2.2.1 and its wheel is verified by checksum at build time.</p>
 </li>
 <li>
-<p>Desktop selection: KDE Plasma was chosen after comparing four desktops (Openbox with tint2, Xfce, KDE Plasma and GNOME on X11). Streaming and input defects were treated as gates. The image is built with the <code>DESKTOP</code> build argument, default <code>kde</code>.</p>
+<p>Desktop selection: KDE Plasma was chosen after comparing four desktops (Openbox with tint2, Xfce, KDE Plasma and GNOME on X11). Streaming and input defects were treated as gates. KDE Plasma is the only desktop in the image.</p>
 </li>
 <li>
 <p>Renamed for consistency: Jenkins job <code>Horizon GNOME</code> is now <code>Horizon Desktop</code>, <code>CLOUD_WS_HORIZON_GNOME_IMAGE_NAME</code> is now <code>CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME</code>, the image chain parameters <code>BUILD_HORIZON_GNOME</code> and <code>GNOME_IMAGE</code> are now <code>BUILD_HORIZON_DESKTOP</code> and <code>DESKTOP_IMAGE</code>, and the Argo image build parameters <code>buildGnome</code> and <code>gnomeImage</code> are now <code>buildDesktop</code> and <code>desktopImage</code>. Existing jobs or automation that pass the old names must be updated.</p>

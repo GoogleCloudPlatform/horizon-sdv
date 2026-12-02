@@ -19,8 +19,7 @@
 # Horizon desktop base image.
 # Bootable X11 desktop on Xtigervnc, streamed to the browser by Selkies behind
 # the preflight nginx, consuming horizon-preflight via BASE_IMAGE
-# (COPY --from=preflight-provider /export/ /). DESKTOP selects one profile from
-# desktops/ (packages, session, pinning and defaults).
+# (COPY --from=preflight-provider /export/ /). The desktop is KDE Plasma.
 # Upstream reference: sce-taid/cloud-workstations-custom-image-examples examples/images/gnome
 
 ARG GCP_REGION=us-central1
@@ -31,40 +30,17 @@ ARG ALPINE_VERSION=3.19
 # Published horizon-preflight image URI (Alpine /export/ provider).
 ARG BASE_IMAGE
 
-# Desktop profile under desktops/. Only kde is shipped.
-ARG DESKTOP=kde
-
 ###############################################################
-# Stage: asset-prep (Stage the selected profile, normalise modes)
+# Stage: asset-prep (Normalise asset modes)
 ###############################################################
 FROM alpine:${ALPINE_VERSION} AS asset-prep
-ARG DESKTOP
 COPY assets/ /assets/
-COPY desktops/ /desktops/
 # Build contexts can carry 0770/0660 modes (umask 007 checkouts), and the
 # desktop services read these files as the workstation user.
 RUN set -eu; \
-    case "${DESKTOP}" in \
-      kde) ;; \
-      *) echo "Unsupported DESKTOP '${DESKTOP}' (kde)" >&2; exit 1 ;; \
-    esac; \
-    profile="/desktops/${DESKTOP}"; \
-    for file in packages session.sh pinning.sh; do \
-      test -f "${profile}/${file}" || { echo "Missing ${profile}/${file}" >&2; exit 1; }; \
-    done; \
-    mkdir -p "/profile/rootfs/usr/local/lib/horizon-desktop/${DESKTOP}" /profile/rootfs/google/scripts/build/desktop_pinning; \
-    if [ -d "${profile}/rootfs" ]; then cp -a "${profile}/rootfs/." /profile/rootfs/; fi; \
-    if [ -d "${profile}/build-hooks.d" ]; then \
-      mkdir -p /profile/rootfs/build-hooks.d && cp -a "${profile}/build-hooks.d/." /profile/rootfs/build-hooks.d/; \
-    fi; \
-    cp "${profile}/session.sh" "/profile/rootfs/usr/local/lib/horizon-desktop/${DESKTOP}/session.sh"; \
-    cp "${profile}/pinning.sh" "/profile/rootfs/google/scripts/build/desktop_pinning/${DESKTOP}.sh"; \
-    sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "${profile}/packages" > /profile/packages; \
-    for tree in /assets /profile; do \
-      find "${tree}" -type d -exec chmod 755 {} +; \
-      find "${tree}" -type f -exec chmod 644 {} +; \
-      find "${tree}" -type f -name '*.sh' -exec chmod 755 {} +; \
-    done; \
+    find /assets -type d -exec chmod 755 {} +; \
+    find /assets -type f -exec chmod 644 {} +; \
+    find /assets -type f -name '*.sh' -exec chmod 755 {} +; \
     chmod 755 /assets/usr/local/bin/*
 
 ###############################################################
@@ -80,7 +56,6 @@ FROM ${GCP_REGION}-docker.pkg.dev/cloud-workstations-images/predefined/base:${CW
 ARG DEBIAN_FRONTEND=noninteractive
 ARG GCP_REGION
 ARG CWS_BASE_IMAGE_TAG
-ARG DESKTOP
 ARG INSTALL_GEMINI_CLI=true
 ARG INSTALL_AGENT_DEVELOPMENT_KIT_PYTHON=true
 ARG INSTALL_ANTIGRAVITY_AGENT=true
@@ -104,9 +79,12 @@ ARG BASE_PKGS="apt-transport-artifact-registry curl dbus-user-session dbus-x11 g
 # X server plus the tools and libraries Selkies and pixelflux use at runtime
 # (xrandr, cvt, xdotool, GBM, pixman, xkbcommon).
 ARG DISPLAY_PKGS="libegl-mesa0 libegl1 libgbm1 libgl1-mesa-dri libglx-mesa0 libpixman-1-0 libxkbcommon0 python3-venv tigervnc-standalone-server x11-utils x11-xserver-utils xcvt xdotool"
-# gnome-terminal is the terminal on every desktop (06_terminal_profile.sh).
+# gnome-terminal is the terminal (06_terminal_profile.sh).
 ARG GUI_PKGS="adwaita-icon-theme at-spi2-core dconf-cli fonts-dejavu fonts-liberation fonts-noto-color-emoji fonts-ubuntu gnome-terminal xdg-utils"
 ARG CHROME_PKGS="google-chrome-stable"
+# KDE Plasma 5.27 on X11. Installed without recommends, so sddm, plasma-welcome,
+# powerdevil, kscreen and discover stay out.
+ARG DESKTOP_PKGS="kde-plasma-desktop kwin-x11 plasma-workspace polkit-kde-agent-1 dolphin kio-extras systemsettings kde-cli-tools breeze"
 ARG ADK_PKGS="pipx python3-venv"
 # Horizon gemini-mcp-agent runtime deps (Ubuntu Noble packages).
 ARG HORIZON_PKGS="python3-requests python3-dotenv"
@@ -119,16 +97,14 @@ ARG DOCKER_PKG_PATTERN="^(containerd|docker|libnvidia-container|nvidia-container
 # Base image apt sources for the removed Docker and NVIDIA container repositories.
 ARG REMOVED_REPO_PATTERN="download\.docker\.com|nvidia\.github\.io"
 
-# Early copy of APT configuration (keys, sources) and the profile package list.
+# Early copy of APT configuration (keys, sources).
 COPY --from=asset-prep /assets/etc/apt/sources.list.d/* /etc/apt/sources.list.d/
 COPY --from=asset-prep /assets/etc/apt/keyrings/* /etc/apt/keyrings/
-COPY --from=asset-prep /profile/packages /tmp/desktop-packages
 
 # Install and configure core system components (X server, desktop, Chrome, etc.)
 # The base image's own 000_configure-docker.sh startup hook runs a blocking
 # "service docker restart" on GPU hosts and deadlocks boot, so it goes with Docker.
-RUN DESKTOP_PKGS="$(xargs < /tmp/desktop-packages)"; \
-    INSTALL_PKGS="$BASE_PKGS $DISPLAY_PKGS $GUI_PKGS $CHROME_PKGS $HORIZON_PKGS $DESKTOP_PKGS"; \
+RUN INSTALL_PKGS="$BASE_PKGS $DISPLAY_PKGS $GUI_PKGS $CHROME_PKGS $HORIZON_PKGS $DESKTOP_PKGS"; \
     if [ "$INSTALL_AGENT_DEVELOPMENT_KIT_PYTHON" = "true" ]; then \
       INSTALL_PKGS="$INSTALL_PKGS $ADK_PKGS"; \
     fi; \
@@ -153,7 +129,7 @@ RUN DESKTOP_PKGS="$(xargs < /tmp/desktop-packages)"; \
     rm -rf /usr/lib/update-notifier/ && \
     apt-get autoremove -y && \
     apt-get clean && \
-    rm -rf /var/lib/apt/lists/* /tmp/desktop-packages
+    rm -rf /var/lib/apt/lists/*
 
 # Selkies in its own venv so its pinned pixelflux/pcmflux never touch system Python.
 RUN set -eu; \
@@ -169,9 +145,8 @@ RUN set -eu; \
     fi; \
     ln -sfn /opt/selkies/bin/selkies /usr/local/bin/selkies
 
-# Merge remaining assets and the selected desktop profile into the container.
+# Merge remaining assets into the container.
 COPY --from=asset-prep /assets/ /
-COPY --from=asset-prep /profile/rootfs/ /
 
 # Pull in modular preflight assets and logic.
 RUN rm -rf /var/www/html/*
@@ -180,7 +155,6 @@ COPY --from=preflight-provider /export/ /
 # Bake build-time defaults into the environment for the hooks and entrypoint.
 ARG HORIZON_DOMAIN
 ARG GOOGLE_CLOUD_PROJECT
-ENV DESKTOP="${DESKTOP}"
 # The GPU driver mount only carries the OpenGL/EGL, display and NVENC libraries
 # when these capabilities are requested.
 ENV NVIDIA_DRIVER_CAPABILITIES="compute,utility,graphics,display,video"
@@ -196,7 +170,6 @@ ENV HORIZON_MCP_LIB="/usr/local/lib/horizon-mcp" \
 
 # systemd units do not inherit the container ENV; the desktop units read this file.
 RUN printf '%s\n' \
-      "DESKTOP=${DESKTOP}" \
       "DISPLAY=:1" \
       "XDG_RUNTIME_DIR=/run/user/1000" \
       "NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES}" \
@@ -234,24 +207,17 @@ RUN if [ "$INSTALL_ANTIGRAVITY_AGENT" = "true" ]; then \
     fi && \
     rm -rf /tmp/install-antigravity-agent.sh /tmp/icon
 
-# Fail the build, not the boot, when the display stack or the profile is incomplete.
+# Fail the build, not the boot, when the display stack or the desktop is incomplete.
 RUN set -eu; \
-    for bin in Xtigervnc xdpyinfo xrandr xset xdotool cvt dbus-run-session gnome-keyring-daemon gnome-terminal nginx nft selkies; do \
+    for bin in Xtigervnc xdpyinfo xrandr xset xdotool cvt dbus-run-session gnome-keyring-daemon gnome-terminal nginx nft selkies \
+      startplasma-x11 plasmashell kwin_x11 ksmserver dolphin; do \
       command -v "${bin}" >/dev/null || { echo "Missing binary: ${bin}" >&2; exit 1; }; \
     done; \
     test -x /usr/local/bin/google-chrome-stable; \
     test -x /usr/bin/google-chrome-stable; \
     test -x /usr/bin/google-chrome-stable.real; \
     /opt/selkies/bin/python -c 'import selkies, pixelflux'; \
-    test -r /etc/horizon-desktop.env; \
-    session="/usr/local/lib/horizon-desktop/${DESKTOP}/session.sh"; \
-    test -r "${session}"; \
-    test -r "/google/scripts/build/desktop_pinning/${DESKTOP}.sh"; \
-    desktop_bins="$(bash -c '. "$1"; echo "${DESKTOP_BINARIES[*]}"' _ "${session}")"; \
-    test -n "${desktop_bins}"; \
-    for bin in ${desktop_bins}; do \
-      command -v "${bin}" >/dev/null || { echo "Missing ${DESKTOP} binary: ${bin}" >&2; exit 1; }; \
-    done
+    test -r /etc/horizon-desktop.env
 
 # Entrypoint hands over execution to start_systemd.sh for final initialization.
 ENTRYPOINT ["/google/scripts/entrypoint.sh"]
