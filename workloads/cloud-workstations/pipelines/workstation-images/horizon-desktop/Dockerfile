@@ -67,7 +67,6 @@ ARG ANTIGRAVITY_2_TARBALL_SHA256=a6ba77046f92aa1ce21d8a0c67495471af4c2be11ba624e
 # Must match the selkies pin in selkies-requirements.txt.
 ARG SELKIES_VERSION=2.2.1
 
-ARG CURL_OPTS="-fsSL --retry 3 --connect-timeout 10 --max-time 300"
 ARG DPKG_OPTS="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 ARG APT_OPTS="-y --no-install-recommends"
 
