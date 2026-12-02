@@ -177,6 +177,6 @@ Google OAuth2 credentials provide Single Sign-On (SSO) via Keycloak across all H
 ### Step 6.3: Store Client Secret in GCP Secret Manager (after deployment)
 Terraform creates `keycloak-idp-client-secret` as a placeholder and does not overwrite later versions. Add the real value as a new version:
 ```bash
-printf '%s' '<CLIENT_SECRET>' | gcloud secrets versions add keycloak-idp-client-secret --data-file=- --project=<GCP_PROJECT_ID>
+printf '%s' '<CLIENT_SECRET>' | base64 -w0 | gcloud secrets versions add keycloak-idp-client-secret --data-file=- --project=<GCP_PROJECT_ID>
 ```
 This is storage only. Keycloak's Google login uses the Client ID and Client Secret entered in the Keycloak UI ([04_post_deployment_setup.md §3.2](./04_post_deployment_setup.md#32-configure-google-identity-provider)).
