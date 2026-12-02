@@ -150,7 +150,7 @@ One set of secrets is created per sub-environment. All secret IDs are prefixed w
 
 | Secret Key                | GCP Secret ID                                      | Value source                    | Accessible by (namespace / SA)                  |
 |---------------------------|----------------------------------------------------|---------------------------------|--------------------------------------------------|
-| `keycloak_idp_client`     | `<env>-keycloak-idp-client-secret`                 | Placeholder (`dummy`)           | `<env>-keycloak / keycloak-sa`                  |
+| `keycloak_idp_client`     | `<env>-keycloak-idp-client-secret`                 | Placeholder (`base64 of dummy`)           | `<env>-keycloak / keycloak-sa`                  |
 | `argocd_admin`            | `<env>-argocd-admin-password-b64`                  | Auto-generated (bcrypt + b64)   | `<env>-argocd / argocd-sa`                      |
 | `jenkins_admin`           | `<env>-jenkins-admin-password-b64`                 | Auto-generated (b64)            | `<env>-jenkins / jenkins-sa`                    |
 | `keycloak_admin`          | `<env>-keycloak-admin-password-b64`                | From `keycloak_admin_password`  | `<env>-keycloak / keycloak-sa`                  |
