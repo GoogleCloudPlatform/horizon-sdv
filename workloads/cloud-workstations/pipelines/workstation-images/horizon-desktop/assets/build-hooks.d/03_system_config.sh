@@ -17,8 +17,6 @@
 
 set -euo pipefail
 
-readonly RELEASE_UPGRADER_CHECK="/usr/lib/ubuntu-release-upgrader/check-new-release-gtk"
-
 configure_system() {
   echo "Configuring system settings..."
 
@@ -37,11 +35,6 @@ configure_system() {
   fi
   if [[ -n "${schema_compiler}" && -d /usr/share/glib-2.0/schemas ]]; then
     "${schema_compiler}" /usr/share/glib-2.0/schemas
-  fi
-
-  # Only the GNOME desktop pulls in the release upgrader.
-  if [[ -f "${RELEASE_UPGRADER_CHECK}" ]]; then
-    chmod -x "${RELEASE_UPGRADER_CHECK}"
   fi
 }
 

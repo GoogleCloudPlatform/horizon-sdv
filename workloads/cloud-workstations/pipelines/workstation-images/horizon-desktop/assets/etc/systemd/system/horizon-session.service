@@ -35,3 +35,6 @@ ExecStart=/google/scripts/horizon_session.sh
 # Logging out of the desktop ends the session; start a fresh one.
 Restart=always
 RestartSec=3
+# Back off to 30s on repeated failures instead of restarting every few seconds.
+RestartSteps=5
+RestartMaxDelaySec=30

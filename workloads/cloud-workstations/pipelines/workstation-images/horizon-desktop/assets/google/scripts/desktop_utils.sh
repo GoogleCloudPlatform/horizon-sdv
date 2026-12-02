@@ -49,6 +49,7 @@ wait_for_display() {
   until display_ready; do
     if (( elapsed >= timeout )); then
       # If we time out, we proceed anyway as a best-effort fallback.
+      echo "warning: X display ${DISPLAY} not ready after ${timeout}s; continuing." >&2
       break
     fi
     sleep "${DESKTOP_POLL_INTERVAL}"

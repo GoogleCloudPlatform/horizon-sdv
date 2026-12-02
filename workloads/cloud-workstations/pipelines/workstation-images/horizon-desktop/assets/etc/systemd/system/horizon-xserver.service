@@ -33,3 +33,6 @@ ExecStart=/google/scripts/horizon_xserver.sh start
 ExecStartPost=/google/scripts/horizon_xserver.sh wait-ready
 Restart=always
 RestartSec=2
+# Back off to 30s on repeated failures instead of restarting every few seconds.
+RestartSteps=5
+RestartMaxDelaySec=30

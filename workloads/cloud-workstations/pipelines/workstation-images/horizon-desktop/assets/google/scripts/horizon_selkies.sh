@@ -32,11 +32,15 @@ main() {
 
   wait_for_display 60
 
+  # NVENC needs libnvidia-encode from the driver mount, which 005_setup-nvidia.sh
+  # registers with the loader. Without it Selkies would crash-loop on h264enc.
   local encoder="jpeg"
   if [[ -e /dev/nvidia0 ]]; then
-    encoder="h264enc"
-    # Cloud Workstations mounts the NVIDIA driver (incl. libnvidia-encode) here, off the loader path.
-    export LD_LIBRARY_PATH="/var/lib/nvidia/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+    if /sbin/ldconfig -p | grep -q 'libnvidia-encode\.so\.1'; then
+      encoder="h264enc"
+    else
+      log "warning: NVIDIA GPU present but libnvidia-encode.so.1 is not loadable; using jpeg."
+    fi
   fi
 
   log "Starting Selkies on ${SELKIES_HOST:-127.0.0.1}:${SELKIES_PORT:-8081}${subfolder} (display ${DISPLAY}, encoder ${encoder})..."

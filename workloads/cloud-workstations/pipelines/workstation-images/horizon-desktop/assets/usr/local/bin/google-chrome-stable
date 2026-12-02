@@ -22,8 +22,6 @@ set -euo pipefail
 source /google/scripts/common.sh
 
 CHROME_FLAGS=(
-  "--no-sandbox"
-  "--test-type"
   "--no-first-run"
   "--no-default-browser-check"
   "--disable-dev-shm-usage"

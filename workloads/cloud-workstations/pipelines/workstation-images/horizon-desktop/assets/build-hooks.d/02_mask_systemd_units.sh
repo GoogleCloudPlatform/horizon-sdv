@@ -22,6 +22,8 @@ set -euo pipefail
 # before systemd init (preflight advertises SUPPORTED_PROTOCOLS=HTTP,SSH), so
 # Ubuntu 24.04's socket-activated ssh.socket collides on port 22 and leaves
 # systemd in degraded state unless masked.
+# rpcbind comes with the base image's nfs-common and would listen on port 111;
+# nothing in the workstation uses NFS.
 # These masks are created here at build time rather than committed as
 # symlinks in the repo, because Argo CD blocks out-of-bounds symlinks
 # (any symlink resolving to a target outside the repo, e.g. -> /dev/null)
@@ -30,6 +32,8 @@ set -euo pipefail
 MASK_UNITS=(
   "getty@tty1.service"
   "ldconfig.service"
+  "rpcbind.service"
+  "rpcbind.socket"
   "ssh.socket"
   "systemd-modules-load.service"
 )

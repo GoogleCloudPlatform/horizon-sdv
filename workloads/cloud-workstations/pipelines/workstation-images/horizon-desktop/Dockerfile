@@ -64,12 +64,8 @@ ARG ANTIGRAVITY_2_INSTALL_MODE=tarball
 ARG ANTIGRAVITY_2_TARBALL_URL=https://storage.googleapis.com/antigravity-public/antigravity-hub/2.2.1-5287492581195776/linux-x64/Antigravity.tar.gz
 ARG ANTIGRAVITY_2_TARBALL_SHA256=a6ba77046f92aa1ce21d8a0c67495471af4c2be11ba624e5d935821969b20989
 # Selkies is pinned to the latest stable 2.x release instead of a pre-release.
-# The wheel itself is pure Python, but its pinned pixelflux dependency bundles
-# GPL-2.0-or-later libx264 and libx265 (linked, not optional, whatever
-# encoder is selected); recorded for the licence review and SBOM.
+# Must match the selkies pin in selkies-requirements.txt.
 ARG SELKIES_VERSION=2.2.1
-ARG SELKIES_WHEEL_URL=https://files.pythonhosted.org/packages/40/33/ece2923d078b414bed7c1e74e15ba83be34f77ecfc5092d58103bda3f210/selkies-2.2.1-py3-none-any.whl
-ARG SELKIES_SHA256=18503b5c1491a04194f0a45fa10c547ffe5b4a24f33496ce5d56e97370a6a3cd
 
 ARG CURL_OPTS="-fsSL --retry 3 --connect-timeout 10 --max-time 300"
 ARG DPKG_OPTS="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
@@ -123,22 +119,19 @@ RUN INSTALL_PKGS="$BASE_PKGS $DISPLAY_PKGS $GUI_PKGS $CHROME_PKGS $HORIZON_PKGS 
     apt-mark hold ${HOLD_PKGS} && \
     apt-get install ${APT_OPTS} ${DPKG_OPTS} $INSTALL_PKGS && \
     dpkg-divert --add --rename --divert /usr/bin/google-chrome-stable.real /usr/bin/google-chrome-stable && \
-    apt-get remove -y gnome-initial-setup && \
     apt-get remove -y --purge cloud-init && \
-    rm -f /etc/xdg/autostart/update-notifier.desktop && \
+    rm -f /etc/xdg/autostart/update-notifier.desktop /etc/xdg/autostart/kaccess.desktop && \
     rm -rf /usr/lib/update-notifier/ && \
     apt-get autoremove -y && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
 # Selkies in its own venv so its pinned pixelflux/pcmflux never touch system Python.
+COPY selkies-requirements.txt /tmp/selkies-requirements.txt
 RUN set -eu; \
-    wheel="/tmp/$(basename "${SELKIES_WHEEL_URL}")"; \
-    curl ${CURL_OPTS} -o "${wheel}" "${SELKIES_WHEEL_URL}"; \
-    echo "${SELKIES_SHA256}  ${wheel}" | sha256sum -c -; \
     python3 -m venv /opt/selkies; \
-    /opt/selkies/bin/pip install --no-cache-dir "${wheel}"; \
-    rm -f "${wheel}"; \
+    /opt/selkies/bin/pip install --no-cache-dir --require-hashes -r /tmp/selkies-requirements.txt; \
+    rm -f /tmp/selkies-requirements.txt; \
     installed="$(/opt/selkies/bin/pip show selkies | sed -n 's/^Version: //p')"; \
     if [ "${installed}" != "${SELKIES_VERSION}" ]; then \
       echo "Selkies ${installed} installed, expected ${SELKIES_VERSION}" >&2; exit 1; \

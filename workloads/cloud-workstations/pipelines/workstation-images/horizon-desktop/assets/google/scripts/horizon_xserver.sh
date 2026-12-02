@@ -15,7 +15,7 @@
 # limitations under the License.
 
 # Headless X server for the desktop session. Selkies captures this display and
-# injects input into it; the VNC listener is bound to localhost and unused.
+# injects input into it. The VNC listener has no authentication, so it is off.
 # Usage: horizon_xserver.sh [start|cleanup|wait-ready]
 
 set -euo pipefail
@@ -59,6 +59,7 @@ start() {
   exec Xtigervnc ":${DISPLAY_NUMBER}" \
     -geometry 1920x1080 \
     -depth 24 \
+    -rfbport -1 \
     -localhost yes \
     -SecurityTypes None
 }

@@ -32,3 +32,6 @@ WorkingDirectory=~
 ExecStart=/google/scripts/horizon_selkies.sh
 Restart=always
 RestartSec=2
+# Back off to 30s on repeated failures instead of restarting every few seconds.
+RestartSteps=5
+RestartMaxDelaySec=30
