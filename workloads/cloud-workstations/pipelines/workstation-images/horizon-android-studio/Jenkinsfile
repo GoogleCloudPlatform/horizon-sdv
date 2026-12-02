@@ -44,6 +44,7 @@ pipeline {
           cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
         labels:
           cloud_ws_horizon_android_studio_build_pod: "true"
+          aaos_pod: "true"
       spec:
         tolerations:
           - key: workloadType
@@ -56,24 +57,6 @@ pipeline {
             - labelSelector:
                 matchExpressions:
                 - key: aaos_pod
-                  operator: Exists
-              namespaceSelector: {}
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchExpressions:
-                - key: cloud_ws_horizon_asfp_build_pod
-                  operator: Exists
-              namespaceSelector: {}
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchExpressions:
-                - key: cloud_ws_horizon_android_studio_build_pod
-                  operator: Exists
-              namespaceSelector: {}
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchExpressions:
-                - key: cloud_ws_horizon_gnome_build_pod
                   operator: Exists
               namespaceSelector: {}
               topologyKey: kubernetes.io/hostname

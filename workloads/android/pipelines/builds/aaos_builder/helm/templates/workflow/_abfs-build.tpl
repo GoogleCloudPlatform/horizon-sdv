@@ -28,6 +28,9 @@ currentBuild.currentResult.
 
 {{- define "aaos-builder.template.abfs-build" -}}
 - name: abfs-build
+  metadata:
+    labels:
+      aaos_abfs_pod: "true"
   inputs:
     parameters:
       - name: sdkAndroidVersion

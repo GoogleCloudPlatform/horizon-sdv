@@ -21,6 +21,9 @@ Dependencies: requires init and compute-vars output.
 
 {{- define "aaos-builder.template.build" -}}
 - name: build
+  metadata:
+    labels:
+      aaos_pod: "true"
   inputs:
     parameters:
       - name: sdkAndroidVersion

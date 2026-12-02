@@ -99,6 +99,7 @@ def call(Map config = [:]) {
                 matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
       containers:
       - name: builder

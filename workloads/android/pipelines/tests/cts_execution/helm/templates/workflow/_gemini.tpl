@@ -22,7 +22,13 @@ Description:
 {{- $root := . }}
 {{- $mono := include "cts-execution.pipelineMonorepoPath" $root }}
     - name: prepare-gemini-cts
-{{- include "cts-execution.pipelineWorkspacePodSpecPatch" $root }}
+      podSpecPatch: |
+{{- if eq (include "cts-execution.useSharedPipelineWorkspaceVolume" $root) "true" }}
+{{ include "cts-execution.podAffinitySameWorkflow" $root | nindent 8 }}
+{{ else }}
+        affinity:
+{{ end }}
+{{ include "cts-execution.aaosPodAntiAffinity" $root | nindent 10 }}
       inputs:
         parameters:
           - name: buildNumber
@@ -105,6 +111,7 @@ Description:
             optional: true
       podSpecPatch: |
 {{ include "cts-execution.podAffinitySameWorkflow" $root | nindent 8 }}
+{{ include "cts-execution.aaosPodAntiAffinity" $root | nindent 10 }}
 {{- if or $root.Values.spec.runPodLabels $root.Values.spec.runPodAnnotations }}
       metadata:
 {{- if $root.Values.spec.runPodLabels }}

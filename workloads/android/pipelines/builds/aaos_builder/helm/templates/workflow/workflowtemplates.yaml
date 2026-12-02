@@ -149,8 +149,6 @@ spec:
         # so the autoscaler must leave it alone; the Jenkins job sets this to
         # "false" for the same reason.
         cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
-      labels:
-        aaos_abfs_pod: "true"
     nodeSelector:
       workloadLabel: android-abfs-build
       # The COS build pool carries the same workloadLabel and taint. Pin to the
@@ -167,8 +165,6 @@ spec:
     metadata:
       annotations:
         cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
-      labels:
-        aaos_pod: "true"
     nodeSelector:
       workloadLabel: android
     tolerations:

@@ -372,7 +372,13 @@ spec:
             _wf="${WF_NAME}"
             printf '%s' "${_base%/}/$(date +%Y-%m-%d-%H%M%S)_${_wf}" > /tmp/resolved-staging-uri.txt
     - name: run-cvd-ephemeral-gce
-{{- include "cvd-launcher.pipelineWorkspacePodSpecPatch" $root }}
+      podSpecPatch: |
+{{- if eq (include "cvd-launcher.useSharedPipelineWorkspaceVolume" $root) "true" }}
+{{ include "cvd-launcher.podAffinitySameWorkflow" $root | nindent 8 }}
+{{ else }}
+        affinity:
+{{ end }}
+{{ include "cvd-launcher.aaosPodAntiAffinity" $root | nindent 10 }}
       inputs:
         parameters:
           - name: instanceTemplateName
