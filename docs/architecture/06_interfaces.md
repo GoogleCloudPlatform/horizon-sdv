@@ -64,7 +64,7 @@ Submissions record where they came from in the `horizon-sdv.io/submitted-from` l
 
 The submitter comes from the caller's verified access token, never from the request. Horizon API sets the `submittedBy` parameter to the token's `preferred_username`, and records the token subject (`sub`) as the workflow owner in the `horizon-sdv.io/submitted-by` annotation. Every sensor also stores the username in the `horizon-sdv.io/submitted-by-name` annotation; it is for display only and never decides access. A `submittedBy` parameter or `X-Horizon-Submitted-By` header sent by the client is ignored. The exception is a service account with the `horizon-api` client role `impersonate`: it may name a user in either of them, so a pipeline can attribute a run to a person, and the owner stays the service account. The running, history and detail responses return the owner as `owner`, and `startedBy` as the name to display: the `submitted-by-name` annotation, else the `submittedBy` parameter, else the owner.
 
-Horizon API is the only way to start a run. It hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets only Horizon API and Argo Events reach the webhook; it applies even when `config.enableNetworkPolicies` is false.
+Horizon API hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets any pod in the Horizon API and Argo Events namespaces reach that webhook on port 12000, and it applies even when `config.enableNetworkPolicies` is false. A signed-in member of `developers` or `administrators` can also start a run from the Argo Workflows server, which creates the Workflow directly.
 
 ## Module Manager endpoints
 
