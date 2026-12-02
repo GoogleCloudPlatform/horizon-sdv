@@ -204,6 +204,13 @@ func (r *WorkstationConfigReconciler) reconcileCreateOrUpdate(ctx context.Contex
 			if gce.EnableNestedVirtualization != nil {
 				gceMap["enableNestedVirtualization"] = *gce.EnableNestedVirtualization
 			}
+			if len(gce.Accelerators) > 0 {
+				accels := make([]interface{}, 0, len(gce.Accelerators))
+				for _, a := range gce.Accelerators {
+					accels = append(accels, map[string]interface{}{"type": a.Type, "count": a.Count})
+				}
+				gceMap["accelerators"] = accels
+			}
 			if gce.PoolSize != nil {
 				gceMap["poolSize"] = *gce.PoolSize
 			} else {

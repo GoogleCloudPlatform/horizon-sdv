@@ -38,7 +38,7 @@ Start and stop are not fields. The `cws-user-start-workstation` and `cws-user-st
 | `clusterRef` | Config Connector `parentRef`. The parent name is the Horizon cluster name. |
 | `displayName`, `idleTimeout`, `runningTimeout`, `replicaZones`, `resourceID` | Config Connector, when set |
 | `container` | Config Connector. Copied fields: `image`, `command`, `args`, `env`, `runAsUser`, `workingDir`. |
-| `host.gceInstance` | Config Connector. Copied fields: `machineType`, `bootDiskSizeGB`, `serviceAccountScopes`, `disablePublicIPAddresses`, `enableNestedVirtualization`, `poolSize`, `tags`, `shieldedInstanceConfig`, `confidentialInstanceConfig`. |
+| `host.gceInstance` | Config Connector. Copied fields: `machineType`, `bootDiskSizeGB`, `serviceAccountScopes`, `disablePublicIPAddresses`, `enableNestedVirtualization`, `accelerators`, `poolSize`, `tags`, `shieldedInstanceConfig`, `confidentialInstanceConfig`. |
 | Host VM service account | Config Connector `serviceAccountRef`. The controller always sets `gke-cws-host-vm-sa`. It is not a Horizon spec field. `poolSize` is `0` when unset. |
 | `persistentDirectories` | Config Connector. Copied fields: `mountPath`, and on `gcePD`: `diskType`, `fsType`, `reclaimPolicy`, `sizeGB`, `sourceSnapshot`. |
 | `readinessChecks`, `encryptionKey`, `labels`, `annotations` | Config Connector, when set |

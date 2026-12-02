@@ -702,6 +702,7 @@ parse_config_inputs() {
   P_NO_PUBLIC_IP=$(param_bool hostDisablePublicIpAddresses true)
   P_NO_SSH=$(param_bool hostDisableSsh true)
   P_NESTED=$(param_bool hostEnableNestedVirtualization false)
+  P_GPU=$(param_bool hostEnableGpu false)
   P_PD_REQUIRED=$(param_bool pdRequired false)
   P_PD_MOUNT=$(param_str pdMountPath /home)
   P_PD_FS=$(param_str pdFsType "")
@@ -730,6 +731,9 @@ parse_config_inputs() {
 # The snapshot rule is checked on the user input, so a snapshot works once pdFsType and pdSizeGb are blank.
 check_config_rules() {
   local pd_size=${P_PD_SIZE/null/200}
+  if [[ "$P_GPU" == true && "$P_MACHINE" != n1-* ]]; then
+    log_error "hostEnableGpu needs an N1 host machine type, for example n1-standard-8, got hostMachineType '${P_MACHINE}'."
+  fi
   if [[ -n "$P_PD_SNAPSHOT" && ( -n "$P_PD_FS" || "$P_PD_SIZE" != null ) ]]; then
     log_error "If a Persistent disk 'source snapshot' is set then 'file system type' or 'disk size' cannot be specified."
   fi
@@ -757,7 +761,7 @@ config_spec() {
     --arg mode "$1" --arg cluster "$CWS_CLUSTER_ID" --arg project "$CWS_PROJECT_ID" \
     --arg image "$P_IMAGE" --argjson idle "$P_IDLE" --argjson running "$P_RUNNING" --argjson zones "$P_ZONES" \
     --arg machine "$P_MACHINE" --argjson pool "$P_POOL" --argjson boot "$P_BOOT" \
-    --argjson noPublicIp "$P_NO_PUBLIC_IP" --argjson noSsh "$P_NO_SSH" --argjson nested "$P_NESTED" \
+    --argjson noPublicIp "$P_NO_PUBLIC_IP" --argjson noSsh "$P_NO_SSH" --argjson nested "$P_NESTED" --argjson gpu "$P_GPU" \
     --argjson pdRequired "$P_PD_REQUIRED" --arg pdMount "$P_PD_MOUNT" --arg pdFs "$P_PD_FS" --arg pdDisk "$P_PD_DISK" \
     --argjson pdSize "$P_PD_SIZE" --arg pdReclaim "$P_PD_RECLAIM" --arg pdSnapshot "$P_PD_SNAPSHOT" \
     --argjson edRequired "$P_ED_REQUIRED" --arg edMount "$P_ED_MOUNT" --arg edDisk "$P_ED_DISK" \
@@ -776,13 +780,13 @@ config_spec() {
         + unless_empty("env"; $env)
         + (if $user != null then {runAsUser: $user} else {} end)
       ),
-      host: {gceInstance: {
+      host: {gceInstance: ({
         machineType: $machine,
         poolSize: $pool,
         bootDiskSizeGB: $boot,
         disablePublicIPAddresses: $noPublicIp,
         enableNestedVirtualization: $nested
-      }},
+      } + (if $gpu then {accelerators: [{type: "nvidia-tesla-t4", count: 1}]} else {} end))},
       disableSsh: $noSsh,
       allowedPorts: $ports,
       admins: $admins
@@ -816,7 +820,7 @@ config_update_patch() {
     .spec as $current
     | ($current
         | del(.idleTimeout, .runningTimeout, .container, .persistentDirectories, .ephemeralDirectories, .disableSsh, .allowedPorts, .admins)
-        | .host.gceInstance = ((.host.gceInstance // {}) | del(.machineType, .poolSize, .bootDiskSizeGB, .disablePublicIPAddresses, .enableNestedVirtualization))
+        | .host.gceInstance = ((.host.gceInstance // {}) | del(.machineType, .poolSize, .bootDiskSizeGB, .disablePublicIPAddresses, .enableNestedVirtualization, .accelerators))
       ) * $managed
     | {spec: merge_patch($current; .)}'
 }
@@ -838,6 +842,7 @@ config_details() {
       host_disable_public_ip_addresses: $s.host.gceInstance.disablePublicIPAddresses,
       host_disable_ssh: $s.disableSsh,
       host_enable_nested_virtualization: $s.host.gceInstance.enableNestedVirtualization,
+      host_gpu: (($s.host.gceInstance.accelerators // []) | length > 0),
       pd_required: ($pd != null),
       pd_mount_path: $pd.mountPath,
       pd_fs_type: $pd.gcePD.fsType,

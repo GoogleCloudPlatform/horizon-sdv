@@ -77,6 +77,10 @@ configParameters:
     value: "false"
     enum: ["true", "false"]
     description: "true = nested virtualization (N1/N2 machine types only)."
+  - name: hostEnableGpu
+    value: "false"
+    enum: ["true", "false"]
+    description: "true = attach one NVIDIA T4 GPU to the host VM. Needs an N1 machine type, e.g. n1-standard-8. The T4 may not be available in every region or zone."
   - name: pdRequired
     value: "false"
     enum: ["true", "false"]

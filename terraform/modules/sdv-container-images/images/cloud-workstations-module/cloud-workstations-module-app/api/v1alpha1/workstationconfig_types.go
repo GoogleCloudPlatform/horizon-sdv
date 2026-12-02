@@ -90,6 +90,15 @@ type ConfidentialInstanceConfig struct {
 	EnableConfidentialCompute *bool `json:"enableConfidentialCompute,omitempty"`
 }
 
+// AcceleratorConfig defines a GPU attached to the workstation VM.
+type AcceleratorConfig struct {
+	// Type is the accelerator type (e.g. nvidia-tesla-t4).
+	Type string `json:"type"`
+
+	// Count is the number of accelerators of this type.
+	Count int64 `json:"count"`
+}
+
 // GceInstanceConfig defines Compute Engine instance settings.
 type GceInstanceConfig struct {
 	// MachineType is the GCE machine type (e.g. e2-standard-4).
@@ -111,6 +120,11 @@ type GceInstanceConfig struct {
 	// EnableNestedVirtualization enables nested virtualization for VM-in-VM workloads.
 	// +optional
 	EnableNestedVirtualization *bool `json:"enableNestedVirtualization,omitempty"`
+
+	// Accelerators are the GPUs attached to the host VM. The machine type must
+	// be one that supports them (N1 for nvidia-tesla-t4).
+	// +optional
+	Accelerators []AcceleratorConfig `json:"accelerators,omitempty"`
 
 	// PoolSize is the number of pre-warmed VMs kept ready.
 	// +optional

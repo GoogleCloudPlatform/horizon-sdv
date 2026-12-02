@@ -103,6 +103,15 @@ pipelineJob('Cloud-Workstations/Config-Admin-Operations/Create New Configuration
         <li>This feature might be restricted in certain GCP projects by admin.</li>
       </ul>
     ''')
+    booleanParam('HOST_ENABLE_GPU', false, '''
+      Optional: If selected, your workstation VMs will have one NVIDIA T4 GPU attached. The desktop is then streamed with hardware H.264 encoding.<br>
+      Note:<br>
+      <ul>
+        <li>The GPU can ONLY be attached to configurations that specify a HOST_MACHINE_TYPE in the N1 machine series, for example n1-standard-8.</li>
+        <li>The T4 GPU may not be available in all regions or zones.</li>
+        <li>This feature might be restricted in certain GCP projects by admin.</li>
+      </ul>
+    ''')
 
     // Persistent Disk (PD) config
     separator {

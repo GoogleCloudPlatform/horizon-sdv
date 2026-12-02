@@ -291,6 +291,21 @@ func (in *ConfidentialInstanceConfig) DeepCopy() *ConfidentialInstanceConfig {
 	return out
 }
 
+// --- AcceleratorConfig ---
+
+func (in *AcceleratorConfig) DeepCopyInto(out *AcceleratorConfig) {
+	*out = *in
+}
+
+func (in *AcceleratorConfig) DeepCopy() *AcceleratorConfig {
+	if in == nil {
+		return nil
+	}
+	out := new(AcceleratorConfig)
+	in.DeepCopyInto(out)
+	return out
+}
+
 // --- GceInstanceConfig ---
 
 func (in *GceInstanceConfig) DeepCopyInto(out *GceInstanceConfig) {
@@ -314,6 +329,11 @@ func (in *GceInstanceConfig) DeepCopyInto(out *GceInstanceConfig) {
 		in, out := &in.EnableNestedVirtualization, &out.EnableNestedVirtualization
 		*out = new(bool)
 		**out = **in
+	}
+	if in.Accelerators != nil {
+		in, out := &in.Accelerators, &out.Accelerators
+		*out = make([]AcceleratorConfig, len(*in))
+		copy(*out, *in)
 	}
 	if in.PoolSize != nil {
 		in, out := &in.PoolSize, &out.PoolSize

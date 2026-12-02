@@ -151,6 +151,13 @@ Here are details about the six pipelines for Config Admin Operations:
   - Nested virtualization can ONLY be enabled on configurations that specify a HOST_MACHINE_TYPE in the N1 or N2 machine series.
   - This feature might be restricted in certain GCP projects by admin.
 
+#### `HOST_ENABLE_GPU`
+- Optional: If selected, your workstation VMs will have one NVIDIA T4 GPU attached. The desktop is then streamed with hardware H.264 encoding.
+- Note:
+  - The GPU can ONLY be attached to configurations that specify a HOST_MACHINE_TYPE in the N1 machine series, for example `n1-standard-8`.
+  - The T4 GPU may not be available in all regions or zones.
+  - This feature might be restricted in certain GCP projects by admin.
+
 #### `PD_REQUIRED`
 - Optional: If selected, your workstations using this config will include a mounted persistent disk (PD) and its details can be filled below.
 

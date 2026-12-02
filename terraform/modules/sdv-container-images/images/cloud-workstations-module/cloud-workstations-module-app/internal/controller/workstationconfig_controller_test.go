@@ -136,6 +136,7 @@ func TestWorkstationConfigReconcile_CreateKCC_MappingAndParentRef(t *testing.T) 
 					BootDiskSizeGB:             &bootDisk,
 					DisablePublicIPAddresses:   &disablePub,
 					EnableNestedVirtualization: &nestedVirt,
+					Accelerators:               []wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}},
 					PoolSize:                   &poolSize,
 					Tags:                       []string{"workstation-node"},
 				},
@@ -195,6 +196,15 @@ func TestWorkstationConfigReconcile_CreateKCC_MappingAndParentRef(t *testing.T) 
 	saEmail, _, _ := unstructured.NestedString(kccObj.Object, "spec", "host", "gceInstance", "serviceAccountRef", "external")
 	if saEmail != testHostServiceAccount {
 		t.Errorf("expected host VM SA = %s, got %q", testHostServiceAccount, saEmail)
+	}
+
+	accels, _, _ := unstructured.NestedSlice(kccObj.Object, "spec", "host", "gceInstance", "accelerators")
+	if len(accels) != 1 {
+		t.Fatalf("expected 1 accelerator, got %d", len(accels))
+	}
+	accel, _ := accels[0].(map[string]interface{})
+	if accel["type"] != "nvidia-tesla-t4" || accel["count"] != int64(1) {
+		t.Errorf("expected accelerator nvidia-tesla-t4 x1, got %v", accel)
 	}
 
 	img, _, _ := unstructured.NestedString(kccObj.Object, "spec", "container", "image")
