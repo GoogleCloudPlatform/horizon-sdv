@@ -74,12 +74,14 @@ describe('ModulePage', () => {
   let catalogEntry: Record<string, unknown>;
   let detailExtra: Record<string, unknown>;
   let postResponse: Response | null;
+  let moduleApps: { id: string; title: string; url: string }[];
 
   beforeEach(() => {
     accessBox.current = portalAccess('developer');
     catalogEntry = {};
     detailExtra = {};
     postResponse = null;
+    moduleApps = moduleBody.applications;
     vi.mocked(apiHorizon).mockReset();
     vi.mocked(apiMm).mockReset();
     vi.mocked(apiMm).mockImplementation(async (path: string) => {
@@ -87,7 +89,7 @@ describe('ModulePage', () => {
         return json({});
       }
       if (path === '/modules/aaos') {
-        return json(moduleBody);
+        return json({ ...moduleBody, applications: moduleApps });
       }
       return json('missing', 404);
     });
@@ -178,6 +180,54 @@ describe('ModulePage', () => {
     await user.click(screen.getByText('aaos-builder'));
     expect(await screen.findByRole('link', { name: 'Open in Argo Workflows' })).toBeInTheDocument();
     expect(screen.getByText('WT: aaos-builder')).toBeInTheDocument();
+  });
+
+  it('locks the Argo Workflows link in a run for a viewer', async () => {
+    accessBox.current = portalAccess('viewer');
+    const user = userEvent.setup();
+    renderModule();
+
+    await user.click(await screen.findByRole('tab', { name: 'Running Workflows' }));
+    await user.click(await screen.findByText('aaos-builder'));
+    const link = await screen.findByRole('button', { name: 'Open in Argo Workflows' });
+    expect(link).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Open in Argo Workflows' })).not.toBeInTheDocument();
+    await user.hover(link.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Argo Workflows gives direct control over every workflow on the platform.'
+    );
+  });
+
+  describe('module applications', () => {
+    it('opens a module application for a viewer when the grant is view', async () => {
+      accessBox.current = portalAccess('viewer');
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Applications' }));
+      expect(screen.getByRole('link', { name: 'Open' })).toBeEnabled();
+    });
+
+    it('locks an Argo Workflows module application for a viewer', async () => {
+      accessBox.current = portalAccess('viewer');
+      moduleApps = [{ id: 'argo-workflows', title: 'Argo', url: '/argo' }];
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Applications' }));
+      const open = screen.getByRole('button', { name: 'Open' });
+      expect(open).toBeDisabled();
+      await user.hover(open.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Argo Workflows gives direct control over every workflow on the platform.'
+      );
+    });
+
+    it('keeps module applications closed while access is unknown', async () => {
+      accessBox.current = null;
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Applications' }));
+      expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
+    });
   });
 
   describe('template required role', () => {

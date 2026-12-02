@@ -40,6 +40,28 @@ export function AccessProvider({
   retryDelaysMs?: number[];
 }) {
   const [access, setAccess] = useState<PortalAccess | null>(null);
+  /** Bumped when the user returns to the tab while access is still unknown, to ask again. */
+  const [retryKey, setRetryKey] = useState(0);
+
+  // Access that failed to load (retries used up, a 403, or a token that was not ready) stays
+  // unknown until something asks again. Returning to the window is that moment, so no full
+  // reload is needed. Once access is known the listeners go away.
+  useEffect(() => {
+    if (access) {
+      return;
+    }
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') {
+        setRetryKey((k) => k + 1);
+      }
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [access]);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +101,7 @@ export function AccessProvider({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [retryDelaysMs]);
+  }, [retryDelaysMs, retryKey]);
 
   return <AccessContext.Provider value={access}>{children}</AccessContext.Provider>;
 }
