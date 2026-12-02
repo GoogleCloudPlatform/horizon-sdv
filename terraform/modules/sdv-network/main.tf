@@ -16,7 +16,8 @@ data "google_project" "project" {}
 
 module "vpc" {
   source  = "terraform-google-modules/network/google"
-  version = "~> 15.1"
+  # HORIZON_VERSION_TF_VPC
+  version = "18.3.1"
 
   project_id   = data.google_project.project.project_id
   network_name = var.network
