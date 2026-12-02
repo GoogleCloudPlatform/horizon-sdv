@@ -268,6 +268,15 @@ GO_VERSION=""
 # as the KUBECTL_VERSION build-arg (local.kubectl_version in locals.tf).
 KUBECTL_VERSION=""
 
+# Node.js image tag from versions.yaml (tools.nodejs.version). Terraform passes the same
+# value as the NODE_VERSION build-arg (local.nodejs_version in locals.tf), only to the
+# Node post-job images.
+NODE_VERSION=""
+
+# pip release from versions.yaml (tools.pip.version). Terraform passes the same value
+# as the PIP_VERSION build-arg (local.pip_version in locals.tf), only to mtk-connect-post-key.
+PIP_VERSION=""
+
 read_horizon_core_version() {
   if [[ ! -f "$VERSIONS_FILE" ]]; then
     log_err "versions.yaml not found at: ${VERSIONS_FILE}"
@@ -393,6 +402,34 @@ PY
     exit 1
   fi
 }
+# Read tools.<name>.version from versions.yaml into the named shell variable.
+# nodejs -> NODE_VERSION, pip -> PIP_VERSION. Same values Terraform reads in locals.tf.
+read_tool_version() {
+  local tool="$1" dest="$2" py_out=""
+  if ! py_out="$(python3 - "$VERSIONS_FILE" "$tool" 2>&1 <<'PY'
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required to read versions.yaml", file=sys.stderr)
+    sys.exit(2)
+path, tool = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as f:
+    data = yaml.safe_load(f)
+tools = data.get("tools") if isinstance(data, dict) else None
+block = tools.get(tool) if isinstance(tools, dict) else None
+if not isinstance(block, dict) or not str(block.get("version") or "").strip():
+    print(f"{path}: missing tools.{tool}.version", file=sys.stderr)
+    sys.exit(1)
+print(str(block["version"]).strip(), end="")
+PY
+  )"; then
+    log_err "Could not read tools.${tool}.version from ${VERSIONS_FILE}."
+    [[ -n "$py_out" ]] && log_err "${py_out}"
+    exit 1
+  fi
+  printf -v "$dest" '%s' "$py_out"
+}
 
 parse_image_catalog() {
   if [[ ! -f "$LOCALS_FILE" ]]; then
@@ -407,6 +444,12 @@ parse_image_catalog() {
   # merge in base/main.tf.
   read_go_version
   read_kubectl_version
+
+  # Node image tag and pip release from versions.yaml. build_image passes each one
+  # only to the images that declare that build-arg.
+  read_tool_version nodejs NODE_VERSION
+  read_tool_version pip PIP_VERSION
+
   # Pass 1: extract simple local variable assignments for resolving build_arg references
   # (e.g.  common_nginx_version = "1.28.1-alpine3.23")
   declare -A local_vars
@@ -614,6 +657,18 @@ build_image() {
   # arg ignore it.
   [[ -n "$build_args_raw" ]] && build_args_raw+=","
   build_args_raw+="GO_VERSION=${GO_VERSION},KUBECTL_VERSION=${KUBECTL_VERSION}"
+
+  # Node image tag only for the Node post-job images. Same set as the NODE_VERSION
+  # merge in terraform/modules/base/main.tf. Other images do not declare ARG NODE_VERSION.
+  case "$name" in
+    keycloak-post|keycloak-post-argocd|keycloak-post-argo-workflows|keycloak-post-gerrit|keycloak-post-grafana|keycloak-post-headlamp|keycloak-post-horizon-api|keycloak-post-jenkins|keycloak-post-mcp-gateway-registry|keycloak-post-mtk-connect)
+      build_args_raw+=",NODE_VERSION=${NODE_VERSION}"
+      ;;
+  esac
+  # pip release only for mtk-connect-post-key. Same condition as the PIP_VERSION merge in base/main.tf.
+  if [[ "$name" == "mtk-connect-post-key" ]]; then
+    build_args_raw+=",PIP_VERSION=${PIP_VERSION}"
+  fi
 
   # The portal embeds the horizon CLI; stamp it with the Horizon version, as Terraform does
   # (terraform/modules/base/main.tf passes HORIZON_CLI_VERSION = local.horizon_core_version).
