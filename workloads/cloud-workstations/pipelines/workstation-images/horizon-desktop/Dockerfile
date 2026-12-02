@@ -31,7 +31,7 @@ ARG ALPINE_VERSION=3.19
 # Published horizon-preflight image URI (Alpine /export/ provider).
 ARG BASE_IMAGE
 
-# Desktop profile: openbox-tint2, xfce, kde or gnome-x11.
+# Desktop profile under desktops/. Only kde is shipped.
 ARG DESKTOP=kde
 
 ###############################################################
@@ -45,8 +45,8 @@ COPY desktops/ /desktops/
 # desktop services read these files as the workstation user.
 RUN set -eu; \
     case "${DESKTOP}" in \
-      openbox-tint2|xfce|kde|gnome-x11) ;; \
-      *) echo "Unsupported DESKTOP '${DESKTOP}' (openbox-tint2, xfce, kde or gnome-x11)" >&2; exit 1 ;; \
+      kde) ;; \
+      *) echo "Unsupported DESKTOP '${DESKTOP}' (kde)" >&2; exit 1 ;; \
     esac; \
     profile="/desktops/${DESKTOP}"; \
     for file in packages session.sh pinning.sh; do \
@@ -95,7 +95,6 @@ ARG ANTIGRAVITY_2_TARBALL_SHA256=a6ba77046f92aa1ce21d8a0c67495471af4c2be11ba624e
 ARG SELKIES_VERSION=2.2.1
 ARG SELKIES_WHEEL_URL=https://files.pythonhosted.org/packages/40/33/ece2923d078b414bed7c1e74e15ba83be34f77ecfc5092d58103bda3f210/selkies-2.2.1-py3-none-any.whl
 ARG SELKIES_SHA256=18503b5c1491a04194f0a45fa10c547ffe5b4a24f33496ce5d56e97370a6a3cd
-ARG GNOME_SHELL_EXTENSIONS="just-perfection-desktop@just-perfection:36"
 
 ARG CURL_OPTS="-fsSL --retry 3 --connect-timeout 10 --max-time 300"
 ARG DPKG_OPTS="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
@@ -187,7 +186,6 @@ ENV DESKTOP="${DESKTOP}"
 ENV NVIDIA_DRIVER_CAPABILITIES="compute,utility,graphics,display,video"
 ENV GCP_REGION="${GCP_REGION}"
 ENV CWS_BASE_IMAGE_TAG="${CWS_BASE_IMAGE_TAG}"
-ENV GNOME_SHELL_EXTENSIONS="${GNOME_SHELL_EXTENSIONS}"
 ENV INSTALL_GEMINI_CLI="${INSTALL_GEMINI_CLI}"
 ENV INSTALL_AGENT_DEVELOPMENT_KIT_PYTHON="${INSTALL_AGENT_DEVELOPMENT_KIT_PYTHON}"
 ENV INSTALL_ANTIGRAVITY_AGENT="${INSTALL_ANTIGRAVITY_AGENT}"

@@ -204,13 +204,13 @@ imageBuild:
     - name: preflightImage
       value: "-"
       description: "Published preflight URI in this environment's Artifact Registry when buildPreflight is false. Default - means unused."
-    - name: buildGnome
+    - name: buildDesktop
       value: "true"
       enum: ["true", "false"]
-      description: "Build and push horizon-gnome. false = reuse gnomeImage."
-    - name: gnomeImage
+      description: "Build and push horizon-desktop. false = reuse desktopImage."
+    - name: desktopImage
       value: "-"
-      description: "Published GNOME URI in this environment's Artifact Registry when buildGnome is false. Default - means unused."
+      description: "Published desktop URI in this environment's Artifact Registry when buildDesktop is false. Default - means unused."
     - name: buildCodeOss
       value: "true"
       enum: ["true", "false"]
@@ -226,7 +226,7 @@ imageBuild:
     - name: installAntigravityAgent
       value: "false"
       enum: ["true", "false"]
-      description: "Forwarded to GNOME when it is built. true = install Antigravity into GNOME."
+      description: "Forwarded to the desktop image when it is built. true = install Antigravity into the desktop image."
 
 # Workstation image builds. Paths are relative to the cloned repo root.
 # GAR paths match Jenkins CLOUD_WS_HORIZON_*_IMAGE_NAME / CLOUD_WS_WORKLOADS_ENV_IMAGE_NAME.
@@ -241,9 +241,9 @@ images:
   preflight:
     dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-preflight
     dockerArtifactPathName: horizon-sdv/cloud-ws-images/horizon-preflight
-  gnome:
-    dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-gnome
-    dockerArtifactPathName: horizon-sdv/cloud-ws-images/horizon-gnome
+  desktop:
+    dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-desktop
+    dockerArtifactPathName: horizon-sdv/cloud-ws-images/horizon-desktop
     cwsBaseImageTag: latest
   codeOss:
     dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-code-oss

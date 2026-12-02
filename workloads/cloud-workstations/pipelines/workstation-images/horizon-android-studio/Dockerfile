@@ -64,7 +64,7 @@ RUN /google/scripts/build/configure_workstation.sh
 # warning and continues on hook failure instead of failing the build, so the
 # Android Studio/SDK toolchain installed by 10_install_android_studio.sh must
 # be verified explicitly here.
-RUN test -x /opt/google/android-studio/bin/studio.sh && \
+RUN test -x /opt/google/android-studio/bin/studio && \
     test -x /usr/local/bin/android-studio-launcher && \
     test -x /opt/google/cmdline-tools/bin/sdkmanager && \
     test -x /opt/google/Android/Sdk/emulator/emulator && \

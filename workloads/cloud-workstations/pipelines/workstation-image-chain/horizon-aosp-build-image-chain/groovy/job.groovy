@@ -14,18 +14,18 @@
 
 // Jenkins folder: Cloud-Workstations/Workstation-Image-Chain (sibling of Workstation-Images).
 // Leaf image jobs blockOn('...Images...') so keeping the orchestrator outside that folder
-// avoids deadlock when this job triggers Preflight/GNOME/IDE children.
+// avoids deadlock when this job triggers Preflight/desktop/IDE children.
 pipelineJob('Cloud-Workstations/Workstation-Image-Chain/Horizon AOSP Build Image Chain') {
   description("""
     <br/><h3 style="margin-bottom: 10px;">Workstation Image Chain Orchestrator</h3>
     <p>Builds the layered AOSP image chain in order:
-      optional <code>horizon-preflight</code> → optional <code>horizon-gnome</code> →
+      optional <code>horizon-preflight</code> → optional <code>horizon-desktop</code> →
       optional <code>horizon-asfp</code> / <code>horizon-android-studio</code> in parallel.</p>
     <p>Threads the published base tag as <code>BASE_IMAGE</code> between stages.
-      Leave Preflight/GNOME unchecked to reuse <code>PREFLIGHT_IMAGE</code> / <code>GNOME_IMAGE</code>.
+      Leave Preflight/desktop unchecked to reuse <code>PREFLIGHT_IMAGE</code> / <code>DESKTOP_IMAGE</code>.
       Child IDE builds default on; uncheck either to skip that image.
       Enabled base stages always push; child <code>NO_PUSH</code> still applies to IDE images.
-      Antigravity params are forwarded to GNOME only when that stage runs.
+      Antigravity params are forwarded to the desktop image only when that stage runs.
       Each leaf job remains independently triggerable.</p>
     <br/><div style="border-top: 1px solid #ccc; width: 100%;"></div><br/>
   """)
@@ -56,7 +56,7 @@ pipelineJob('Cloud-Workstations/Workstation-Image-Chain/Horizon AOSP Build Image
     stringParam {
       name('PREFLIGHT_IMAGE')
       defaultValue("${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_PREFLIGHT_IMAGE_NAME}:latest")
-      description('<p>Published Preflight URI used as GNOME <code>BASE_IMAGE</code> when Preflight is not built in-chain.</p>')
+      description('<p>Published Preflight URI used as desktop <code>BASE_IMAGE</code> when Preflight is not built in-chain.</p>')
       trim(true)
     }
     stringParam {
@@ -72,14 +72,14 @@ pipelineJob('Cloud-Workstations/Workstation-Image-Chain/Horizon AOSP Build Image
       trim(true)
     }
     booleanParam {
-      name('BUILD_HORIZON_GNOME')
+      name('BUILD_HORIZON_DESKTOP')
       defaultValue(false)
-      description('<p>Build and push <code>horizon-gnome</code>. Unchecked: reuse <code>GNOME_IMAGE</code> as child <code>BASE_IMAGE</code>.</p>')
+      description('<p>Build and push <code>horizon-desktop</code>. Unchecked: reuse <code>DESKTOP_IMAGE</code> as child <code>BASE_IMAGE</code>.</p>')
     }
     stringParam {
-      name('GNOME_IMAGE')
-      defaultValue("${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_GNOME_IMAGE_NAME}:latest")
-      description('<p>Published GNOME URI used as child <code>BASE_IMAGE</code> when GNOME is not built in-chain.</p>')
+      name('DESKTOP_IMAGE')
+      defaultValue("${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME}:latest")
+      description('<p>Published desktop URI used as child <code>BASE_IMAGE</code> when desktop is not built in-chain.</p>')
       trim(true)
     }
     separator {
@@ -100,31 +100,31 @@ pipelineJob('Cloud-Workstations/Workstation-Image-Chain/Horizon AOSP Build Image
     }
     separator {
       name('Antigravity 2.0 Agent')
-      sectionHeader('Antigravity 2.0 Agent (GNOME base)')
+      sectionHeader('Antigravity 2.0 Agent (desktop base)')
       sectionHeaderStyle("${HEADER_STYLE}")
       separatorStyle("${SEPARATOR_STYLE}")
     }
     booleanParam {
       name('INSTALL_ANTIGRAVITY_AGENT')
       defaultValue(true)
-      description('<p>Forwarded to GNOME when that stage runs. Install Antigravity into the GNOME base.</p>')
+      description('<p>Forwarded to the desktop image when that stage runs. Install Antigravity into the desktop base.</p>')
     }
     stringParam {
       name('ANTIGRAVITY_2_VERSION')
       defaultValue('2.2.1')
-      description('<p>Forwarded to GNOME. Version substring to verify; keep URL/SHA256 in sync.</p>')
+      description('<p>Forwarded to the desktop image. Version substring to verify; keep URL/SHA256 in sync.</p>')
       trim(true)
     }
     stringParam {
       name('ANTIGRAVITY_2_TARBALL_URL')
       defaultValue('https://storage.googleapis.com/antigravity-public/antigravity-hub/2.2.1-5287492581195776/linux-x64/Antigravity.tar.gz')
-      description('<p>Forwarded to GNOME. linux-x64 Antigravity.tar.gz URL.</p>')
+      description('<p>Forwarded to the desktop image. linux-x64 Antigravity.tar.gz URL.</p>')
       trim(true)
     }
     stringParam {
       name('ANTIGRAVITY_2_TARBALL_SHA256')
       defaultValue('a6ba77046f92aa1ce21d8a0c67495471af4c2be11ba624e5d935821969b20989')
-      description('<p>Forwarded to GNOME. SHA-256 of the Antigravity tarball (lowercase hex).</p>')
+      description('<p>Forwarded to the desktop image. SHA-256 of the Antigravity tarball (lowercase hex).</p>')
       trim(true)
     }
     separator {

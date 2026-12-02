@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pipelineJob('Cloud-Workstations/Workstation-Images/Horizon GNOME') {
+pipelineJob('Cloud-Workstations/Workstation-Images/Horizon Desktop') {
   description("""
     <br/><h3 style="margin-bottom: 10px;">Workstation Image Builder</h3>
-    <p>This job builds the Horizon GNOME base image used by IDE child images (ASfP, Android Studio).</p>
+    <p>This job builds the Horizon Desktop base image used by IDE child images (ASfP, Android Studio).</p>
     <h4 style="margin-bottom: 10px;">Image Configuration</h4>
-    <p>Bootable X11 desktop on Xtigervnc, streamed to the browser by Selkies behind the preflight nginx, with Gemini CLI, Python ADK, the Antigravity 2.0 Agent, and Horizon customizations (<code>gemini-mcp-agent</code>, <code>HORIZON_DOMAIN</code>/<code>GOOGLE_CLOUD_PROJECT</code>). Consumes the published <code>horizon-preflight</code> image via the <code>BASE_IMAGE</code> parameter. GNOME thin-children (Android Studio, ASfP) inherit the Antigravity 2.0 Agent from this base; do not re-install it there.</p>
+    <p>Bootable X11 KDE Plasma desktop on Xtigervnc, streamed to the browser by Selkies behind the preflight nginx, with Gemini CLI, Python ADK, the Antigravity 2.0 Agent, and Horizon customizations (<code>gemini-mcp-agent</code>, <code>HORIZON_DOMAIN</code>/<code>GOOGLE_CLOUD_PROJECT</code>). Consumes the published <code>horizon-preflight</code> image via the <code>BASE_IMAGE</code> parameter. Thin children (Android Studio, ASfP) inherit the Antigravity 2.0 Agent from this base; do not re-install it there.</p>
     <h4 style="margin-bottom: 10px;">Pushing Changes to the Registry</h4>
     <p>To push changes to the registry, set the parameter <code>NO_PUSH=false</code>.</p>
-    <p>The image will be pushed to <code>${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_GNOME_IMAGE_NAME}</code></p>
+    <p>The image will be pushed to <code>${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME}</code></p>
     <h4 style="margin-bottom: 10px;">Verifying Changes</h4>
     <p>When working with new Dockerfile updates, it's recommended to set <code>NO_PUSH=true</code> to verify the changes before pushing the image to the registry.</p>
     <h4 style="margin-bottom: 10px;">Important Notes</h4>
@@ -79,7 +79,7 @@ pipelineJob('Cloud-Workstations/Workstation-Images/Horizon GNOME') {
     booleanParam {
       name('INSTALL_ANTIGRAVITY_AGENT')
       defaultValue(true)
-      description('''<p>Install the Antigravity 2.0 Agent (desktop app) into this base image. GNOME thin-children (Android Studio, ASfP) inherit it; leave enabled unless explicitly opting a build out.</p>''')
+      description('''<p>Install the Antigravity 2.0 Agent (desktop app) into this base image. Thin children (Android Studio, ASfP) inherit it; leave enabled unless explicitly opting a build out.</p>''')
     }
     stringParam {
       name('ANTIGRAVITY_2_VERSION')
@@ -127,7 +127,7 @@ pipelineJob('Cloud-Workstations/Workstation-Images/Horizon GNOME') {
           branch("*/${HORIZON_SCM_BRANCH}")
         }
       }
-      scriptPath('workloads/cloud-workstations/pipelines/workstation-images/horizon-gnome/Jenkinsfile')
+      scriptPath('workloads/cloud-workstations/pipelines/workstation-images/horizon-desktop/Jenkinsfile')
     }
   }
 }

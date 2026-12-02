@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Description:
-// This pipeline builds the Horizon GNOME base image for GCP Cloud Workstations.
+// This pipeline builds the Horizon Desktop base image for GCP Cloud Workstations.
 // Bootable X11 desktop on Xtigervnc streamed to the browser by Selkies,
 // consuming horizon-preflight via BASE_IMAGE. Pipeline uses BuildKit.
 //
@@ -23,20 +23,20 @@
 //   * Upstream: https://github.com/sce-taid/cloud-workstations-custom-image-examples/tree/main/examples/images/gnome
 
 pipeline {
-  // Parameters defined in workloads/cloud-workstations/pipelines/workstation-images/horizon-gnome/groovy/job.groovy
+  // Parameters defined in workloads/cloud-workstations/pipelines/workstation-images/horizon-desktop/groovy/job.groovy
 
   agent none
 
   environment {
     REGISTRY="${env.CLOUD_REGION}-docker.pkg.dev"
-    DESTINATION="${REGISTRY}/${env.CLOUD_PROJECT}/${env.CLOUD_WS_HORIZON_GNOME_IMAGE_NAME}"
+    DESTINATION="${REGISTRY}/${env.CLOUD_PROJECT}/${env.CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME}"
     PUSH="${NO_PUSH == "true" ? "false" : "true"}"
     HORIZON_DOMAIN="${env.HORIZON_DOMAIN}"
     GOOGLE_CLOUD_PROJECT="${env.CLOUD_PROJECT}"
     // BASE_IMAGE comes from job parameter (default: published horizon-preflight:latest).
 
     // Same android build-node pool pattern as horizon-asfp / horizon-android-studio.
-    // Default sdv-node-pool (n1-standard-4, ~12Gi allocatable) cannot schedule a GNOME
+    // Default sdv-node-pool (n1-standard-4, ~12Gi allocatable) cannot schedule a desktop
     // desktop image build; android nodes (c2d-highcpu-112) are autoscaled for this.
     def kubernetesPodTemplate = """
       apiVersion: v1
@@ -45,7 +45,7 @@ pipeline {
         annotations:
           cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
         labels:
-          cloud_ws_horizon_gnome_build_pod: "true"
+          cloud_ws_horizon_desktop_build_pod: "true"
       spec:
         tolerations:
           - key: workloadType
@@ -72,7 +72,7 @@ pipeline {
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
-                - key: cloud_ws_horizon_gnome_build_pod
+                - key: cloud_ws_horizon_desktop_build_pod
                   operator: Exists
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-cloud-ws-image-build-pod
@@ -124,7 +124,7 @@ pipeline {
             container(name: 'buildkit') {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 sh '''
-                  cd "${WORKSPACE}/workloads/cloud-workstations/pipelines/workstation-images/horizon-gnome/";
+                  cd "${WORKSPACE}/workloads/cloud-workstations/pipelines/workstation-images/horizon-desktop/";
                   cp -r "${WORKSPACE}/workloads/cloud-workstations/pipelines/workstation-images/common-utils/" ./common-utils/;
                   buildctl build \
                    --frontend=dockerfile.v0 \

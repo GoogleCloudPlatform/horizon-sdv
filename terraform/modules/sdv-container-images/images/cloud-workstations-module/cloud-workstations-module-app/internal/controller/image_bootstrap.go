@@ -44,7 +44,7 @@ var (
 var bootstrapParameters = []struct{ name, value string }{
 	{"buildEnvironmentImage", "true"},
 	{"buildPreflight", "false"},
-	{"buildGnome", "false"},
+	{"buildDesktop", "false"},
 	{"buildCodeOss", "false"},
 	{"buildAndroidStudio", "false"},
 	{"buildAsfp", "false"},

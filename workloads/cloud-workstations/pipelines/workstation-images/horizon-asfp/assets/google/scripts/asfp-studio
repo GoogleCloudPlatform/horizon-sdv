@@ -32,11 +32,10 @@ export DISPLAY="${DISPLAY:-:1}"
 
 # The session is X11 only. Pinning the toolkits keeps GTK/Qt helpers and AWT
 # from probing for a Wayland compositor that does not exist, whatever the
-# caller's environment. JAVA_TOOL_OPTIONS reaches the Studio JVM regardless
-# of how its launcher builds the vmoptions.
+# caller's environment. AWT's XToolkit is pinned in studio64.vmoptions by
+# 15_configure_asfp_studio.sh, since the IDE warns about JAVA_TOOL_OPTIONS.
 export GDK_BACKEND=x11
 export QT_QPA_PLATFORM=xcb
-export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dawt.toolkit.name=XToolkit"
 
 # Desktop and autostart launches inherit the session bus from
 # dbus-run-session. Outside the session (for example SSH), only point at the

@@ -24,11 +24,7 @@ file_manager_desktop_file() {
   local apps_dir="${1}"
   local -a candidates=()
   case "${2}" in
-    openbox-tint2) candidates=(pcmanfm.desktop) ;;
-    # Older Thunar releases ship the entry as Thunar.desktop.
-    xfce) candidates=(thunar.desktop Thunar.desktop) ;;
     kde) candidates=(org.kde.dolphin.desktop) ;;
-    gnome-x11) candidates=(org.gnome.Nautilus.desktop) ;;
   esac
 
   local candidate

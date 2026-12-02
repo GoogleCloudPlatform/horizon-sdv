@@ -124,7 +124,7 @@ func TestEnvironmentImageBootstrap_SubmitsWhenImageMissing(t *testing.T) {
 		"buildEnvironmentImage": "true",
 		"imageTag":              "latest",
 		"buildPreflight":        "false",
-		"buildGnome":            "false",
+		"buildDesktop":          "false",
 		"buildCodeOss":          "false",
 		"buildAndroidStudio":    "false",
 		"buildAsfp":             "false",
