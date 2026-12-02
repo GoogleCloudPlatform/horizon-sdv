@@ -359,52 +359,6 @@ limitations under the License. -->
 </td>
 </tr>
 
-<tr>
-<td valign="top" width="12%">
-<p>TAA-2415</p>
-</td>
-
-<td valign="top" width="24%">
-<p><strong>[Cloud Workstations]: Replace Guacamole with Selkies</strong></p>
-</td>
-
-<td valign="top" width="64%">
-<p>The Cloud Workstations desktop image (<code>horizon-desktop</code>, formerly <code>horizon-gnome</code>) now streams its desktop to the browser with Selkies instead of Apache Guacamole over RDP. The desktop is KDE Plasma on an <code>Xtigervnc</code> X display, served by the Preflight nginx under <code>/selkies/</code>. Android Studio and ASfP workstation images inherit it.</p>
-
-<ul>
-<li>
-<p>Removed: Apache Guacamole (<code>guacd</code> and web app), <code>gnome-remote-desktop</code> (RDP), the in-image Docker daemon that ran Guacamole, and GNOME. The legacy noVNC / TigerVNC stack stays removed.</p>
-</li>
-<li>
-<p>Selkies is pinned to release 2.2.1 and its wheel is verified by checksum at build time.</p>
-</li>
-<li>
-<p>Desktop selection: KDE Plasma was chosen after comparing four desktops (Openbox with tint2, Xfce, KDE Plasma and GNOME on X11). Streaming and input defects were treated as gates. KDE Plasma is the only desktop in the image.</p>
-</li>
-<li>
-<p>Renamed for consistency: Jenkins job <code>Horizon GNOME</code> is now <code>Horizon Desktop</code>, <code>CLOUD_WS_HORIZON_GNOME_IMAGE_NAME</code> is now <code>CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME</code>, the image chain parameters <code>BUILD_HORIZON_GNOME</code> and <code>GNOME_IMAGE</code> are now <code>BUILD_HORIZON_DESKTOP</code> and <code>DESKTOP_IMAGE</code>, and the Argo image build parameters <code>buildGnome</code> and <code>gnomeImage</code> are now <code>buildDesktop</code> and <code>desktopImage</code>. Existing jobs or automation that pass the old names must be updated.</p>
-</li>
-</ul>
-
-<p><strong>Optional GPU</strong></p>
-
-<ul>
-<li>
-<p>Workstation configurations can attach one NVIDIA T4 to the host VM. Set <code>hostEnableGpu</code> to <code>true</code> in the Cloud Workstations <code>cws-create-config</code> or <code>cws-update-config</code> workflow. It is limited to one NVIDIA T4 and needs an N1 machine type, for example <code>n1-standard-8</code>. The T4 may not be available in every region or zone. The default is <code>false</code>, and setting it back to <code>false</code> removes the GPU.</p>
-</li>
-<li>
-<p>The WorkstationConfig CRD and the controller carry a new optional <code>accelerators</code> field (type and count) into the Config Connector object. The controller image must be rebuilt and deployed for it to take effect.</p>
-</li>
-<li>
-<p>With a GPU the desktop is streamed with H.264 hardware encoding (NVENC). Without one it falls back to JPEG encoding.</p>
-</li>
-<li>
-<p>The Jenkins create and update configuration jobs have the same option as <code>HOST_ENABLE_GPU</code>, backed by a new <code>host_enable_gpu</code> Terraform field.</p>
-</li>
-</ul>
-</td>
-</tr>
-
 </tbody>
 </table>
 
@@ -861,18 +815,6 @@ limitations under the License. -->
 
 <li>
 <p>[TAA-2304] Add the Accenture contact address to the Horizon README so community users can send setup questions, use-case questions, and feedback to the Accenture team as well as the Google team.</p>
-</li>
-
-<li>
-<p>[TAA-2415] Cloud Workstation image documentation describes the Selkies desktop and the Preflight, Desktop and child layering, and the removal of Guacamole, RDP and GNOME.</p>
-<ul>
-<li>
-<p><code>docs/workloads/cloud-workstations/workstation_images.md</code> now documents <code>horizon-desktop</code>, the renamed Jenkins job and variables, and how the GPU option selects the video encoder.</p>
-</li>
-<li>
-<p>The Cloud Workstations configuration guide has a new row for <code>hostEnableGpu</code>, and the <code>WorkstationConfig</code> field list in <code>core/README.md</code> includes <code>accelerators</code>.</p>
-</li>
-</ul>
 </li>
 
 </ul>
