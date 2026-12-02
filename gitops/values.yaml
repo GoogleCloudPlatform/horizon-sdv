@@ -14,6 +14,8 @@
 
 config:
   name: Horizon SDV
+  # Enable platform NetworkPolicies. Security-boundary policies (allow-module-manager-ingress,
+  # allow-webhook-ingress) remain applied even when this is false.
   enableNetworkPolicies: true
   # Horizon API and Module Manager role checks. Off: every signed-in user keeps today's access.
   # Horizon API always checks the token signature and audience, whatever this is set to.
