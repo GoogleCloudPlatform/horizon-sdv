@@ -37,7 +37,7 @@ Deploy through **Module Manager** child Application **`workloads-android`** (`gi
 | `cf-instance-template-x86` | Debian x86_64 | Matches `job.groovy` defaults (no workflow `NETWORK` / `SUBNET`; script defaults apply). Create or refresh only. |
 | `cf-instance-template-arm64` | Ubuntu ARM64 | Matches `job_arm.groovy`: **`subnet`**, **`region`**, **`zone`** → **`SUBNET`** / **`REGION`** / **`ZONE`**; default **`nic-type=IDPF`**. Create or refresh only. |
 | `cf-instance-template-x86-delete` | Debian x86_64 | Stage 3 only: deletes the shared instance template for that revision. Own sensor `webhook-cf-instance-template-x86-delete`. |
-| `cf-instance-template-arm64-delete` | Ubuntu ARM64 | Stage 3 only, same placement parameters as the ARM64 create template. Own sensor `webhook-cf-instance-template-arm64-delete`. |
+| `cf-instance-template-arm64-delete` | Ubuntu ARM64 | Stage 3 only. Form is the revision, instance name, region, and zone. Own sensor `webhook-cf-instance-template-arm64-delete`. |
 
 **ARM64 Packer IAP / SSH timeouts**
 
@@ -49,7 +49,7 @@ Deploy through **Module Manager** child Application **`workloads-android`** (`gi
   - Re-run **`cf-instance-template-arm64`**.
 - See also [upgrade guide — ARM64 placement](../../../../../../docs/guides/upgrade_guide_4_0_0_to_4_1_0.md#section-2b---arm64-cuttlefish-placement) and **`docs/workloads/android/environment/cf_instance_template.md`**.
 
-The create templates expose workflow parameters such as **`updateSshAuthorizedKeys`**, **`forceImageBuild`**, and **Compatibility Test Suite (CTS)** Android URL fields (mapped to **`CTS_ANDROID_*_URL`** for the script). Non-empty URLs bake CTS under **`/opt/android-cts_<ver>/android-cts/`** on the image (see **`cf_host_initialise.sh`**); CTS/CVD test workflows expect that layout at runtime. Deleting a shared instance template is **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** (stage 3). Those templates do not take **`delete`**, **`updateSshAuthorizedKeys`**, or **`forceImageBuild`**.
+The create templates expose workflow parameters such as **`updateSshAuthorizedKeys`**, **`forceImageBuild`**, and **Compatibility Test Suite (CTS)** Android URL fields (mapped to **`CTS_ANDROID_*_URL`** for the script). Non-empty URLs bake CTS under **`/opt/android-cts_<ver>/android-cts/`** on the image (see **`cf_host_initialise.sh`**); CTS/CVD test workflows expect that layout at runtime. Deleting a shared instance template is **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** (stage 3). The form asks for **`cuttlefishRevision`** and **`cuttlefishInstanceName`**. ARM64 also asks for **`region`** and **`zone`**. Machine type and OS come from the profile defaults so the derived name matches the create template. Bake fields are not parameters on the delete templates.
 
 **Google Cloud Ops Agent** is installed on both profiles during **`cf_host_initialise.sh`** (journald receiver). Rebuild instance templates after changing Ops Agent config. **ARM64** ephemeral CVD/CTS workflows use **Cloud Logging** for live guest logs; **x86** defaults to serial port 2 ([cvd_argo_gce/README.md](../../../tests/cvd_argo_gce/README.md)).
 
