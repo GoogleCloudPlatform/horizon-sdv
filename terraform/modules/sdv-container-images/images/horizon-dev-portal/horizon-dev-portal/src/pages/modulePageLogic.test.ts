@@ -308,6 +308,8 @@ describe('workflow parameters', () => {
     const warning = 'WARNING Never run parallel with Jenkins Instance Template creation jobs';
     expect(cfInstanceTemplateSubmitWarning('cf-instance-template-x86')).toBe(warning);
     expect(cfInstanceTemplateSubmitWarning('cf-instance-template-arm64')).toBe(warning);
+    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-x86-delete')).toBe(warning);
+    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-arm64-delete')).toBe(warning);
     expect(cfInstanceTemplateSubmitWarning('cf-instance-template')).toBeUndefined();
     expect(cfInstanceTemplateSubmitWarning('android-build')).toBeUndefined();
   });
