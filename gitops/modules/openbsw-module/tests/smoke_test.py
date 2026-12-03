@@ -500,7 +500,8 @@ def check_mtk_secret(name, container):
     for var in ("MTK_CONNECT_USERNAME", "MTK_CONNECT_PASSWORD"):
         ref = env.get(var, {}).get("valueFrom", {}).get("secretKeyRef", {})
         if ref.get("name") != MTK_SECRET or "value" in env.get(var, {}):
-            fail(f"{name}: {var} must come from Secret {MTK_SECRET}")
+            # Keep the Secret resource name out of the message. CodeQL treats MTK_SECRET as sensitive data (TAA-2490).
+            fail(f"{name}: {var} must be a secretKeyRef and must not set an inline value")
     # Jenkins passed MTK_CONNECT_PASSWORD=... on the sudo command line, where ps shows it.
     if re.search(r"MTK_CONNECT_PASSWORD=\S", container["args"][0]):
         fail(f"{name}: the MTK Connect password must reach mtk_connect.sh through the environment only")
