@@ -181,6 +181,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     workflows.argoproj.io/description: "Create, update or delete a Cloud Spanner backup schedule for the ABFS database. Listing schedules is abfs-spanner-backup-schedule."
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Changes backups of the shared ABFS Spanner database."
 spec:
   entrypoint: backup-schedule
   serviceAccountName: {{ .Values.jobServiceAccountName }}
