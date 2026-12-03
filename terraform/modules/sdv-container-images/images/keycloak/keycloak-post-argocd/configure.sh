@@ -91,7 +91,6 @@ p, role:admin, gpgkeys, delete, *, allow
 p, role:admin, exec, create, */*, allow
 g, role:admin, role:readonly
 g, administrators, role:admin
-g, viewers, role:readonly
 POLICY_END
 
 POLICY_CSV_JSON=$(echo "$POLICY_CSV" | jq -Rs .)
