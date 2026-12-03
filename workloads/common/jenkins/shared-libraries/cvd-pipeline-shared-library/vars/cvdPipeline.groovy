@@ -69,8 +69,8 @@ def call(Map config = [:]) {
 
   // Diagnostics & Teardown (AI Review, VM cleanup, MTK delete): Android build container (ANDROID_BUILD_DOCKER_ARTIFACT_PATH_NAME),
   // same requests/limits as workloads/utilities/gemini_ai_assistant/Jenkinsfile (explicit QoS; not BestEffort). Node targeting:
-  // workloadLabel: android + workloadType=android:NoSchedule (aaos-builder pool). No podAntiAffinity or aaos_pod label
-  // (other aaos_pod Jenkins agents may schedule on the same node).
+  // workloadLabel: android + workloadType=android:NoSchedule (aaos-builder pool).
+  // podAntiAffinity on aaos_pod (any namespace): one such pod per node.
   // safe-to-evict "false": long Gemini/AI Review runs were still seeing Eviction API evictions with "true" (CA scale-down
   // and similar); align with gemini_ai_assistant. Node memory/disk pressure can still evict.
   // yamlMergeStrategy merge(): ensure this yaml wins over inherited Kubernetes cloud podTemplate (e.g. default
@@ -92,13 +92,13 @@ def call(Map config = [:]) {
           operator: Equal
           value: android
           effect: NoSchedule
-        affinity:
-          podAntiAffinity:
-            requiredDuringSchedulingIgnoredDuringExecution:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
                 matchExpressions:
-                - key: aaos_pod
-                  operator: Exists
+                  - key: aaos_pod
+                    operator: Exists
               namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
       containers:
