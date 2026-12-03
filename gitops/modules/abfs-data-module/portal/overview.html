@@ -209,7 +209,9 @@ limitations under the License. -->
           exposes <code>abfs-uploader-config-select</code> (which Android revision the
           uploaders seed, table in ConfigMap <code>horizon/abfs-uploader-config</code>);
           <code>mod-abfs-data-spanner-workflows</code> exposes
-          <code>abfs-spanner-backup-schedule</code>. They appear under
+          <code>abfs-spanner-backup-schedule</code> (list schedules) and
+          <code>abfs-spanner-backup-schedule-manage</code> (create, update or
+          delete a schedule; delete needs <code>confirm=yes</code>). They appear under
           <strong>Workflow Templates</strong> when the module is READY.
         </p>
         <p>
