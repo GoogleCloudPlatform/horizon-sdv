@@ -173,7 +173,7 @@ spec:
         value: android
         effect: NoSchedule
 {{- end }}
-    # Pod anti-affinity is applied only to build templates.
+    # Pod anti-affinity is applied to the build and gemini-review templates.
   # Per-workflow PVC (one per workflow execution).
   # Per-workflow mode keeps different workflows isolated even on same node.
   volumeClaimTemplates:

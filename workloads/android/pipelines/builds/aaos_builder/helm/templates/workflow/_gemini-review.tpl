@@ -20,13 +20,25 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
 
 {{- define "aaos-builder.template.gemini-review" -}}
 - name: gemini-review
+  metadata:
+    labels:
+      aaos_pod: "true"
   inputs:
     artifacts:
       - name: pipeline-repo
         path: /workspace
         optional: true
+  # Same cross-namespace rule as the build step: one aaos_pod per node.
   podSpecPatch: |
 {{- include "aaos-builder.podAffinitySameWorkflow" . | nindent 4 }}
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+                - key: aaos_pod
+                  operator: Exists
+            namespaceSelector: {}
+            topologyKey: kubernetes.io/hostname
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
 {{- if or .Values.localRepoHostPath .Values.localRepoPvcName }}
