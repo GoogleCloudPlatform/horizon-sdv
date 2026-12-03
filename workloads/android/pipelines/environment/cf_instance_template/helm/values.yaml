@@ -50,8 +50,8 @@ webhookWorkflowParameters:
     bodyKey: cuttlefishInstanceName
   - name: updateSshAuthorizedKeys
     bodyKey: updateSshAuthorizedKeys
-  - name: delete
-    bodyKey: delete
+    # Create templates only. Delete profiles run stage 3 and do not accept this parameter.
+    createOnly: true
   - name: machineType
     bodyKey: machineType
   - name: customVmType
@@ -93,6 +93,8 @@ webhookWorkflowParameters:
   # subnet/region/zone: not webhook-mapped — use WorkflowTemplate defaults from GitOps arm64.* (Portal has no placement UI).
   - name: forceImageBuild
     bodyKey: forceImageBuild
+    # Create templates only. Delete profiles skip the builder-image check.
+    createOnly: true
   - name: repoUsername
     bodyKey: repoUsername
   - name: repoPassword
@@ -178,62 +180,74 @@ spec:
 # job.groovy (x86) and job_arm.groovy (ARM64); cf_create_instance_template.sh derives ARCHITECTURE from OS_VERSION.
 # exposeNetworkSubnet: job.groovy has no SUBNET/REGION/ZONE workflow-style params (script defaults apply). For ARM64,
 # job_arm.groovy exposes SUBNET, REGION, and ZONE — we mirror those as workflow parameters (not NETWORK; script default NETWORK applies).
+# deleteOnly profiles run stage 3 only (cf-instance-template-*-delete). They share these defaults so the
+# derived instance-template name matches the profile that created it. They do not accept delete, updateSshAuthorizedKeys, or forceImageBuild.
+x86ProfileDefaults: &cfX86ProfileDefaults
+  osVersion: debian-12-bookworm-v20260114
+  osProject: debian-cloud
+  javaVersion: temurin-21-jdk
+  machineType: n2-standard-32
+  additionalNetworking: ""
+  # groovy/job.groovy BOOT_DISK_TYPE default.
+  bootDiskType: pd-balanced
+  # groovy/job.groovy BOOT_DISK_SIZE; maxRunDuration = MAX_RUN_DURATION for Cuttlefish VMs from the template (12h). Not Packer builder (PACKER_BUILD_MAX_RUN_DURATION, default 4h in script).
+  bootDiskSize: "250GB"
+  maxRunDuration: "12h"
+  # Packer googlecompute IAP + SSH waits (PACKER_USE_IAP / PACKER_SSH_TIMEOUT / PACKER_IAP_TUNNEL_LAUNCH_WAIT).
+  packerUseIap: true
+  packerSshTimeout: "15m"
+  packerIapTunnelLaunchWait: 300
+  # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
+  # min>=1.2.3 for max_run_duration/instance_termination; max<1.2.5 (v1.2.5 SIGSEGVs on Argo OS Login import).
+  packerGooglecomputeVersionMin: "1.2.3"
+  packerGooglecomputeVersionMax: "1.2.5"
+  # cf_create_instance_template.sh defaults for Packer npm toolchain (job.groovy NODEJS_VERSION / WAITON_VERSION / AXIOS_VERSION from pipeline globals).
+  nodejsVersion: "20.9.0"
+  waitonVersion: "9.0.4"
+  axiosVersion: "1.15.0"
+  # groovy/job.groovy CTS_ANDROID_*_URL defaults (linux_x86-x86).
+  ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-x86.zip"
+  ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-x86.zip"
+  ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-x86.zip"
+arm64ProfileDefaults: &cfArm64ProfileDefaults
+  osVersion: ubuntu-2204-jammy-arm64-v20251212
+  osProject: ubuntu-os-cloud
+  javaVersion: openjdk-21-jdk-headless
+  # Align with groovy/job_arm.groovy MACHINE_TYPE default (c4a-highmem-96-metal), not t2a.
+  machineType: c4a-highmem-96-metal
+  additionalNetworking: nic-type=IDPF
+  # groovy/job_arm.groovy BOOT_DISK_TYPE; pd-balanced is invalid for c4a-*-metal (use Hyperdisk).
+  bootDiskType: hyperdisk-balanced
+  bootDiskSize: "250GB"
+  # MAX_RUN_DURATION for Cuttlefish VMs from template (12h); not Packer builder (PACKER_BUILD_MAX_RUN_DURATION).
+  maxRunDuration: "12h"
+  packerUseIap: true
+  packerSshTimeout: "15m"
+  packerIapTunnelLaunchWait: 300
+  # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
+  packerGooglecomputeVersionMin: "1.2.3"
+  packerGooglecomputeVersionMax: "1.2.5"
+  nodejsVersion: "20.9.0"
+  waitonVersion: "9.0.4"
+  axiosVersion: "1.15.0"
+  # subnet/region/zone: WorkflowTemplate defaults come from chart arm64.* (GitOps config.arm64).
+  # groovy/job_arm.groovy CTS_ANDROID_*_URL defaults (linux_x86-arm).
+  ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-arm.zip"
+  ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-arm.zip"
+  ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-arm.zip"
 workflowProfiles:
   - workflowTemplateName: cf-instance-template-x86
     exposeNetworkSubnet: false
-    defaults:
-      osVersion: debian-12-bookworm-v20260114
-      osProject: debian-cloud
-      javaVersion: temurin-21-jdk
-      machineType: n2-standard-32
-      additionalNetworking: ""
-      # groovy/job.groovy BOOT_DISK_TYPE default.
-      bootDiskType: pd-balanced
-      # groovy/job.groovy BOOT_DISK_SIZE; maxRunDuration = MAX_RUN_DURATION for Cuttlefish VMs from the template (12h). Not Packer builder (PACKER_BUILD_MAX_RUN_DURATION, default 4h in script).
-      bootDiskSize: "250GB"
-      maxRunDuration: "12h"
-      # Packer googlecompute IAP + SSH waits (PACKER_USE_IAP / PACKER_SSH_TIMEOUT / PACKER_IAP_TUNNEL_LAUNCH_WAIT).
-      packerUseIap: true
-      packerSshTimeout: "15m"
-      packerIapTunnelLaunchWait: 300
-      # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
-      # min>=1.2.3 for max_run_duration/instance_termination; max<1.2.5 (v1.2.5 SIGSEGVs on Argo OS Login import).
-      packerGooglecomputeVersionMin: "1.2.3"
-      packerGooglecomputeVersionMax: "1.2.5"
-      # cf_create_instance_template.sh defaults for Packer npm toolchain (job.groovy NODEJS_VERSION / WAITON_VERSION / AXIOS_VERSION from pipeline globals).
-      nodejsVersion: "20.9.0"
-      waitonVersion: "9.0.4"
-      axiosVersion: "1.15.0"
-      # groovy/job.groovy CTS_ANDROID_*_URL defaults (linux_x86-x86).
-      ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-x86.zip"
-      ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-x86.zip"
-      ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-x86.zip"
+    defaults: *cfX86ProfileDefaults
   - workflowTemplateName: cf-instance-template-arm64
     exposeNetworkSubnet: true
-    defaults:
-      osVersion: ubuntu-2204-jammy-arm64-v20251212
-      osProject: ubuntu-os-cloud
-      javaVersion: openjdk-21-jdk-headless
-      # Align with groovy/job_arm.groovy MACHINE_TYPE default (c4a-highmem-96-metal), not t2a.
-      machineType: c4a-highmem-96-metal
-      additionalNetworking: nic-type=IDPF
-      # groovy/job_arm.groovy BOOT_DISK_TYPE; pd-balanced is invalid for c4a-*-metal (use Hyperdisk).
-      bootDiskType: hyperdisk-balanced
-      bootDiskSize: "250GB"
-      # MAX_RUN_DURATION for Cuttlefish VMs from template (12h); not Packer builder (PACKER_BUILD_MAX_RUN_DURATION).
-      maxRunDuration: "12h"
-      packerUseIap: true
-      packerSshTimeout: "15m"
-      packerIapTunnelLaunchWait: 300
-      # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
-      packerGooglecomputeVersionMin: "1.2.3"
-      packerGooglecomputeVersionMax: "1.2.5"
-      nodejsVersion: "20.9.0"
-      waitonVersion: "9.0.4"
-      axiosVersion: "1.15.0"
-      # subnet/region/zone: WorkflowTemplate defaults come from chart arm64.* (GitOps config.arm64).
-      # groovy/job_arm.groovy CTS_ANDROID_*_URL defaults (linux_x86-arm).
-      ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-arm.zip"
-      ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-arm.zip"
-      ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-arm.zip"
+    defaults: *cfArm64ProfileDefaults
+  - workflowTemplateName: cf-instance-template-x86-delete
+    deleteOnly: true
+    exposeNetworkSubnet: false
+    defaults: *cfX86ProfileDefaults
+  - workflowTemplateName: cf-instance-template-arm64-delete
+    deleteOnly: true
+    exposeNetworkSubnet: true
+    defaults: *cfArm64ProfileDefaults
 
