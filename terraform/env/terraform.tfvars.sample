@@ -213,6 +213,8 @@ arm64_services_secondary_range_name   = "services-range-us"
 # teardown → Argo sync of the pinned operator beside the existing ConfigConnector CR.
 #   https://cloud.google.com/config-connector/docs/how-to/install-manually
 #   https://cloud.google.com/config-connector/docs/overview
+
+# HORIZON_VERSION_GKE_CLUSTER
 sdv_cluster_version         = "1.34.9-gke.1322001"
 
 # For channel-based clusters (RAPID/REGULAR/STABLE), use maintenance exclusions to temporarily block auto-upgrades.
@@ -257,6 +259,8 @@ sdv_cluster_maintenance_recurring_window_recurrence = "FREQ=WEEKLY;BYDAY=SA,SU"
 # Applied only when `sdv_cluster_release_channel` is UNSPECIFIED (autoUpgrade false).
 # On RAPID/REGULAR/STABLE/EXTENDED, autoUpgrade is required true; this value is not used as a
 # lasting pin — use maintenance exclusions (NO_MINOR_OR_NODE_UPGRADES) for CASFS-sensitive windows.
+
+# HORIZON_VERSION_ABFS_NODE_POOL
 sdv_abfs_build_node_pool_version = "1.32.7-gke.1079000"
 
 # ========================================
