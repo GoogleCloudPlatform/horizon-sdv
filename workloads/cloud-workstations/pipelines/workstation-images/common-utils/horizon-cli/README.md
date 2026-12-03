@@ -41,7 +41,7 @@ A Cloud Workstation user can trigger Horizon workloads from the workstation term
 
 The CLI is a default install on `PATH`. `install-horizon-cli.sh` runs when `INSTALL_HORIZON_CLI` is `true` (Dockerfile default). It installs `/usr/local/bin/horizon` and runs `horizon version`. The Dockerfile then checks `test -x /usr/local/bin/horizon`.
 
-The script accepts one source, in this order: `HORIZON_CLI_BIN` (pre-built binary; what the Dockerfiles pass), `HORIZON_CLI_SRC` (`tools/horizon`; needs `go`), or `HORIZON_CLI_URL` (optional `HORIZON_CLI_SHA256`).
+The script accepts one source, in this order: `HORIZON_CLI_BIN` (pre-built binary; what the Dockerfiles pass), `HORIZON_CLI_SRC` (`tools/horizon`; needs `go`), or `HORIZON_CLI_URL` (`https://` only, including redirects; `HORIZON_CLI_SHA256` is required, 64-character hex).
 
 `horizon-gnome` and `horizon-code-oss` compile `tools/horizon` in a `golang:${GO_VERSION}-alpine` stage. `GO_VERSION` is `tools.go.version` in `versions.yaml` (Jenkins and Argo pass it as a build-arg). The CLI version stamp is `components.horizoncore`. The build does not call Developer Portal `/api/cli`.
 

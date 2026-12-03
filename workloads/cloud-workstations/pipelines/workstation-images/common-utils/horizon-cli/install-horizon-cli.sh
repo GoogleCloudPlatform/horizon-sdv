@@ -23,8 +23,8 @@
 #   INSTALL_HORIZON_CLI=true \
 #   HORIZON_CLI_BIN=<optional pre-built binary> \
 #   HORIZON_CLI_SRC=<optional tools/horizon directory> \
-#   HORIZON_CLI_URL=<optional direct binary URL> \
-#   HORIZON_CLI_SHA256=<optional hex for URL downloads> \
+#   HORIZON_CLI_URL=<optional https:// binary URL> \
+#   HORIZON_CLI_SHA256=<required 64-char hex when HORIZON_CLI_URL is set> \
 #   install-horizon-cli.sh
 #
 # Output:
@@ -62,17 +62,19 @@ install_from_source() {
 install_from_url() {
   local url="$1"
   command -v curl >/dev/null 2>&1 || die "curl is required"
+  command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for URL downloads"
+  [[ "${url}" == https://* ]] || die "HORIZON_CLI_URL must start with https://"
+  [[ -n "${HORIZON_CLI_SHA256:-}" ]] || die "Set HORIZON_CLI_SHA256 for URL downloads"
+  local expected actual
+  expected="$(echo "${HORIZON_CLI_SHA256}" | sed 's/^sha256://I' | tr 'A-F' 'a-f')"
+  [[ "${expected}" =~ ^[0-9a-f]{64}$ ]] || die "HORIZON_CLI_SHA256 must be a 64-character hex digest"
   tmpdir="$(mktemp -d)"
   local dest="${tmpdir}/horizon"
   log "Downloading Horizon CLI from ${url}"
-  curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 "${url}" -o "${dest}"
-  if [[ -n "${HORIZON_CLI_SHA256:-}" ]]; then
-    command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required when HORIZON_CLI_SHA256 is set"
-    local expected actual
-    expected="$(echo "${HORIZON_CLI_SHA256}" | sed 's/^sha256://I' | tr 'A-F' 'a-f')"
-    actual="$(sha256sum "${dest}" | awk '{print $1}')"
-    [[ "${actual}" == "${expected}" ]] || die "SHA256 mismatch: expected ${expected}, got ${actual}"
-  fi
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 10 --max-time 300 \
+    "${url}" -o "${dest}"
+  actual="$(sha256sum "${dest}" | awk '{print $1}')"
+  [[ "${actual}" == "${expected}" ]] || die "SHA256 mismatch: expected ${expected}, got ${actual}"
   install_from_file "${dest}"
 }
 
