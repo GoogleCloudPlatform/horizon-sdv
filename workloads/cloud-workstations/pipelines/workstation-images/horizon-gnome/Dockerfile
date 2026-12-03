@@ -24,7 +24,8 @@
 ARG GCP_REGION=us-central1
 ARG CWS_BASE_IMAGE_TAG=latest
 
-ARG ALPINE_VERSION=3.19
+ARG ALPINE_VERSION=3.24
+
 # tools.go.version from versions.yaml, passed as build-arg GO_VERSION.
 ARG GO_VERSION
 

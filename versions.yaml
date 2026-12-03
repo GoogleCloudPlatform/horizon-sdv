@@ -50,8 +50,22 @@ tools:
   # and Cloud Workstation GNOME / Code OSS Jenkinsfiles (build-arg GO_VERSION).
   go:
     version: "1.27.4"
+  # Docker Hub Alpine tag for in-cluster workflow steps (image name "alpine" is set in
+  # terraform/modules/sdv-gke-apps/main.tf). Terraform exposes it to GitOps as config.alpine.tag.
+  # Keep it quoted: an unquoted 3.24 is parsed as a number.
+  alpine:
+    tag: "3.24"
   # kubectl release used as the Docker build-arg KUBECTL_VERSION.
   # Keep the leading v: the download URL is https://dl.k8s.io/release/<version>/...
   # Readers: Terraform (terraform/modules/base) and tools/scripts/container-images/build.sh.
   kubectl:
-    version: "v1.34.12"
+    version: "v1.37.3"
+# Node.js image tag used as the Docker build-arg NODE_VERSION (node:<version>-alpine).
+# Readers: Terraform (terraform/modules/base) and tools/scripts/container-images/build.sh.
+  nodejs:
+    version: "26.13.1"
+# pip release used as the Docker build-arg PIP_VERSION.
+# Keep it quoted: an unquoted 26.3 is parsed as a number.
+# Readers: Terraform (terraform/modules/base) and tools/scripts/container-images/build.sh.
+  pip:
+    version: "26.3"

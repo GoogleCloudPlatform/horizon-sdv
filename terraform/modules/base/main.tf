@@ -216,7 +216,21 @@ module "sdv_container_images" {
         {
           GO_VERSION      = local.go_version
           KUBECTL_VERSION = local.kubectl_version
+          ALPINE_VERSION  = local.common_alpine_version
         },
+        contains([
+          "keycloak-post",
+          "keycloak-post-argocd",
+          "keycloak-post-argo-workflows",
+          "keycloak-post-gerrit",
+          "keycloak-post-grafana",
+          "keycloak-post-headlamp",
+          "keycloak-post-horizon-api",
+          "keycloak-post-jenkins",
+          "keycloak-post-mcp-gateway-registry",
+          "keycloak-post-mtk-connect",
+        ], name) ? { NODE_VERSION = local.nodejs_version } : {},
+        name == "mtk-connect-post-key" ? { PIP_VERSION = local.pip_version } : {},
         try(image.build_args, {}),
         name == "horizon-dev-portal" ? { HORIZON_CLI_VERSION = local.horizon_core_version } : {}
       )
@@ -369,6 +383,7 @@ module "sdv_gke_apps" {
   }
 
   common_nginx_version = local.common_nginx_version
+  common_alpine_version = local.common_alpine_version
 
   # Horizon platform component versions from the repo-root versions.yaml.
   component_versions = local.versions.components

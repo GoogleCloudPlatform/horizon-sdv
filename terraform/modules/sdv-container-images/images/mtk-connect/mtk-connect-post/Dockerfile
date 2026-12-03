@@ -20,7 +20,7 @@ ADD secret-workflows.json /root
 # Add security repository and upgrade all packages to fix CVEs
 RUN echo "deb http://security.debian.org/debian-security bookworm-security main" > /etc/apt/sources.list.d/security.list && \
     apt update -y && apt upgrade -y && \
-    apt install vim curl skopeo jq -y && \
+    apt install vim curl jq -y && \
     apt clean && rm -rf /var/lib/apt/lists/*
 # Release from tools.kubectl.version in versions.yaml, passed as build-arg KUBECTL_VERSION.
 ARG KUBECTL_VERSION
