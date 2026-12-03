@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 profiles).
+# Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 create and delete profiles).
+# deleteOnly profiles (cf-instance-template-*-delete) run stage 3 only and omit delete, updateSshAuthorizedKeys, and forceImageBuild.
 # Exposed in Developer Portal when workloads-android is enabled. Sensors: templates/workflow/sensors.yaml.
 # spec.onExit runs orphan-packer-disk-cleanup in a separate pod so unattached packer-* boot disks are
 # still best-effort deleted when the main run-cf-template pod is killed (eviction, kill -9, etc.).
@@ -45,7 +46,7 @@ spec:
 {{- if $root.Values.cfInstanceTemplateConcurrencyMutexName }}
   synchronization:
     mutex:
-      # One mutex for all cf-instance-template profiles (x86 + arm64): only one Cuttlefish publish run at a time.
+      # One mutex for every cf-instance-template profile (create and delete): only one Cuttlefish run at a time.
       name: {{ $root.Values.cfInstanceTemplateConcurrencyMutexName | quote }}
 {{- end }}
   serviceAccountName: {{ include "cf-instance-template.workflowServiceAccountName" $root | quote }}
@@ -79,12 +80,11 @@ spec:
       - name: cuttlefishInstanceName
         value: ""
         description: "Template name prefix (empty: derive from revision)."
+{{- if not $p.deleteOnly }}
       - name: updateSshAuthorizedKeys
         value: "false"
         description: "Set true for stage 2 (refresh template SSH metadata without Packer rebuild)."
-      - name: delete
-        value: "false"
-        description: "When true, run delete stage only (cf_create_instance_template.sh stage 3)."
+{{- end }}
       - name: machineType
         value: {{ $p.defaults.machineType | quote }}
         description: "GCE machine type (empty to use custom VM fields)."
@@ -155,9 +155,11 @@ spec:
         value: {{ $root.Values.arm64.zone | quote }}
         description: "GCE zone for ARM64 (GitOps Values.arm64 from Terraform config.arm64)."
 {{- end }}
+{{- if not $p.deleteOnly }}
       - name: forceImageBuild
         value: "false"
         description: "When true, always run aaos-builder-runtime-image before CF (aaos-builder parity)."
+{{- end }}
       - name: repoUsername
         value: ""
         description: "Private cuttlefish repo username (optional)."
@@ -165,7 +167,9 @@ spec:
         value: ""
         description: "Private cuttlefish repo password (optional)."
   templates:
+{{- if not $p.deleteOnly }}
 {{- include "cf-instance-template.template.check-cf-builder-image" $root | nindent 4 }}
+{{- end }}
 {{- include "cf-instance-template.template.fail-workflow" $root | nindent 4 }}
 {{- if $umbrellaCreds }}
     - name: orphan-packer-disk-exit-dag
@@ -254,8 +258,10 @@ spec:
                 - name: horizonSubmittedFrom
                   value: '{{ "{{" }}workflow.parameters.horizonSubmittedFrom{{ "}}" }}'
 {{- end }}
+{{- if not $p.deleteOnly }}
           # aaos-builder parity: check Artifact Registry tag, then templateRef build-defaults when missing.
           # When UPDATE_SSH_AUTHORIZED_KEYS=true, run only stage 2 (SSH metadata); skip image check/build.
+          # deleteOnly profiles skip both and run stage 3 directly.
           - name: check-cf-builder-image
             template: check-cf-builder-image
             when: >-
@@ -269,8 +275,14 @@ spec:
             when: >-
               '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}' != "true" &&
               '{{ "{{" }}tasks.check-cf-builder-image.outputs.parameters.shouldBuild{{ "}}" }}' == "true"
+{{- end }}
           - name: run-cf-template
             template: run-cf-template
+{{- if $p.deleteOnly }}
+{{- if $umbrellaCreds }}
+            depends: prepare-pipeline-git-creds.Succeeded
+{{- end }}
+{{- else }}
 {{- if $umbrellaCreds }}
             depends: >-
               prepare-pipeline-git-creds.Succeeded &&
@@ -280,6 +292,7 @@ spec:
             depends: >-
               (check-cf-builder-image.Succeeded || check-cf-builder-image.Skipped) &&
               (build-cf-builder-image.Succeeded || build-cf-builder-image.Skipped)
+{{- end }}
 {{- end }}
             arguments:
               parameters:
@@ -291,10 +304,10 @@ spec:
                   value: '{{ "{{" }}workflow.parameters.cuttlefishPostCommand{{ "}}" }}'
                 - name: cuttlefishInstanceName
                   value: '{{ "{{" }}workflow.parameters.cuttlefishInstanceName{{ "}}" }}'
+{{- if not $p.deleteOnly }}
                 - name: updateSshAuthorizedKeys
                   value: '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}'
-                - name: delete
-                  value: '{{ "{{" }}workflow.parameters.delete{{ "}}" }}'
+{{- end }}
                 - name: machineType
                   value: '{{ "{{" }}workflow.parameters.machineType{{ "}}" }}'
                 - name: customVmType
@@ -364,8 +377,9 @@ spec:
           - name: cuttlefishUrl
           - name: cuttlefishPostCommand
           - name: cuttlefishInstanceName
+{{- if not $p.deleteOnly }}
           - name: updateSshAuthorizedKeys
-          - name: delete
+{{- end }}
           - name: machineType
           - name: customVmType
           - name: customCpu
@@ -497,10 +511,10 @@ spec:
             value: '{{ "{{" }}inputs.parameters.repoUsername{{ "}}" }}'
           - name: REPO_PASSWORD
             value: '{{ "{{" }}inputs.parameters.repoPassword{{ "}}" }}'
+{{- if not $p.deleteOnly }}
           - name: UPDATE_SSH_AUTHORIZED_KEYS
             value: '{{ "{{" }}inputs.parameters.updateSshAuthorizedKeys{{ "}}" }}'
-          - name: DELETE
-            value: '{{ "{{" }}inputs.parameters.delete{{ "}}" }}'
+{{- end }}
         resources:
 {{- if $root.Values.spec.cfRunPodResources }}
 {{- toYaml $root.Values.spec.cfRunPodResources | nindent 10 }}
@@ -540,16 +554,19 @@ spec:
             export PACKER_USE_IAP="{{ $p.defaults.packerUseIap | default true | toString | lower }}"
             export PACKER_SSH_TIMEOUT={{ $p.defaults.packerSshTimeout | default "15m" | quote }}
             export PACKER_IAP_TUNNEL_LAUNCH_WAIT="{{ $p.defaults.packerIapTunnelLaunchWait | default 300 }}"
-            _delete_norm=$(printf '%s' "${DELETE}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+{{- if $p.deleteOnly }}
+            # This template is stage 3 only: delete the shared instance template for this revision.
+            ST=3
+{{- else }}
             _update_ssh_norm=$(printf '%s' "${UPDATE_SSH_AUTHORIZED_KEYS}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-            # Stage selection: 1 when UPDATE_SSH_AUTHORIZED_KEYS is false; 2 when true; 3 when DELETE is true.
-            if [[ "${_delete_norm}" == "true" ]]; then
-              ST=3
-            elif [[ "${_update_ssh_norm}" == "true" ]]; then
+            # Stage selection: 1 when UPDATE_SSH_AUTHORIZED_KEYS is false; 2 when true.
+            # Stage 3 is cf-instance-template-x86-delete / cf-instance-template-arm64-delete.
+            if [[ "${_update_ssh_norm}" == "true" ]]; then
               ST=2
             else
               ST={{ $root.Values.spec.defaultRunStage | default "1" | quote }}
             fi
+{{- end }}
             cd workloads/android/pipelines/environment/cf_instance_template
             exec ./cf_create_instance_template.sh "${ST}"
 {{- end }}
