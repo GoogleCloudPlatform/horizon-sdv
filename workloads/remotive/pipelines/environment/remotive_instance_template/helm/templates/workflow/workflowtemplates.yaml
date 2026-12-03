@@ -38,6 +38,9 @@ metadata:
 {{- if $p.deleteOnly }}
     horizon-sdv.io/required-role: admin
     horizon-sdv.io/required-role-reason: "Deletes the shared Remotive instance template."
+{{- else }}
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Creating a Remotive instance template is routine."
 {{- end }}
 spec:
   entrypoint: main
