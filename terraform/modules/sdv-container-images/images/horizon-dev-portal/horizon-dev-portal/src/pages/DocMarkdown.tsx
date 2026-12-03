@@ -313,9 +313,12 @@ function markdownComponents(
   pageHref: string
 ): Components {
   return {
-    a: ({ href, children }) => {
+    a: ({ node, href, children }) => {
       if (!href) {
-        return <span>{children}</span>;
+        // <a id="x"> and <a name="x"> are link targets, not links. Keep the sanitised (prefixed) id
+        // so a "#x" link can still find them; DocumentationPage looks it up with the prefix.
+        const target = node?.properties?.id ?? node?.properties?.name;
+        return <span id={typeof target === 'string' ? target : undefined}>{children}</span>;
       }
       const resolved = resolveDocHref(docPath, href, bundled, repo);
       if (resolved.kind === 'doc') {

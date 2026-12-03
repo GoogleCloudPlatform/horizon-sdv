@@ -324,7 +324,7 @@ export function DocumentationPage() {
   const params = useParams();
   const docPath = normalizeRepoPath(decodeDocPath(params['*']));
   // Current URL without the hash, with the router basename. Same-page anchors are built from it.
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const pageHref = useHref({ pathname, search });
   const [load, setLoad] = useState<LoadState | null>(null);
   const horizonVersion = config.getString('horizonVersion', '');
@@ -384,14 +384,24 @@ export function DocumentationPage() {
     if (current?.status !== 'ready') {
       return;
     }
-    const hash = window.location.hash.replace(/^#/, '');
-    if (!hash) {
+    const fragment = hash.replace(/^#/, '');
+    if (!fragment) {
       window.scrollTo({ top: 0 });
       return;
     }
-    const target = document.getElementById(decodeURIComponent(hash));
+    let id = fragment;
+    try {
+      id = decodeURIComponent(fragment);
+    } catch {
+      // keep the raw fragment
+    }
+    // Ids written in the guides (<h2 id="x">, <a name="x">) are prefixed by the sanitiser to keep
+    // them from clobbering page globals; generated heading ids are not.
+    const target = document.getElementById(id) ?? document.getElementById(`user-content-${id}`);
     target?.scrollIntoView();
-  }, [current, docPath]);
+    // hash is a dependency so a link to an anchor in the guide already open scrolls too: the browser
+    // cannot find a prefixed id by itself.
+  }, [current, docPath, hash]);
 
   useEffect(() => {
     const row = document.querySelector<HTMLElement>('[data-active="true"]');

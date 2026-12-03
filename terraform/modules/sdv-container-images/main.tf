@@ -42,7 +42,8 @@ locals {
   # The portal's cli/ is written during apply by local_file.horizon_cli_docker_src, so it must never be listed:
   # Terraform fails when fileset() returns a different result at apply than at plan.
   # Add any new top-level portal source directory here, or changes to it will not trigger a rebuild.
-  portal_context_patterns = ["*", "proxy/**", "public/**", "src/**"]
+  # scripts/ holds bundle-docs.mjs, which `npm run build` runs inside the image build.
+  portal_context_patterns = ["*", "proxy/**", "public/**", "scripts/**", "src/**"]
 
   # When context_path is set, skip hashing paths that match local npm/build artifacts (like .dockerignore).
   docker_context_files = {
@@ -94,6 +95,15 @@ resource "terraform_data" "horizon_portal_doc_images" {
       for f in sort(tolist(local.horizon_doc_image_files)) :
       filesha1("${local.horizon_docs_root}/${f}")
     ]))
+
+    # doc-src/ is not in the repository. On a clean checkout against remote state the image hash above is
+    # unchanged, so without this the staging would be skipped and the image built without its images.
+    # plantimestamp() differs on every plan, so any missing staged image forces a re-copy; once all are
+    # present the value is the constant "staged" (one extra re-copy follows, then the plan is stable).
+    staged = alltrue([
+      for f in local.horizon_doc_image_files :
+      fileexists("${local.docker_context[local.portal_image_key]}/doc-src/docs/${f}")
+    ]) ? "staged" : plantimestamp()
   }
 
   # Images sit next to the Markdown that references them (docs/images, docs/architecture/images, ...),

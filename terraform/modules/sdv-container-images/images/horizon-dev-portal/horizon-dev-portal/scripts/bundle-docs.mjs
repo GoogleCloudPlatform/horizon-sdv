@@ -129,6 +129,14 @@ fs.writeFileSync(path.join(publicDocs, 'manifest.json'), `${JSON.stringify(manif
 resetDir(publicImages);
 const images = [];
 walkImages(docsRoot, '', images);
+// docs/ always has images. Zero means the image build never received them (Terraform staging skipped or
+// failed), and shipping the guides without them would leave every figure broken.
+if (images.length === 0) {
+  console.error(
+    `[bundle-docs] no images found under ${docsRoot}; refusing to bundle guides without them.`
+  );
+  process.exit(1);
+}
 for (const image of images) {
   const dest = path.join(publicImages, ...image.relPath.split('/'));
   fs.mkdirSync(path.dirname(dest), { recursive: true });
