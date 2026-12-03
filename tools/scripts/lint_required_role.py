@@ -56,6 +56,8 @@ HELM_SETS = [
     "pipelineRepoRevision=main",
     "scm.authMethod=none",
     "git.authMethod=none",
+    "config.alpine.image=alpine",
+    "config.alpine.tag=3.24",
 ]
 
 
