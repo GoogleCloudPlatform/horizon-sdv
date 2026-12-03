@@ -119,7 +119,13 @@ describe('links and catalog', () => {
       'https://grafana.example/d/x'
     );
     expect(resolveApplicationHref('/module/x')).toBe('https://portal.example/module/x');
-    expect(resolveApplicationHref('//[')).toBe('//[');
+  });
+
+  it('rejects application URLs that are not http(s) or do not parse', () => {
+    expect(resolveApplicationHref('javascript:alert(1)')).toBeNull();
+    expect(resolveApplicationHref('JavaScript:alert(1)')).toBeNull();
+    expect(resolveApplicationHref('data:text/html,<p>x</p>')).toBeNull();
+    expect(resolveApplicationHref('//[')).toBeNull();
   });
 
   it('collects unique template names', () => {

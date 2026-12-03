@@ -55,14 +55,16 @@ export function resolveActiveTab(
   return 'overview';
 }
 
-export function resolveApplicationHref(url: string): string {
+/** Link for a module application, or null when the URL is not http(s), for example javascript: or data:. */
+export function resolveApplicationHref(url: string): string | null {
   if (url.startsWith('http://') || url.startsWith('https://')) {
     return url;
   }
   try {
-    return new URL(url, window.location.origin).href;
+    const resolved = new URL(url, window.location.origin);
+    return resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved.href : null;
   } catch {
-    return url;
+    return null;
   }
 }
 

@@ -28,7 +28,6 @@ vi.mock('./utils/auth', () => ({
     getUsername: vi.fn(() => 'ada'),
     logout: vi.fn(),
     login: vi.fn(),
-    getTokenClaims: vi.fn(() => ({})),
   },
 }));
 

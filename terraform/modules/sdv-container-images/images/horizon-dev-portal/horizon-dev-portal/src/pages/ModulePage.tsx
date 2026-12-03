@@ -508,11 +508,14 @@ export function ModulePage() {
             // Same rule as the landing page: the card's grant is the one for its audience, and
             // unknown access keeps the link closed.
             const allowed = applicationAllowed(access, app.id, 'developer');
+            const openable = allowed && href !== null;
             const tip = !access
               ? 'Checking your access…'
-              : allowed
-                ? ''
-                : gatedTooltip(access, applicationGrantId(app.id, 'developer'));
+              : !allowed
+                ? gatedTooltip(access, applicationGrantId(app.id, 'developer'))
+                : href === null
+                  ? 'This application has no valid link.'
+                  : '';
             return (
               <Card key={app.id} variant="outlined">
                 <CardContent>
@@ -521,14 +524,14 @@ export function ModulePage() {
                   </Typography>
                   <HoverTooltip title={tip} fullWidth>
                     <Button
-                      component={allowed ? 'a' : 'button'}
-                      href={allowed ? href : undefined}
-                      target={allowed ? '_blank' : undefined}
-                      rel={allowed ? 'noopener noreferrer' : undefined}
+                      component={openable ? 'a' : 'button'}
+                      href={openable ? href : undefined}
+                      target={openable ? '_blank' : undefined}
+                      rel={openable ? 'noopener noreferrer' : undefined}
                       variant="contained"
-                      disabled={!allowed}
+                      disabled={!openable}
                       startIcon={!allowed ? <LockOutlinedIcon /> : undefined}
-                      endIcon={allowed ? <OpenInNewOutlinedIcon /> : undefined}
+                      endIcon={openable ? <OpenInNewOutlinedIcon /> : undefined}
                       fullWidth
                     >
                       Open

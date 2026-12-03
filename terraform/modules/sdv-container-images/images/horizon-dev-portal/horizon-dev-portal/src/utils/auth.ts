@@ -313,11 +313,6 @@ class AuthService {
     return tp?.preferred_username ?? tp?.name ?? tp?.sub ?? null;
   }
 
-  /** Parsed access-token claims for the portal access mock. Display and role resolution only. */
-  getTokenClaims(): Record<string, unknown> {
-    return (this.keycloak.tokenParsed ?? {}) as Record<string, unknown>;
-  }
-
   /**
    * OAuth/OIDC client id for the current access token (`azp`), or configured public client id as fallback.
    * Used for display in the Developer Portal only (not sent to Horizon API).
