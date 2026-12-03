@@ -49,7 +49,7 @@ Four child Applications (main environment only; skipped for sub-environments):
 | `mod-abfs-data-sa` | `abfs-license-sa/` | License SA, Secret, Spanner instance/database, GCS bucket, UniqueID Jobs |
 | `mod-abfs-data-license-workflows` | `license-workflows/` | WorkflowTemplates `abfs-license-import`, `abfs-license-clear` + Sensors |
 | `mod-abfs-data-uploader-config` | `uploader-config/` | ConfigMap `abfs-uploader-config` (manifest table), WorkflowTemplate `abfs-uploader-config-select` + Sensor |
-| `mod-abfs-data-spanner-workflows` | `spanner-workflows/` | WorkflowTemplate `abfs-spanner-backup-schedule` + Sensor |
+| `mod-abfs-data-spanner-workflows` | `spanner-workflows/` | WorkflowTemplates `abfs-spanner-backup-schedule` (list) and `abfs-spanner-backup-schedule-manage` (create, update, delete) + Sensors |
 
 The parent Application also creates the namespace `abfs` (`abfsNamespace`) before the child Applications (sync-wave -1): `license-workflows` and `uploader-config` deploy RBAC into it. The namespace is shared with `abfs-service-module` and is annotated `Prune=false,Delete=false`: disabling abfs-data does not delete it.
 
@@ -158,12 +158,16 @@ The predefined rows are fixed at install time: the parent Application ignores `/
 
 ## Spanner backup schedules
 
-WorkflowTemplate **`abfs-spanner-backup-schedule`** manages Cloud Spanner backup schedules of database `abfs` on instance `abfs`:
+Two WorkflowTemplates manage Cloud Spanner backup schedules of database `abfs` on instance `abfs`.
+
+**`abfs-spanner-backup-schedule`** lists schedules. `backupScheduleId` is optional: empty lists every schedule, a value describes that one.
+
+**`abfs-spanner-backup-schedule-manage`** creates, updates or deletes one schedule:
 
 | Parameter | Values |
 |-----------|--------|
-| `backupScheduleAction` | `DETAILS` (default, lists schedules), `CREATE`, `UPDATE`, `DELETE` |
-| `backupScheduleId` | required except for `DETAILS` |
+| `backupScheduleAction` | `CREATE`, `UPDATE` or `DELETE` |
+| `backupScheduleId` | required |
 | `cron` | default `0 23 * * *` (CREATE/UPDATE) |
 | `retentionDuration` | seconds, default `604800` (7 days) |
 | `confirm` | `yes` to DELETE |
@@ -187,7 +191,7 @@ kubectl get secret abfs-license -n "$NS"
 kubectl get configmap abfs-uploader-config abfs-license-sa-identity -n "$NS"
 kubectl get spannerinstance,spannerdatabase,storagebucket -n "$NS" -l horizon-sdv.io/module=abfs-data
 kubectl get workflowtemplate -n "$WF" -l horizon-sdv.io/module=abfs-data
-# expect: abfs-license-import, abfs-license-clear, abfs-uploader-config-select, abfs-spanner-backup-schedule
+# expect: abfs-license-import, abfs-license-clear, abfs-uploader-config-select, abfs-spanner-backup-schedule, abfs-spanner-backup-schedule-manage
 kubectl get sensor -n "$EV" -l horizon-sdv.io/module=abfs-data
 
 gcloud iam service-accounts describe abfs-license@${PROJECT}.iam.gserviceaccount.com --format='value(email,uniqueId)'
