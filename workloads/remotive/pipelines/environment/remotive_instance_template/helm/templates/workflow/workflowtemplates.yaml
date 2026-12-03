@@ -35,6 +35,10 @@ metadata:
     horizon-sdv.io/module: remotive-topology
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+{{- if $p.deleteOnly }}
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Deletes the shared Remotive instance template."
+{{- end }}
 spec:
   entrypoint: main
   onExit: orphan-packer-disk-cleanup
