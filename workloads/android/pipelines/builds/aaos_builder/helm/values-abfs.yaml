@@ -35,7 +35,11 @@ spec:
   # ABFS_STORAGE_CLASS_SUFFIX and ABFS_STORAGE_SIZE in the Jenkins job. It does
   # not pick a class per Android revision the way the AAOS builder does.
   aaosCacheStorageClassName: reclaimable-storage-class-android-abfs
-  aaosCacheStorageSize: "750Gi"
+  # Size of the per-workflow cache PVC (a chart value, not a submit parameter:
+  # Argo validates the PVC size before it substitutes parameters).
+  # Measured peak of a full ABFS build is about 175 GiB; 375Gi holds the caches
+  # of two builds (2 x ABFS_CACHE_MIN_FREE_GB = 360 GB) plus spare.
+  aaosCacheStorageSize: "375Gi"
   # Folder under gs://<project>-aaos/Android/Builds/ for the build artifacts (STORAGE_BUCKET_BASE).
   storageBuildsDir: AAOS_Builder_ABFS
   # Optional Gerrit topic; when set, aaos_initialise.sh fetches every change
