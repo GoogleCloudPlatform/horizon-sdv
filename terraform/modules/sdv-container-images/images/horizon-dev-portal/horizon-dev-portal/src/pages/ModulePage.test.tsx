@@ -221,6 +221,20 @@ describe('ModulePage', () => {
       );
     });
 
+    it('does not link a module application whose URL is not http(s)', async () => {
+      moduleApps = [{ id: 'grafana', title: 'Grafana', url: 'javascript:alert(1)' }];
+      const user = userEvent.setup();
+      renderModule();
+      await user.click(await screen.findByRole('tab', { name: 'Applications' }));
+      const open = screen.getByRole('button', { name: 'Open' });
+      expect(open).toBeDisabled();
+      expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
+      await user.hover(open.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'This application has no valid link.'
+      );
+    });
+
     it('keeps module applications closed while access is unknown', async () => {
       accessBox.current = null;
       const user = userEvent.setup();

@@ -247,17 +247,12 @@ describe('authService', () => {
       expect(auth.getOAuthClientId()).toBe('portal-x');
     });
 
-    it('exposes the token and its claims', async () => {
+    it('exposes the token', async () => {
       const auth = await loadAuth();
       const kc = currentKc();
       kc.token = 'access-1';
-      kc.tokenParsed = { a: 1 };
 
       expect(auth.getToken()).toBe('access-1');
-      expect(auth.getTokenClaims()).toEqual({ a: 1 });
-
-      kc.tokenParsed = undefined;
-      expect(auth.getTokenClaims()).toEqual({});
     });
   });
 

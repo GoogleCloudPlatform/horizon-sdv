@@ -47,12 +47,12 @@ WORKDIR /src/horizon-dev-portal/horizon-dev-portal/proxy
 COPY shared/horizonauth/ /src/shared/horizonauth/
 COPY horizon-dev-portal/horizon-dev-portal/proxy/go.mod horizon-dev-portal/horizon-dev-portal/proxy/go.sum* ./
 RUN go mod download
-COPY horizon-dev-portal/horizon-dev-portal/proxy/*.go ./
-COPY proxy/*.go ./
-# Test against the committed spa fixture. The Vite build replaces it below, which the embed then compiles in.
+COPY horizon-dev-portal/horizon-dev-portal/proxy/ ./
+# Test against the committed spa fixture.
 ARG RUN_TESTS=true
 RUN if [ "$RUN_TESTS" = "true" ]; then CGO_ENABLED=0 go test -p 2 ./...; fi
-# The proxy embeds spa. Replace the committed test fixture with the Vite build.
+# The proxy embeds spa. COPY merges into an existing folder, so drop the fixture before adding the Vite build.
+RUN rm -rf ./spa
 COPY --from=frontend /app/dist ./spa
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /horizon-dev-portal .
 
