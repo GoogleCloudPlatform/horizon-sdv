@@ -355,6 +355,8 @@ module "sdv_gke_apps" {
   cluster_release_channel = var.sdv_cluster_release_channel
   # CASFS-pinned GKE node version for abfs-client-module-ubuntu KCC ContainerNodePool
   abfs_build_node_pool_version = var.sdv_abfs_build_node_pool_version
+  es_chart_version     = local.versions.charts["external-secrets"]
+  argocd_chart_version = local.versions.charts["argocd"]
 
   # SCM configuration
   scm_type        = var.scm_type
