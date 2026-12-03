@@ -100,6 +100,10 @@ export interface CatalogEntry {
   templateName: string;
   namespace: string;
   parameters: { name: string; default?: string; description?: string; enum?: string[] }[];
+  /** Minimum role to submit the template (annotation horizon-sdv.io/required-role, default developer). */
+  requiredRole?: string;
+  /** Why the template needs requiredRole. Omitted when the template gives none. */
+  requiredRoleReason?: string;
 }
 
 export interface CatalogResponse {
@@ -132,6 +136,8 @@ export interface WorkflowSummary {
   workflowTemplate?: string;
   /** Horizon portal user (annotation) or Argo creator label when present */
   startedBy?: string;
+  /** Token subject of the caller who submitted the workflow. Equals GET /v1/me `subject` for own runs. */
+  owner?: string;
   /** Label horizon-sdv.io/submitted-from: api | developer-portal | horizon-cli */
   submittedFrom?: string;
   message?: string;
@@ -179,6 +185,8 @@ export interface WorkflowDetail {
   startedAt?: string;
   finishedAt?: string;
   startedBy?: string;
+  /** Token subject of the caller who submitted the workflow. */
+  owner?: string;
   submittedFrom?: string;
   message?: string;
   uid?: string;
