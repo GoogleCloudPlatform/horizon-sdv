@@ -26,6 +26,8 @@ gerrit:
     # <projectID>-gerrit-plugins. Upload each JAR to gs://<projectID>-gerrit-plugins/<object>
     # before syncing: the mirror, and so Gerrit, does not start while an object is
     # missing or its sha1 differs. Use a new object path for a new version.
+    # tools/scripts/gerrit/gerrit-plugins.sh builds each JAR reproducibly with this
+    # sha1, uploads it, and checks the bucket.
     mirrored:
       # Apache 2.0 source: googlesource plugins/zookeeper-refdb stable-3.12 at
       # 04b3cb44776593a54a504da59e6e5c63592a2b81, the newest Apache branch. The
@@ -33,4 +35,4 @@ gerrit:
       # gerrit-init stops without it because the refdb is ZOOKEEPER.
       - name: zookeeper-refdb
         object: zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar
-        sha1: 5fb96830f613cea85e68cd688db0fd9237706527
+        sha1: eea1b3fc362cc8cdeddc006601ec868d0d48be22

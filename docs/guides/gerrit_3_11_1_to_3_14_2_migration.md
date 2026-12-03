@@ -16,7 +16,7 @@ limitations under the License. -->
 
 This guide moves an existing Horizon Gerrit from the k8s-gerrit 3.11.1 image to the k8s-gerrit 3.14.2 image and keeps the data. The repositories, the ZooKeeper refdb, and the Gerrit site stay. The schema is migrated and all four indexes are rebuilt.
 
-This procedure has not been executed on a Horizon cluster. Run it on SBX, then replace the expected log lines below with the ones recorded there.
+This procedure was run end to end. The expected log lines below are the ones recorded there. [Results](#results) lists the timings and what was found.
 
 ## Table of Contents
 
@@ -28,6 +28,8 @@ This procedure has not been executed on a Horizon cluster. Run it on SBX, then r
 - [Section #2 - Step the operator API version](#section-2---step-the-operator-api-version)
 - [Section #3 - Switch to the 3.14.2 image](#section-3---switch-to-the-3142-image)
 - [Section #4 - Verification](#section-4---verification)
+- [After the upgrade](#after-the-upgrade)
+- [Results](#results)
 - [When to stop](#when-to-stop)
 - [Related files](#related-files)
 
@@ -56,15 +58,17 @@ After schema 186, the site cannot go back to 3.11.1. It also cannot move to a `s
 
 Horizon runs one Gerrit primary replica. For that layout the operator adds only `com.gerritforge.gerrit.globalrefdb.validation.LibModule` to `gerrit.installModule`, and `zookeeper-refdb` to the required plugins. It adds the `installDbModule` that routes ref updates through the refdb only for a highly available primary, with more than one replica, or for multi-site. This is the same at the current operator commit and at the target commit.
 
-So `zookeeper-refdb` loads and connects to ZooKeeper, but Gerrit does not check or record ref updates in it, before or after this migration. There is no refdb data to migrate. The `zookeeper-data` volume stays as it is.
+So `zookeeper-refdb` loads and connects to ZooKeeper, but Gerrit does not check or record ref updates in it, before or after this migration. There is no refdb data to migrate. The ZooKeeper volume stays as it is.
 
-To confirm this on SBX, list the operator's default root node, `<namespace>/<GerritCluster name>`. It should be absent or empty:
+To confirm this, count the znodes. Without refdb data, ZooKeeper holds only its own nodes and the operator's root node: 5 before and after the migration.
 
 ```bash
-kubectl -n zookeeper exec zookeeper-0 -- /opt/bitnami/zookeeper/bin/zkCli.sh ls -R /gerrit
+kubectl -n zookeeper exec zookeeper-0 -- sh -c 'echo mntr | nc -w 2 localhost 2181 | grep znode_count'
 ```
 
-If it holds refs, the site was run in a different layout at some point. Keep the backup of `zookeeper-data` and record what the node contains before you continue.
+Do not run `zkCli.sh` inside the pod. It starts a second JVM, which pushes the pod over its memory limit, and the container is killed.
+
+If the count is much higher, the site was run in a different layout at some point. Keep the backup of the ZooKeeper volume and record the count before you continue.
 
 ## Pins
 
@@ -74,22 +78,28 @@ If it holds refs, the site was run in a different layout at some point. Keep the
 | Operator | commit `7c0185d9f1c72fafde047bcb70d6943671fe7f06`, image `v0.1-767-g7c0185d9` | commit `fcfe8f33e280b3896e18de98daa3da6d0aa730c1`, image `v0.1-838-gfcfe8f33` |
 | `GerritCluster` API | `gerritoperator.google.com/v1beta15` | `gerritoperator.google.com/v1beta18` |
 | `gerrit-oauth-provider` | v3.5.1 | v3.13.4, sha1 `20e0f7157909f97529aa2324a0f8c19137f2c236` |
-| `zookeeper-refdb` | inside the 3.11.1 image | `v3.3.0-44-g04b3cb4`, Apache 2.0 JAR built from `stable-3.12` commit `04b3cb44776593a54a504da59e6e5c63592a2b81`, sha1 `5fb96830f613cea85e68cd688db0fd9237706527`, served by `gerrit-plugin-mirror` |
+| `zookeeper-refdb` | inside the 3.11.1 image | `v3.3.0-44-g04b3cb4`, Apache 2.0 JAR built from `stable-3.12` commit `04b3cb44776593a54a504da59e6e5c63592a2b81`, sha1 `eea1b3fc362cc8cdeddc006601ec868d0d48be22`, served by `gerrit-plugin-mirror` |
 | Bitnami ZooKeeper chart | `zookeeper/13.8.7` | unchanged |
 
-The operator and the Gerrit image for the final step come from the same k8s-gerrit commit. `gerrit-oauth-provider` stays, at v3.13.4: the newest release that still ships one `gerrit-oauth-provider.jar` and the existing `[plugin "gerrit-oauth-provider-keycloak-oauth"]` section.
+The operator and the Gerrit image for the final step come from the same k8s-gerrit commit. `gerrit-oauth-provider` stays, at v3.13.4: the newest release that still ships one `gerrit-oauth-provider.jar` and the existing `[plugin "gerrit-oauth-provider-keycloak-oauth"]` section. Unlike v3.5.1, it no longer adds `/auth` to `root-url`, so `root-url` is now `https://<domain>/auth`, the path Horizon's Keycloak is served on.
 
 ## Prerequisites
 
 - Argo CD shows `gerrit-operator` and `gerrit` as `Synced` and `Healthy` on the 3.11.1 pins.
-- You can change `gitops/values.yaml` on the branch the SBX root app tracks. The Gerrit application follows the root app's branch.
+- You can change `gitops/values.yaml` on the branch the root app tracks. The Gerrit application follows the root app's branch.
 - Terraform has been applied with this change, so the service account `gke-gerrit-plugins-sa` exists with object read on the bucket `<project>-gerrit-plugins`.
 - `kubectl` 1.24 or newer, for `--subresource=status`.
 - `gcloud` with permission to write objects to `<project>-gerrit-plugins`.
 - A backup of these volumes, taken while Gerrit is stopped or idle. This is the only way back after [Section #3](#section-3---switch-to-the-3142-image):
   - PersistentVolumeClaim `gerrit-shared-git` in namespace `gerrit`: repositories, on Filestore
   - the Gerrit site PersistentVolumeClaim of `gerrit-0` in namespace `gerrit`: `etc`, `index`, and caches
-  - PersistentVolumeClaim `zookeeper-data` in namespace `zookeeper`: the global refdb
+  - PersistentVolumeClaim `data-zookeeper-0` in namespace `zookeeper`: the global refdb
+
+ZooKeeper's data is on `data-zookeeper-0`, not on `zookeeper-data`. `gitops/templates/zookeeper.yaml` sets `existingClaim` under `primary.persistence`, which the Bitnami ZooKeeper chart does not read, so the chart creates its own claim. The `zookeeper-data` claim from `gitops/templates/zookeeper-init.yaml` is not mounted. Check which claim the pod uses before you back it up:
+
+```bash
+kubectl -n zookeeper get pod zookeeper-0 -o jsonpath='{.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}{"\n"}'
+```
 
 Do not delete these PVCs or the Secret `gerrit-secure-config`. Deleting the Gerrit applications in Argo CD does not by itself delete them.
 
@@ -97,7 +107,7 @@ Record the starting state:
 
 ```bash
 kubectl -n gerrit get pvc
-kubectl -n zookeeper get pvc zookeeper-data -o jsonpath='{.metadata.creationTimestamp}{"\n"}'
+kubectl -n zookeeper get pvc data-zookeeper-0 -o jsonpath='{.metadata.creationTimestamp}{"\n"}'
 kubectl -n gerrit get pvc gerrit-shared-git -o jsonpath='{.metadata.creationTimestamp}{"\n"}'
 kubectl -n gerrit exec gerrit-0 -c gerrit -- cat /var/gerrit/index/gerrit_index.config
 kubectl get crd -o name | grep gerritoperator.google.com | while read -r crd; do
@@ -119,19 +129,20 @@ Every `storedVersions` value must be `["v1beta15"]` before [Section #2](#section
 
 The Apache 2.0 repository at `https://gerrit.googlesource.com/plugins/zookeeper-refdb` has no `stable-3.13` or `stable-3.14` branch. `stable-3.12` is the newest Apache branch. The plugin builds inside a Gerrit source tree and compiles against `global-refdb`. Both are Apache 2.0 on `stable-3.12`.
 
+`tools/scripts/gerrit/gerrit-plugins.sh` builds the JAR, uploads it and checks the bucket. It needs Docker, `gcloud`, and write access to the bucket:
+
 ```bash
-git clone -b stable-3.12 --recurse-submodules https://gerrit.googlesource.com/gerrit
-cd gerrit/plugins
-git clone -b stable-3.12 https://gerrit.googlesource.com/plugins/zookeeper-refdb
-git -C zookeeper-refdb checkout 04b3cb44776593a54a504da59e6e5c63592a2b81
-git clone -b stable-3.12 https://gerrit.googlesource.com/modules/global-refdb
-ln -sf zookeeper-refdb/external_plugin_deps.bzl .
-cd ..
-bazelisk build plugins/zookeeper-refdb
-sha1sum bazel-bin/plugins/zookeeper-refdb/zookeeper-refdb.jar
+tools/scripts/gerrit/gerrit-plugins.sh build                       # ~/.cache/horizon-sdv/gerrit-plugins/zookeeper-refdb.jar
+tools/scripts/gerrit/gerrit-plugins.sh upload --project <project id>
+tools/scripts/gerrit/gerrit-plugins.sh check --project <project id>
 ```
 
-A build on 30 Nov 2026 with these commands, in the `eclipse-temurin:21-jdk` container with Bazelisk v1.25.0, produced:
+`build` runs in the `eclipse-temurin:21-jdk` image, pinned by digest, with Bazelisk v1.25.0, pinned by sha256. It checks out the three commits below and runs `bazelisk build plugins/zookeeper-refdb`. A first build takes about 4 minutes. Gerrit's plugin rule sets every entry of the JAR to the build time, so the script then repacks the JAR with the same content, a fixed time, and a fixed entry order. `build` stops unless the sha1 is the one in `gerrit.plugins.mirrored`.
+
+`upload` refuses a JAR whose sha1 differs from `values.yaml`. It never overwrites an object: if the object exists with another sha1, it stops. `check` downloads every listed object and compares its sha1, the same check the mirror makes when it starts.
+
+The build gave:
+
 
 | Item | Value |
 | --- | --- |
@@ -140,21 +151,24 @@ A build on 30 Nov 2026 with these commands, in the `eclipse-temurin:21-jdk` cont
 | `global-refdb` | `stable-3.12` at `dfca5ff2654b5fbcba7e670a91f6580049442765` |
 | `Implementation-Version` | `v3.3.0-44-g04b3cb4` |
 | `Gerrit-ApiVersion` | `3.12.13-SNAPSHOT` |
-| sha1 | `5fb96830f613cea85e68cd688db0fd9237706527` |
+| sha1 | `eea1b3fc362cc8cdeddc006601ec868d0d48be22` |
 
-Whether a rebuild gives the same sha1 has not been checked. The sha1 in `values.yaml` has to be the one of the file that is uploaded.
+A rebuild gives the same sha1. This was checked on 3 Dec 2026 with a clean build: new clones and an empty Bazel cache. Its entries were byte-identical to the 30 Nov 2026 build, and only the entry times differed. Repacking either JAR, or one with its entries shuffled, gives `eea1b3fc362cc8cdeddc006601ec868d0d48be22`. Both builds ran on the same machine.
+
+Without the repack, every build has a new sha1. The 30 Nov 2026 JAR tested on SBX had sha1 `5fb96830f613cea85e68cd688db0fd9237706527`. It has the same content as the repacked JAR, and the repacked JAR also loaded in the target image and connected to ZooKeeper.
 
 That JAR was tested locally in the target image `k8sgerrit/gerrit:v0.1-838-gfcfe8f33e2-3.14.2-867-ge39fb28ce8`, against a ZooKeeper 3.9 container, with the configuration the operator writes. It loaded, logged `Shared ref-db engine: Zookeeper`, and connected. With the high-availability `ValidationModule` from the same k8s-gerrit build added, creating an account wrote the `All-Users` refs and their locks to ZooKeeper without errors. That second check covers the code path Horizon does not use today. The same two checks passed in the current image, `k8sgerrit/gerrit:v0.1-764-g2f33a537b8-3.11.1-489-g177cc22f91`, so the plugin can be switched before the Gerrit upgrade.
 
-Upload the JAR to the object path that `gitops/apps/gerrit/values.yaml` lists:
+Upload the JAR to the object path that `gitops/apps/gerrit/values.yaml` lists, then check it:
 
 ```bash
-PROJECT=<project id>
-gcloud storage cp bazel-bin/plugins/zookeeper-refdb/zookeeper-refdb.jar \
-  gs://${PROJECT}-gerrit-plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar
+tools/scripts/gerrit/gerrit-plugins.sh upload --project <project id>
+tools/scripts/gerrit/gerrit-plugins.sh check --project <project id>
 ```
 
-Do not overwrite an object that is in use. A new build goes to a new path, with its sha1, in `gerrit.plugins.mirrored`.
+The bucket exists only after the root application has synced. The JAR can be built before that, and uploaded once the bucket is there.
+
+Do not overwrite an object that is in use. A new build goes to a new path, with its sha1, in `gerrit.plugins.mirrored`. A JAR that was built elsewhere can be uploaded with `upload --name zookeeper-refdb --file <jar>`; its sha1 still has to match.
 
 The first commit switches to the mirrored plugin while Gerrit stays on 3.11.1. Push this change with the Gerrit pins in `config.chartVersions.gerrit` of `gitops/values.yaml` set back to the values Horizon runs today:
 
@@ -190,26 +204,36 @@ Keep `config.chartVersions.gerrit.imageTag` on `v0.1-764-g2f33a537b8-3.11.1-489-
 For each step:
 
 1. Set the three values in `config.chartVersions.gerrit` in `gitops/values.yaml` and push. Argo CD syncs `gerrit-operator` at wave 2, then `gerrit` at wave 4.
-2. Wait until `gerrit-0` is Ready again and the `gerrit-init` log still shows `3.11.1`. The old `gerrit-init` now runs under a newer operator. Stop if it fails. Do not move to the next step.
+2. Wait until the operator and `gerrit-0` are Ready again and the `gerrit-init` log still shows `3.11.1`. The old `gerrit-init` now runs under a newer operator. Stop if it fails. Do not move to the next step.
+
+   The operator generates a 4096-bit RSA key for its webhook keystore at every start, and creates its Service and validation webhooks only after that. On a busy node the key can take longer than the liveness probe allows, so the operator may restart several times before it is Ready. Until then, writes to Gerrit objects fail with `service "gerrit-operator" not found`.
 
    ```bash
-   kubectl -n gerrit-operator get pods
+   kubectl -n gerrit-operator rollout status deploy/gerrit-operator --timeout=30m
    kubectl -n gerrit get gerritcluster gerrit -o jsonpath='{.apiVersion}{"\n"}'
    kubectl -n gerrit logs gerrit-0 -c gerrit-init --tail=50
    ```
 
-3. Rewrite every object in the group at the new storage version, then clear the old version. Set `NEW` to `v1beta16` for step A and `v1beta17` for step B.
+3. Rewrite every object in the group at the new storage version, then clear the old version. Set `NEW` to `v1beta16` for step A and `v1beta17` for step B. Each object is rewritten by setting an annotation to `NEW`. Do not use `kubectl replace`: it copies the live object, including `resourceVersion`, into the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the next Argo CD sync of the `GerritCluster` then fails with `metadata.resourceVersion: Invalid value: 0`. The old version is cleared from a definition only after its objects were rewritten; if a rewrite fails, the loop stops and can be run again.
 
    ```bash
    NEW=v1beta16
    for crd in $(kubectl get crd -o name | grep gerritoperator.google.com); do
      plural=${crd#*/}
-     if [ -n "$(kubectl get "$plural" -A -o name)" ]; then
-       kubectl get "$plural" -A -o json | kubectl replace -f -
-     fi
+     for obj in $(kubectl get "$plural" -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{end}'); do
+       kubectl -n "${obj%/*}" patch "$plural" "${obj#*/}" --type=merge \
+         -p "{\"metadata\":{\"annotations\":{\"horizon-sdv/storage-version\":\"$NEW\"}}}" \
+         || { echo "rewrite of $plural $obj failed"; break 2; }
+     done
      kubectl patch "$crd" --subresource=status --type=merge \
        -p "{\"status\":{\"storedVersions\":[\"$NEW\"]}}"
    done
+   ```
+
+   If an object was already rewritten with `kubectl replace` and Argo CD reports `metadata.resourceVersion: Invalid value: 0`, remove the annotation. The next sync succeeds:
+
+   ```bash
+   kubectl -n gerrit annotate gerritcluster gerrit kubectl.kubernetes.io/last-applied-configuration-
    ```
 
 4. Confirm that every definition now lists only `NEW`, using the loop from [Prerequisites](#prerequisites).
@@ -250,6 +274,7 @@ Expect these, in order:
 
 - `Installed Gerrit version:` with `3.11.1-489-g177cc22f91`, and `Provided Gerrit version:` with `3.14.2-867-ge39fb28ce8`
 - `Reinitializing site to perform update.`
+- `Migrating data to schema 186`
 - `Index accounts not ready.`, and the same for `changes`, `groups`, and `projects`
 - `Starting to reindex.` then `Finished reindexing.`
 
@@ -261,7 +286,7 @@ Record how long the reindex took and how many changes the site has. That is the 
 kubectl -n gerrit exec gerrit-0 -c gerrit -- cat /var/gerrit/index/gerrit_index.config
 kubectl -n gerrit exec gerrit-0 -c gerrit -- java -jar /var/gerrit/bin/gerrit.war version
 kubectl -n gerrit get pvc gerrit-shared-git -o jsonpath='{.metadata.creationTimestamp}{"\n"}'
-kubectl -n zookeeper get pvc zookeeper-data -o jsonpath='{.metadata.creationTimestamp}{"\n"}'
+kubectl -n zookeeper get pvc data-zookeeper-0 -o jsonpath='{.metadata.creationTimestamp}{"\n"}'
 ```
 
 - `gerrit_index.config` has `accounts_0015`, `changes_0090`, `groups_0012`, and `projects_0010` with `ready = true`.
@@ -273,6 +298,27 @@ kubectl -n zookeeper get pvc zookeeper-data -o jsonpath='{.metadata.creationTime
 - The `gerrit` log has `Loaded plugin zookeeper-refdb, version v3.3.0-44-g04b3cb4` and `Shared ref-db engine: Zookeeper`, with no ZooKeeper connection errors.
 - A push to a repository and a ref update in `All-Projects` both succeed.
 - The Jenkins Gerrit post jobs still reach Gerrit.
+
+## After the upgrade
+
+Tell users about these two changes:
+
+- **Reload the web UI.** A browser that still has the 3.11.1 UI open, or cached, shows `Error 404: robot comments unsupported` on a change page. Gerrit 3.14 removed robot comments, and the old UI still requests them. The page footer then shows `3.11.1`. Reload the page without the cache (Ctrl+Shift+R). If the footer still shows `3.11.1`, clear the site data for `https://<domain>/gerrit/` in the browser.
+- **HTTP passwords become authentication tokens.** Gerrit 3.14 replaces HTTP passwords with authentication tokens. An existing HTTP password keeps working for Git over HTTPS and is shown as a legacy HTTP password under Settings, HTTP Credentials. It is removed when the user creates the first authentication token. From then on, the token is the Git password.
+
+`gerrit-post` still sets the `gerrit-admin` HTTP password with `gerrit set-account --http-password`. That works on 3.14.2 and is stored as a legacy HTTP password. Do not create an authentication token for `gerrit-admin`: it removes that password, and Jenkins and the Gerrit MCP server can no longer authenticate.
+
+## Results
+
+
+| Item | Result |
+| --- | --- |
+| Section #1, mirrored `zookeeper-refdb` on 3.11.1 | The bucket was created by Argo CD. The mirror fetched the JAR through Workload Identity, and a wrong sha1 stopped it as expected. Gerrit 3.11.1 logged `Loaded plugin zookeeper-refdb, version v3.3.0-44-g04b3cb4` and `Shared ref-db engine: Zookeeper`. A pod in another namespace could not reach the mirror. |
+| Section #2, steps A and B | Both passed. On a busy node the operator restarted several times while generating its keystore, before it was Ready. |
+| Section #3, `gerrit-init` | About 22 seconds in total, of which the offline reindex took about 9 seconds. Gerrit was unavailable for 1 to 2 minutes, including the pod restart. The reindex time grows with the number of changes. |
+| Section #4 | Indexes `accounts_0015`, `changes_0090`, `groups_0012`, and `projects_0010`, all ready. Keycloak login, a change created on 3.11.1, a search, a comment, and a new patch set pushed over HTTPS all worked. All six plugins loaded. `gerrit-post` ran again on 3.14.2 and completed. |
+| ZooKeeper | `znode_count` was 5 before and after. The operator still adds only `LibModule`, so no refs were recorded. |
+
 
 ## When to stop
 
@@ -287,6 +333,7 @@ Only a failure in step 1 of [Section #3](#section-3---switch-to-the-3142-image) 
 - `gitops/apps/gerrit/templates/gerrit.yaml`: the `GerritCluster`.
 - `gitops/apps/gerrit/templates/plugin-mirror.yaml` and `plugin-mirror-configmap.yaml`: the plugin mirror.
 - `gitops/templates/gerrit-plugins-bucket.yaml`: the private plugin bucket.
+- `tools/scripts/gerrit/gerrit-plugins.sh`: builds, uploads and checks the mirrored plugins.
 - `gitops/templates/gerrit.yaml`: the Gerrit application and the network policies, including those of the mirror.
 - `gitops/templates/gerrit-operator.yaml`: the operator Application.
 - `terraform/env/main.tf` (`sa17`) and `terraform/env/locals.tf` (`gerrit_plugins`): `gke-gerrit-plugins-sa` and its read access to the bucket.

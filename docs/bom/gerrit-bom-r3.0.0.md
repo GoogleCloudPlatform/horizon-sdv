@@ -72,7 +72,7 @@ Plugins set in `gitops/apps/gerrit/values.yaml`:
 | Plugin | Version | Source | sha1 |
 |--------|---------|--------|------|
 | gerrit-oauth-provider | v3.13.4 | `https://github.com/davido/gerrit-oauth-provider/releases/download/v3.13.4/gerrit-oauth-provider.jar` | `20e0f7157909f97529aa2324a0f8c19137f2c236` |
-| zookeeper-refdb | `v3.3.0-44-g04b3cb4`, API `3.12.13-SNAPSHOT`, Apache 2.0 `stable-3.12` commit `04b3cb44776593a54a504da59e6e5c63592a2b81` | `gs://<project>-gerrit-plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar`, served by `gerrit-plugin-mirror` | `5fb96830f613cea85e68cd688db0fd9237706527` |
+| zookeeper-refdb | `v3.3.0-44-g04b3cb4`, API `3.12.13-SNAPSHOT`, Apache 2.0 `stable-3.12` commit `04b3cb44776593a54a504da59e6e5c63592a2b81` | `gs://<project>-gerrit-plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar`, served by `gerrit-plugin-mirror` | `eea1b3fc362cc8cdeddc006601ec868d0d48be22` |
 
 `zookeeper-refdb` is not in the image, and Gerrit does not start without it. Horizon builds it and uploads it to the private bucket `<project>-gerrit-plugins`. The `gerrit-plugin-mirror` Deployment reads the bucket through Workload Identity, checks the sha1, and serves the JAR to `gerrit-init` inside the cluster. Further plugins that the image does not ship are added the same way, as entries in `gerrit.plugins.mirrored`. The JAR loaded and connected to ZooKeeper in local tests of this image and of the 3.11.1 image. The build, upload and test details are in Section #1 of the migration guide.
 

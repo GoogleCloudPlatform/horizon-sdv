@@ -21,7 +21,7 @@
 # Sync wave 3: the GerritCluster (wave 4) is applied only after the mirror is Ready.
 
 {{- $name := "gerrit-plugin-mirror" }}
-{{- $namespace := printf "%sgerrit" .Values.config.namespacePrefix }}
+{{- $namespace := printf "%sgerrit" (.Values.config.namespacePrefix | default "") }}
 {{- $projectID := required "config.projectID is required" .Values.config.projectID }}
 apiVersion: v1
 kind: ServiceAccount
