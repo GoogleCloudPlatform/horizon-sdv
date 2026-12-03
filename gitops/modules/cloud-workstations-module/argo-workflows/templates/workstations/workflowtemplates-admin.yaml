@@ -15,8 +15,8 @@
 # Admin-family workstation WorkflowTemplates (Horizon catalog: exposed). Sensors: sensors.yaml.
 # Every step reads or writes Horizon CRs only, through cws-helpers (shared/workflowtemplate-helpers.yaml)
 # or kubectl on the module namespace. Config Connector and the Workstations API are the controller's job.
-# Admin and user families are an operations grouping: Horizon API authenticates the caller but does not
-# authorize per template, so any authenticated caller can submit these.
+# horizon-sdv.io/family: admin groups these templates. Submit is gated by
+# horizon-sdv.io/required-role: admin on each template.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -26,6 +26,8 @@ metadata:
     {{- include "cws-ws.templateLabels" (dict "root" . "family" "admin") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Manages any user's workstations."
     workflows.argoproj.io/description: "Create a Cloud Workstation from an existing WorkstationConfig and wait until it is Ready."
 spec:
   entrypoint: main
@@ -129,6 +131,8 @@ metadata:
     {{- include "cws-ws.templateLabels" (dict "root" . "family" "admin") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Manages any user's workstations."
     workflows.argoproj.io/description: "Fetch a Cloud Workstation by workstationId and delete it after confirmDelete is set to true. Waits until it is gone from GCP."
 spec:
   entrypoint: main
@@ -195,6 +199,8 @@ metadata:
     {{- include "cws-ws.templateLabels" (dict "root" . "family" "admin") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Manages any user's workstations."
     workflows.argoproj.io/description: "Show a Cloud Workstation with its Horizon status, state, URL and users."
 spec:
   entrypoint: main
@@ -231,6 +237,8 @@ metadata:
     {{- include "cws-ws.templateLabels" (dict "root" . "family" "admin") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Manages any user's workstations."
     workflows.argoproj.io/description: "List Cloud Workstations, optionally filtered by name, user or config."
 spec:
   entrypoint: main
@@ -281,6 +289,8 @@ metadata:
     {{- include "cws-ws.templateLabels" (dict "root" . "family" "admin") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Manages any user's workstations."
     workflows.argoproj.io/description: "Add users to a Cloud Workstation (spec.users) and wait until the IAM binding is applied."
 spec:
   entrypoint: main
@@ -345,6 +355,8 @@ metadata:
     {{- include "cws-ws.templateLabels" (dict "root" . "family" "admin") | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Manages any user's workstations."
     workflows.argoproj.io/description: "Remove users from a Cloud Workstation (spec.users) and wait until the IAM binding is removed."
 spec:
   entrypoint: main
