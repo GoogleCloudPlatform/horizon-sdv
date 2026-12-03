@@ -448,6 +448,11 @@ spec:
         parentModuleName: {{ .Values.moduleName | quote }}
         softFeaturesEnabled:
 {{ .Values.softFeaturesEnabled | toYaml | nindent 10 }}
+        # Shared Alpine image for workflow steps. Must be forwarded here; this child chart does not inherit root config.
+        config:
+          alpine:
+            image: {{ .Values.config.alpine.image | quote }}
+            tag: {{ .Values.config.alpine.tag | quote }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .Values.config.namespacePrefix }}workflows
@@ -709,7 +714,7 @@ spec:
             depends: log-parameters
     - name: log-parameters
       container:
-        image: alpine:3.19
+        image: {{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}
         command: [sh, -c]
         args:
           - |
@@ -719,7 +724,7 @@ spec:
             echo "Initialization started at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     - name: setup-resources
       container:
-        image: alpine:3.19
+        image: {{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}
         command: [sh, -c]
         args:
           - |
@@ -767,7 +772,7 @@ spec:
             depends: log-parameters
     - name: log-parameters
       container:
-        image: alpine:3.19
+        image: {{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}
         command: [sh, -c]
         args:
           - |
@@ -778,7 +783,7 @@ spec:
             echo "Execution started at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     - name: run-workload
       container:
-        image: alpine:3.19
+        image: {{ .Values.config.alpine.image }}:{{ .Values.config.alpine.tag }}
         command: [sh, -c]
         args:
           - |
