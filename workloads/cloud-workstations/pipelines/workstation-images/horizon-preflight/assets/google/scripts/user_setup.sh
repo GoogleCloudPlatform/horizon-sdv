@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2025-2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -38,11 +39,6 @@ setup_home_dir() {
 
   # Ensure user is in basic functional groups
   usermod -aG audio "${WORKSTATION_USER}" || true
-
-  # Ensure the user can use docker if installed
-  if getent group docker >/dev/null; then
-    usermod -aG docker "${WORKSTATION_USER}" || true
-  fi
 
   # -xdev: do not descend into mounts under the home (the Android SDK overlay),
   # a recursive chown there copies the whole lower layer up and delays the desktop by minutes.

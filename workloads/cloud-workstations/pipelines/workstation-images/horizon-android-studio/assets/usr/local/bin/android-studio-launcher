@@ -49,8 +49,6 @@ fi
 # Autostart can race the X server on boot; launching AWT before the display
 # accepts connections fails with "no screen devices".
 log "Waiting for X display ${DISPLAY} before launching Android Studio..."
-if ! wait_for_display 60; then
-  warn "X display ${DISPLAY} not reachable after 60s; launching Android Studio anyway."
-fi
+wait_for_display 60
 
 exec /opt/google/android-studio/bin/studio "$@"

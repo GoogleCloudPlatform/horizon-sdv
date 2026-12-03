@@ -51,6 +51,9 @@ main() {
     --enable-basic-auth=false \
     --enable-dual-mode=false \
     --audio-enabled=false \
+    --file-transfers=none \
+    --printing-enabled=false \
+    --enable-sharing=false \
     --encoder="${encoder}"
 }
 

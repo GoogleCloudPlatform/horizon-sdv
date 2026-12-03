@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -61,8 +62,6 @@ fi
 # connection, so only a boot race with the X server remains. Launching AWT
 # before the display accepts connections fails with "no screen devices".
 log "Waiting for X display ${DISPLAY} before launching ASfP..."
-if ! wait_for_display 60; then
-  warn "X display ${DISPLAY} not reachable after 60s; launching ASfP anyway."
-fi
+wait_for_display 60
 
 exec /opt/android-studio-for-platform-canary/bin/studio "$@"

@@ -213,6 +213,85 @@ func TestWorkstationConfigReconcile_NoAPIBeforeKCCReady(t *testing.T) {
 	}
 }
 
+func updateFailedConfigObject(externalRef string) *unstructured.Unstructured {
+	obj := readyConfigObject(externalRef, false)
+	_ = unstructured.SetNestedSlice(obj.Object, []interface{}{
+		map[string]interface{}{
+			"type":    "Ready",
+			"status":  "False",
+			"reason":  kccReasonUpdateFailed,
+			"message": "Update call failed",
+		},
+	}, "status", "conditions")
+	return obj
+}
+
+func liveT4Config() *pb.WorkstationConfig {
+	live := openAPIConfig()
+	live.GetHost().GetGceInstance().Accelerators = []*pb.WorkstationConfig_Host_GceInstance_Accelerator{{Type: "nvidia-tesla-t4", Count: 1}}
+	return live
+}
+
+func gpuConfig(accelerators []wsv1alpha1.AcceleratorConfig) *wsv1alpha1.WorkstationConfig {
+	return &wsv1alpha1.WorkstationConfig{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-config", Namespace: "cloud-workstations", Finalizers: []string{ConfigFinalizer}},
+		Spec: wsv1alpha1.WorkstationConfigSpec{
+			ClusterRef: wsv1alpha1.ClusterRef{Name: "parent-cluster"},
+			Host:       &wsv1alpha1.HostConfig{GceInstance: &wsv1alpha1.GceInstanceConfig{MachineType: "e2-standard-4", Accelerators: accelerators}},
+		},
+	}
+}
+
+func TestWorkstationConfigReconcile_ReleasesGPUWhenKCCUpdateFails(t *testing.T) {
+	cases := []struct {
+		name      string
+		live      *pb.WorkstationConfig
+		kcc       *unstructured.Unstructured
+		spec      []wsv1alpha1.AcceleratorConfig
+		wantCalls []string
+	}{
+		{name: "GPU off, live T4, KCC update failed", live: liveT4Config(), kcc: updateFailedConfigObject(configExternalRef), wantCalls: []string{"GetConfig", "PatchConfigPosture"}},
+		{name: "GPU off, no live GPU", live: openAPIConfig(), kcc: updateFailedConfigObject(configExternalRef), wantCalls: []string{"GetConfig"}},
+		{name: "GPU still wanted", live: liveT4Config(), kcc: updateFailedConfigObject(configExternalRef), spec: []wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}}},
+		{name: "KCC not ready for another reason", live: liveT4Config(), kcc: readyConfigObject(configExternalRef, false)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &recordingAPI{cfg: tc.live}
+			r := configReconciler(t, gpuConfig(tc.spec), tc.kcc, api)
+			res, updated := reconcileConfig(t, r)
+			if !reflect.DeepEqual(api.calls, tc.wantCalls) {
+				t.Fatalf("calls = %v, want %v", api.calls, tc.wantCalls)
+			}
+			if res.RequeueAfter != kccWaitInterval || updated.Status.Phase != "Pending" {
+				t.Fatalf("result = %+v, phase = %q", res, updated.Status.Phase)
+			}
+			if api.count("PatchConfigPosture") == 1 {
+				if len(api.last.Accelerators) != 0 || len(api.cfg.GetHost().GetGceInstance().GetAccelerators()) != 0 {
+					t.Fatalf("GPU not released: patched %+v, live %+v", api.last.Accelerators, api.cfg.GetHost().GetGceInstance().GetAccelerators())
+				}
+			}
+		})
+	}
+}
+
+func TestWorkstationConfigReconcile_AddsGPU(t *testing.T) {
+	api := &recordingAPI{cfg: openAPIConfig()}
+	r := configReconciler(t, gpuConfig([]wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}}), readyConfigObject(configExternalRef, true), api)
+	reconcileConfig(t, r)
+	if api.count("PatchConfigPosture") != 1 {
+		t.Fatalf("calls = %v", api.calls)
+	}
+	got := api.cfg.GetHost().GetGceInstance().GetAccelerators()
+	if len(got) != 1 || got[0].GetType() != "nvidia-tesla-t4" || got[0].GetCount() != 1 {
+		t.Fatalf("live accelerators = %+v", got)
+	}
+	_, updated := reconcileConfig(t, r)
+	if api.count("PatchConfigPosture") != 1 || !metaConditionTrue(updated.Status.Conditions, ConditionPostureApplied) {
+		t.Fatalf("GPU read-back did not match: calls %v, conditions %+v", api.calls, updated.Status.Conditions)
+	}
+}
+
 func TestWorkstationConfigReconcile_DefaultPosturePatchAndReadBack(t *testing.T) {
 	api := &recordingAPI{cfg: openAPIConfig()}
 	cfg := &wsv1alpha1.WorkstationConfig{

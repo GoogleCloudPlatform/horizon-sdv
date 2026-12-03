@@ -181,7 +181,7 @@ func postureProto(name, etag string, desired Posture) *pb.WorkstationConfig {
 	}
 	accels := make([]*pb.WorkstationConfig_Host_GceInstance_Accelerator, 0, len(desired.Accelerators))
 	for _, a := range desired.Accelerators {
-		accels = append(accels, &pb.WorkstationConfig_Host_GceInstance_Accelerator{Type: a.Type, Count: int32(a.Count)})
+		accels = append(accels, &pb.WorkstationConfig_Host_GceInstance_Accelerator{Type: a.Type, Count: a.Count})
 	}
 	return &pb.WorkstationConfig{
 		Name: name,
@@ -199,7 +199,7 @@ func postureProto(name, etag string, desired Posture) *pb.WorkstationConfig {
 func acceleratorsEqual(live []*pb.WorkstationConfig_Host_GceInstance_Accelerator, desired []wsv1alpha1.AcceleratorConfig) bool {
 	want := map[string]int32{}
 	for _, a := range desired {
-		want[a.Type] += int32(a.Count)
+		want[a.Type] += a.Count
 	}
 	got := map[string]int32{}
 	for _, a := range live {

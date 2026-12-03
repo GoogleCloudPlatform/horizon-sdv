@@ -19,6 +19,7 @@ import (
 	"time"
 
 	pb "cloud.google.com/go/workstations/apiv1/workstationspb"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -26,6 +27,9 @@ import (
 	wsv1alpha1 "cloud-workstations-module/api/v1alpha1"
 	"cloud-workstations-module/internal/wsapi"
 )
+
+// kccReasonUpdateFailed is the Ready reason Config Connector reports when an update of an existing resource fails.
+const kccReasonUpdateFailed = "UpdateFailed"
 
 func (r *WorkstationConfigReconciler) reconcileConfigAPI(ctx context.Context, cfg *wsv1alpha1.WorkstationConfig, desired *wsv1alpha1.WorkstationConfigStatus) ctrl.Result {
 	logger := log.FromContext(ctx)
@@ -80,6 +84,35 @@ func (r *WorkstationConfigReconciler) reconcileConfigAPI(ctx context.Context, cf
 	}
 	desired.Phase = "Pending"
 	return ctrl.Result{RequeueAfter: apiWaitInterval}
+}
+
+// releaseAccelerators removes a GPU the spec no longer asks for while Config Connector is failing
+// its update. Turning the GPU off together with a move away from an N1 machine type can fail the
+// KCC update for as long as the GPU is attached, and the posture step otherwise waits for KCCReady.
+func (r *WorkstationConfigReconciler) releaseAccelerators(ctx context.Context, cfg *wsv1alpha1.WorkstationConfig, name string) {
+	want := wsapi.DesiredPosture(cfg.Spec)
+	if r.WS == nil || len(want.Accelerators) > 0 {
+		return
+	}
+	logger := log.FromContext(ctx)
+	live, err := r.WS.GetConfig(ctx, name)
+	if err != nil {
+		logger.Error(err, "get workstation config to release accelerators")
+		return
+	}
+	if live.GetReconciling() || len(live.GetHost().GetGceInstance().GetAccelerators()) == 0 {
+		return
+	}
+	if err := r.WS.PatchConfigPosture(ctx, name, live.GetEtag(), want); err != nil {
+		logger.Error(err, "release workstation config accelerators")
+		return
+	}
+	logger.Info("released accelerators while Config Connector update is failing")
+}
+
+func kccUpdateFailed(conditions []metav1.Condition) bool {
+	c := meta.FindStatusCondition(conditions, ConditionKCCReady)
+	return c != nil && c.Status == metav1.ConditionFalse && c.Reason == kccReasonUpdateFailed
 }
 
 func (r *WorkstationConfigReconciler) syncConfigIAM(ctx context.Context, cfg *wsv1alpha1.WorkstationConfig, desired *wsv1alpha1.WorkstationConfigStatus, allowGrant bool) (ctrl.Result, bool) {

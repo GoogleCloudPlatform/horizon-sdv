@@ -38,8 +38,8 @@ locals {
     }
     "cloud-workstations-module-app" = {
       directory      = "cloud-workstations-module"
-      build_version  = "0.2.3"
-      deploy_version = "0.2.3"
+      build_version  = "0.2.4"
+      deploy_version = "0.2.4"
     }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"

@@ -294,7 +294,7 @@ func (r *WorkstationConfigReconciler) reconcileCreateOrUpdate(ctx context.Contex
 		setKeyValueList(specMap, "labels", cfg.Spec.Labels)
 		setKeyValueList(specMap, "annotations", cfg.Spec.Annotations)
 
-		// NOTE: API-owned fields (disableSsh, allowedPorts, ephemeralDirectories, admins)
+		// NOTE: API-owned fields (disableSsh, allowedPorts, ephemeralDirectories, accelerators, admins)
 		// are explicitly EXCLUDED from specMap. They are never written to KCC.
 
 		kccObj.Object["spec"] = specMap
@@ -313,6 +313,9 @@ func (r *WorkstationConfigReconciler) reconcileCreateOrUpdate(ctx context.Contex
 	desired := r.projectConfigStatus(cfg, kccObj)
 	kccReady := metaConditionTrue(desired.Conditions, ConditionKCCReady)
 	if !kccReady || desired.ExternalRef == "" {
+		if desired.ExternalRef != "" && kccUpdateFailed(desired.Conditions) {
+			r.releaseAccelerators(ctx, cfg, desired.ExternalRef)
+		}
 		markWaiting(cfg.Generation, &desired.Conditions, cfg.Status.Conditions, "WaitingForKCC", "waiting for the Config Connector config to become Ready", ConditionPostureApplied, ConditionIAMPolicySynced)
 		desired.Phase = "Pending"
 		if err := updateConfigStatus(ctx, r, cfg, desired); err != nil {

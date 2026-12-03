@@ -25,7 +25,8 @@ CHROME_FLAGS=(
   "--no-first-run"
   "--no-default-browser-check"
   "--disable-dev-shm-usage"
-  "--password-store=basic"
+  # KWallet is disabled; gnome-keyring holds the Safe Storage key existing profiles were encrypted with.
+  "--password-store=gnome-libsecret"
 )
 
 # The desktop is an Xtigervnc X11 display; never probe for Wayland.

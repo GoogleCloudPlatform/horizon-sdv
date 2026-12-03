@@ -96,7 +96,7 @@ type AcceleratorConfig struct {
 	Type string `json:"type"`
 
 	// Count is the number of accelerators of this type.
-	Count int64 `json:"count"`
+	Count int32 `json:"count"`
 }
 
 // GceInstanceConfig defines Compute Engine instance settings.
@@ -123,6 +123,7 @@ type GceInstanceConfig struct {
 
 	// Accelerators are the GPUs attached to the host VM. The machine type must
 	// be one that supports them (N1 for nvidia-tesla-t4).
+	// +horizon:api-owned
 	// +optional
 	Accelerators []AcceleratorConfig `json:"accelerators,omitempty"`
 

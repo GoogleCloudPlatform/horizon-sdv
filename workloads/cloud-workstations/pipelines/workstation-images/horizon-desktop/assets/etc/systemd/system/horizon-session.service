@@ -27,6 +27,8 @@ Group=user
 # No login session creates /run/user/UID, so the session makes it for XDG_RUNTIME_DIR.
 RuntimeDirectory=user/1000
 RuntimeDirectoryMode=0700
+# Selkies and the apps outlive a session restart and keep sockets here, so never wipe it.
+RuntimeDirectoryPreserve=yes
 # systemd units do not inherit the container ENV.
 EnvironmentFile=/etc/horizon-desktop.env
 Environment=HOME=/home/user
