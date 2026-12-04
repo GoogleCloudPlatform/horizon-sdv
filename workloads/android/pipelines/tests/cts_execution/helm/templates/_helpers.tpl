@@ -71,6 +71,20 @@ affinity:
         topologyKey: kubernetes.io/hostname
 {{- end -}}
 
+{{/*
+Refuse every pod labeled aaos_pod, in any namespace, one such pod per node.
+*/}}
+{{- define "cts-execution.aaosPodAntiAffinity" -}}
+podAntiAffinity:
+  requiredDuringSchedulingIgnoredDuringExecution:
+    - labelSelector:
+        matchExpressions:
+          - key: aaos_pod
+            operator: Exists
+      namespaceSelector: {}
+      topologyKey: kubernetes.io/hostname
+{{- end -}}
+
 {{- define "cts-execution.useSharedPipelineWorkspaceVolume" -}}
 {{- if .Values.sharedPipelineWorkspace }}true{{- end -}}
 {{- end -}}

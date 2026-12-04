@@ -45,6 +45,7 @@ pipeline {
                 matchExpressions:
                 - key: openbsw_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-openbsw-build-pod
         serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}
