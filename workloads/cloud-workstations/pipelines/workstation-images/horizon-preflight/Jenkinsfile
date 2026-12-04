@@ -15,7 +15,7 @@
 // Description:
 // This pipeline builds the Horizon Preflight provider image for GCP Cloud Workstations.
 // The image is an Alpine asset-export layer (contents under /export/) consumed by
-// horizon-gnome as BASE_IMAGE. Pipeline uses BuildKit to avoid docker-in-docker issues.
+// horizon-desktop as BASE_IMAGE. Pipeline uses BuildKit to avoid docker-in-docker issues.
 //
 // References:
 //   * https://github.com/moby/buildkit

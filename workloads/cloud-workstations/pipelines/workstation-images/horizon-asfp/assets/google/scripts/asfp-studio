@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -16,8 +17,9 @@
 
 set -euo pipefail
 
-# Monitor-aware, XWayland-safe launcher for Android Studio for Platform.
-# Invoked by asfp-canary.desktop (dock/menu and WORKSTATION_DEFAULT_APP autostart).
+# Display-aware launcher for Android Studio for Platform on the
+# horizon-desktop X11 session. Invoked by asfp-canary.desktop (dock/menu and
+# WORKSTATION_DEFAULT_APP autostart).
 # Pattern aligned with horizon-android-studio's android-studio-launcher (TAA-1952).
 
 # shellcheck source=/dev/null
@@ -25,23 +27,30 @@ source /google/scripts/common.sh
 # shellcheck source=/dev/null
 source /google/scripts/desktop_utils.sh
 
-# The GNOME session defaults to native Wayland (GDK_BACKEND=wayland), but the
-# JetBrains platform's AWT/Swing stack is far more stable on X11/XWayland.
-# Forcing Wayland previously contributed to RDP session drops after Guacamole
-# connected ("remote desktop server has forcibly closed the connection").
+# The desktop session runs on Xtigervnc display :1. A launch from an SSH
+# shell has no DISPLAY, so default to the session display.
+export DISPLAY="${DISPLAY:-:1}"
+
+# The session is X11 only. Pinning the toolkits keeps GTK/Qt helpers and AWT
+# from probing for a Wayland compositor that does not exist, whatever the
+# caller's environment. AWT's XToolkit is pinned in studio64.vmoptions by
+# 15_configure_asfp_studio.sh, since the IDE warns about JAVA_TOOL_OPTIONS.
 export GDK_BACKEND=x11
 export QT_QPA_PLATFORM=xcb
-# Force AWT to use XToolkit (X11) instead of auto-detecting Wayland, and pick
-# up JAVA_TOOL_OPTIONS in the Studio launcher's JVM regardless of how it
-# constructs its own vmoptions.
-export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dawt.toolkit.name=XToolkit"
 
-# Ensure runtime paths exist for D-Bus / monitor polling.
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+# Desktop and autostart launches inherit the session bus from
+# dbus-run-session. Outside the session (for example SSH), only point at the
+# per-user bus when that socket really exists; a dangling address makes
+# GTK/D-Bus clients stall on connect.
+runtime_dir="/run/user/$(id -u)"
+if [[ -z "${XDG_RUNTIME_DIR:-}" && -d "${runtime_dir}" ]]; then
+  export XDG_RUNTIME_DIR="${runtime_dir}"
+fi
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+fi
 
-# Mirror the GNOME base's software-rendering fallback when no GPU is present.
+# Mirror the desktop base's software-rendering fallback when no GPU is present.
 if [[ "${WORKSTATION_GPU_ENABLED:-false}" == "false" ]]; then
   log "No GPU detected. Forcing software rendering (LLVMpipe) for ASfP."
   export LIBGL_ALWAYS_SOFTWARE=1
@@ -49,22 +58,10 @@ if [[ "${WORKSTATION_GPU_ENABLED:-false}" == "false" ]]; then
   export MESA_LOADER_DRIVER_OVERRIDE=swrast
 fi
 
-# Autostart runs when gnome-session starts, but the virtual monitor (Meta-0)
-# is only added when Guacamole/RDP connects — often minutes later. A short
-# wait_for_monitor timeout then falls through and AWT dies with:
-#   java.awt.AWTError: no screen devices
-# Block until a monitor is actually current; do not launch headless.
-log "Waiting for an active monitor before launching ASfP..."
-while true; do
-  wait_for_monitor 60
-  if gdbus call --session \
-       --dest org.gnome.Mutter.DisplayConfig \
-       --object-path /org/gnome/Mutter/DisplayConfig \
-       --method org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null \
-       | grep -q "is-current"; then
-    break
-  fi
-  log "No monitor yet (open Guacamole/RDP); continuing to wait..."
-done
+# Xtigervnc provides its screen from boot, independent of any browser
+# connection, so only a boot race with the X server remains. Launching AWT
+# before the display accepts connections fails with "no screen devices".
+log "Waiting for X display ${DISPLAY} before launching ASfP..."
+wait_for_display 60
 
 exec /opt/android-studio-for-platform-canary/bin/studio "$@"

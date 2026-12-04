@@ -16,27 +16,29 @@
 
 set -euo pipefail
 
-# Monitor-aware, XWayland-safe launcher for Android Studio. Invoked by
-# jetbrains-studio.desktop (both dock/menu launches and the autostart entry
-# created by desktop_apply_integration via WORKSTATION_DEFAULT_APP).
+# Display-aware launcher for Android Studio on the horizon-desktop X11
+# session. Invoked by jetbrains-studio.desktop (both dock/menu launches and
+# the autostart entry created by desktop_apply_integration via
+# WORKSTATION_DEFAULT_APP).
 
 # shellcheck source=/dev/null
 source /google/scripts/common.sh
 # shellcheck source=/dev/null
 source /google/scripts/desktop_utils.sh
 
-# The GNOME session defaults to native Wayland (GDK_BACKEND=wayland), but the
-# JetBrains platform's AWT/Swing stack is far more stable on X11/XWayland.
-# Force the XWayland path rather than inheriting the session default.
+# The desktop session runs on Xtigervnc display :1. A launch from an SSH
+# shell has no DISPLAY, so default to the session display.
+export DISPLAY="${DISPLAY:-:1}"
+
+# The session is X11 only. Pinning the toolkits keeps GTK/Qt helpers and AWT
+# from probing for a Wayland compositor that does not exist, whatever the
+# caller's environment. AWT's XToolkit is pinned in studio64.vmoptions, since
+# the IDE warns about JAVA_TOOL_OPTIONS.
 export GDK_BACKEND=x11
 export QT_QPA_PLATFORM=xcb
-# Force AWT to use XToolkit (X11) instead of auto-detecting Wayland, and pick
-# up JAVA_TOOL_OPTIONS in the Studio launcher's JVM regardless of how it
-# constructs its own vmoptions.
-export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dawt.toolkit.name=XToolkit"
 
-# Mirror the GNOME base's software-rendering fallback when no GPU is present,
-# rather than inventing separate, unverified IDE-specific rendering flags.
+# Mirror the desktop base's software-rendering fallback when no GPU is
+# present, rather than inventing separate, unverified IDE-specific flags.
 if [[ "${WORKSTATION_GPU_ENABLED:-false}" == "false" ]]; then
   log "No GPU detected. Forcing software rendering (LLVMpipe) for Android Studio."
   export LIBGL_ALWAYS_SOFTWARE=1
@@ -44,9 +46,9 @@ if [[ "${WORKSTATION_GPU_ENABLED:-false}" == "false" ]]; then
   export MESA_LOADER_DRIVER_OVERRIDE=swrast
 fi
 
-# Avoid launching Java/AWT before GNOME Shell reports an active monitor;
-# doing so can produce "no screen devices" startup failures.
-log "Waiting for an active monitor before launching Android Studio..."
-wait_for_monitor 60
+# Autostart can race the X server on boot; launching AWT before the display
+# accepts connections fails with "no screen devices".
+log "Waiting for X display ${DISPLAY} before launching Android Studio..."
+wait_for_display 60
 
-exec /opt/google/android-studio/bin/studio.sh "$@"
+exec /opt/google/android-studio/bin/studio "$@"

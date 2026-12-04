@@ -89,6 +89,7 @@ On create, the image, the true/false fields, the disk types, and `pdReclaimPolic
 | `hostDisablePublicIpAddresses` | `true` | `true` | Same. `true` means no public IP. |
 | `hostDisableSsh` | `true` | `true` | Same. `true` means SSH is off. |
 | `hostEnableNestedVirtualization` | `false` | `false` | Same. Only for N1 and N2 machine types. |
+| `hostEnableGpu` | `false` | `false` | Same. `true` attaches one NVIDIA T4 to the host VM. It needs an N1 machine type in `hostMachineType`, for example `n1-standard-8`. The T4 may not be available in every region or zone. Switching it back to `false` removes the GPU. |
 | `pdRequired` | `false` | `false` | Required. `true` adds one persistent disk. |
 | `pdMountPath` | `/home` | `/home` | Used when `pdRequired` is `true`. |
 | `pdFsType` | `ext4` | `ext4` when there is no snapshot | Must be empty if `pdSourceSnapshot` is set. |

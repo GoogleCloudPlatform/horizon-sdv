@@ -33,7 +33,7 @@ pipeline {
     PUSH="${NO_PUSH == "true" ? "false" : "true"}"
     HORIZON_DOMAIN="${env.HORIZON_DOMAIN}"
     GOOGLE_CLOUD_PROJECT="${env.CLOUD_PROJECT}"
-    // BASE_IMAGE comes from job parameter (default: published horizon-gnome:latest).
+    // BASE_IMAGE comes from job parameter (default: published horizon-desktop:latest).
 
     def kubernetesPodTemplate = """
       apiVersion: v1
@@ -69,7 +69,7 @@ pipeline {
               topologyKey: kubernetes.io/hostname
             - labelSelector:
                 matchExpressions:
-                - key: cloud_ws_horizon_gnome_build_pod
+                - key: cloud_ws_horizon_desktop_build_pod
                   operator: Exists
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-cloud-ws-image-build-pod

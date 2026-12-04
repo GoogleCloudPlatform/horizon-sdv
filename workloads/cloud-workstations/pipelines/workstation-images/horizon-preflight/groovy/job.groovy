@@ -15,9 +15,9 @@
 pipelineJob('Cloud-Workstations/Workstation-Images/Horizon Preflight') {
   description("""
     <br/><h3 style="margin-bottom: 10px;">Workstation Image Builder</h3>
-    <p>This job builds the Horizon Preflight provider image used as the base layer for <code>horizon-gnome</code> and IDE child images.</p>
+    <p>This job builds the Horizon Preflight provider image used as the base layer for <code>horizon-desktop</code> and IDE child images.</p>
     <h4 style="margin-bottom: 10px;">Image Configuration</h4>
-    <p>The image is an Alpine asset-export layer. It packages the nginx Preflight loader SPA and templates, systemd orchestration units, machine-id setup, Cloud Logging setup, and <code>config_rendering</code> (ephemeral credential generation) under <code>/export/</code>. It is not a bootable desktop image by itself; <code>horizon-gnome</code> copies <code>/export/</code> into the GNOME base.</p>
+    <p>The image is an Alpine asset-export layer. It packages the nginx Preflight loader SPA and templates, systemd orchestration units, machine-id setup, Cloud Logging setup, and <code>config_rendering</code> (per-boot nginx routing to the Selkies desktop at <code>/selkies/</code> and Preflight dashboard config) under <code>/export/</code>. It is not a bootable desktop image by itself; <code>horizon-desktop</code> copies <code>/export/</code> into the desktop base.</p>
     <h4 style="margin-bottom: 10px;">Pushing Changes to the Registry</h4>
     <p>To push changes to the registry, set the parameter <code>NO_PUSH=false</code>.</p>
     <p>The image will be pushed to <code>${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_PREFLIGHT_IMAGE_NAME}</code></p>

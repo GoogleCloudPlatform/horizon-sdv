@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +20,7 @@ import { state, DEFAULT_CONFIG } from "../types";
 import { setupMockDOM } from "./helpers";
 import { loadConfig } from "../config_module";
 import { windowUtils } from "../window_utils";
+import { CONFIG_KEY } from "../constants";
 
 describe("URL Parameter Parsing", () => {
   let searchSpy: vi.SpyInstance;
@@ -34,7 +36,7 @@ describe("URL Parameter Parsing", () => {
 
     searchSpy = vi.spyOn(windowUtils, "search", "get").mockReturnValue("");
 
-    window.CWS_CONFIG = { supportedProtocols: ["RDP", "SSH", "VNC"] };
+    window.CWS_CONFIG = { supportedProtocols: ["HTTP", "SSH"] };
   });
 
   afterEach(() => {
@@ -75,14 +77,46 @@ describe("URL Parameter Parsing", () => {
 
   test("protocol validation", () => {
     // loadConfig overwrites state.config with values from DEFAULT_CONFIG and CWS_CONFIG
-    searchSpy.mockReturnValue("?protocol=VNC");
+    searchSpy.mockReturnValue("?protocol=HTTP");
     loadConfig();
-    expect(state.config.connectionId).toBe("VNC");
+    expect(state.config.connectionId).toBe("HTTP");
+
+    // SSH is supported but has no browser client
+    searchSpy.mockReturnValue("?protocol=SSH");
+    loadConfig();
+    expect(state.config.connectionId).toBe("HTTP");
 
     // Should ignore invalid protocols
     searchSpy.mockReturnValue("?protocol=GOPHER");
     loadConfig();
-    expect(state.config.connectionId).toBe("RDP"); // Fallback to RDP from DEFAULT_CONFIG
+    expect(state.config.connectionId).toBe("HTTP"); // Fallback to HTTP from DEFAULT_CONFIG
+  });
+
+  test("legacy saved RDP protocol falls back to HTTP", () => {
+    localStorage.setItem(
+      CONFIG_KEY,
+      JSON.stringify({ connectionId: "RDP", connectionTypes: ["RDP", "SSH"] }),
+    );
+    loadConfig();
+    expect(state.config.connectionId).toBe("HTTP");
+    expect(state.config.connectionTypes).toEqual(["HTTP", "SSH"]);
+  });
+
+  test("backend proxy path comes from server config, not storage", () => {
+    localStorage.setItem(
+      CONFIG_KEY,
+      JSON.stringify({ backendProxyPath: "/stale/" }),
+    );
+    window.CWS_CONFIG = {
+      supportedProtocols: ["HTTP", "SSH"],
+      backendProxyPath: "/desktop/",
+    };
+    loadConfig();
+    expect(state.config.backendProxyPath).toBe("/desktop/");
+
+    window.CWS_CONFIG = { supportedProtocols: ["HTTP", "SSH"] };
+    loadConfig();
+    expect(state.config.backendProxyPath).toBe(DEFAULT_CONFIG.backendProxyPath);
   });
 
   test("debug toggle via 'debug' param", () => {

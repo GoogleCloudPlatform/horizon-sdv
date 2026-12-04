@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,7 +29,7 @@ import {
   updateDebugInfo,
   handleHealthTimeout,
 } from "../health_module";
-import { getGuacamoleUrl } from "../constants";
+import { DEFAULT_BACKEND_PROXY_PATH } from "../constants";
 import { windowUtils } from "../window_utils";
 import { setLanguage } from "../i18n_module";
 
@@ -82,22 +83,26 @@ describe("Health Module", () => {
     vi.useRealTimers();
   });
 
-  test("startRedirect assigns correct URL based on protocol", () => {
+  test("startRedirect assigns the Selkies backend path", () => {
     const assignSpy = vi
       .spyOn(windowUtils, "assign")
       .mockImplementation(() => {});
 
-    state.config = { ...state.config, connectionId: "RDP" };
+    state.config = {
+      ...state.config,
+      connectionId: "HTTP",
+      backendProxyPath: "/selkies/",
+    };
     startRedirect();
-    expect(assignSpy).toHaveBeenCalledWith(getGuacamoleUrl("RDP"));
+    expect(assignSpy).toHaveBeenLastCalledWith("/selkies/");
 
-    state.config = { ...state.config, connectionId: "SSH" };
+    state.config = { ...state.config, backendProxyPath: "/desktop" };
     startRedirect();
-    expect(assignSpy).toHaveBeenCalledWith(getGuacamoleUrl("SSH"));
+    expect(assignSpy).toHaveBeenLastCalledWith("/desktop/");
 
-    state.config = { ...state.config, connectionId: "" };
+    state.config = { ...state.config, backendProxyPath: "" };
     startRedirect();
-    expect(assignSpy).toHaveBeenCalledWith("/");
+    expect(assignSpy).toHaveBeenLastCalledWith(DEFAULT_BACKEND_PROXY_PATH);
   });
 
   test("handleHealthSuccess configures SVG transition", () => {

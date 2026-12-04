@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,7 +37,7 @@ import {
 describe("UI Module", () => {
   beforeEach(() => {
     setupMockDOM();
-    state.config = { ...DEFAULT_CONFIG, connectionTypes: ["RDP", "SSH"] };
+    state.config = { ...DEFAULT_CONFIG, connectionTypes: ["HTTP", "SSH"] };
     state.isHealthy = false;
 
     // Mock global functions
@@ -60,8 +61,26 @@ describe("UI Module", () => {
   test("renderConnectionTypeList generates protocol buttons", () => {
     const list = document.getElementById("connection-type-list")!;
     renderConnectionTypeList();
-    expect(list.innerHTML).toContain("Remote Desktop Protocol (RDP)");
+    expect(list.innerHTML).toContain("Web Desktop (HTTP)");
     expect(list.innerHTML).toContain("Secure Shell (SSH)");
+  });
+
+  test("renderConnectionTypeList lists SSH as information only", () => {
+    state.config = { ...state.config, connectionId: "HTTP" };
+    renderConnectionTypeList();
+    const buttons = Array.from(
+      document
+        .getElementById("connection-type-list")!
+        .querySelectorAll("button"),
+    );
+    const ssh = buttons.find((b) => b.textContent?.includes("SSH"))!;
+    expect(ssh.disabled).toBe(true);
+    expect(
+      ssh.querySelector('[data-i18n="label_protocol_external_hint"]'),
+    ).not.toBeNull();
+
+    ssh.click();
+    expect(state.config.connectionId).toBe("HTTP");
   });
 
   test("Desktop icon click triggers manual connect", () => {
@@ -88,7 +107,7 @@ describe("UI Module", () => {
     expect(document.getElementById("display-hostname")?.textContent).toBe(
       "test-host",
     );
-    expect(document.getElementById("display-uplink")?.textContent).toBe("RDP");
+    expect(document.getElementById("display-uplink")?.textContent).toBe("HTTP");
   });
 
   test("syncAdvancedSections toggles exclusively", () => {
@@ -134,7 +153,7 @@ describe("UI Module", () => {
       .getElementById("connection-type-list")
       ?.querySelector("button") as HTMLButtonElement;
     btn.click();
-    expect(state.config.connectionId).toBe("RDP");
+    expect(state.config.connectionId).toBe("HTTP");
   });
 
   test("Global keyboard listener handles space key in settings modal", () => {
