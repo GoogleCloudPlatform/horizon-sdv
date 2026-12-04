@@ -114,6 +114,8 @@ type LayoutSpec struct {
 
 // RepoDefaults are used for repo mirrors when the mirror leaves a field empty.
 type RepoDefaults struct {
+	// ManifestURL is the manifest repository (https only).
+	// +kubebuilder:validation:Pattern=`^https://`
 	// +optional
 	ManifestURL string `json:"manifestUrl,omitempty"`
 	// +optional
@@ -290,6 +292,8 @@ type StorageMirrorConfigList struct {
 
 // RepoSpec describes an AOSP repo manifest mirror.
 type RepoSpec struct {
+	// ManifestURL is the manifest repository (https only).
+	// +kubebuilder:validation:Pattern=`^https://`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="manifestUrl is immutable"
 	// +optional
 	ManifestURL string `json:"manifestUrl,omitempty"`

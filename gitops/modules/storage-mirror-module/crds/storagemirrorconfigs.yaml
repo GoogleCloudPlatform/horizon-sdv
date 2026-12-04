@@ -141,6 +141,9 @@ spec:
                       manifestRef:
                         type: string
                       manifestUrl:
+                        description: ManifestURL is the manifest repository (https
+                          only).
+                        pattern: ^https://
                         type: string
                       syncJobs:
                         format: int32
