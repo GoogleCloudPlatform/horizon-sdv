@@ -14,7 +14,7 @@
 #
 # Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 create and delete profiles).
 # deleteOnly profiles (cf-instance-template-*-delete) run stage 3 only. Their form is the revision,
-# the instance name, and on ARM64 the region and zone. Machine type and OS come from the profile defaults.
+# the instance name. Machine type, OS, and ARM64 region and zone come from the profile defaults.
 # Exposed in Developer Portal when workloads-android is enabled. Sensors: templates/workflow/sensors.yaml.
 # spec.onExit runs orphan-packer-disk-cleanup in a separate pod so unattached packer-* boot disks are
 # still best-effort deleted when the main run-cf-template pod is killed (eviction, kill -9, etc.).
@@ -157,7 +157,7 @@ spec:
         value: {{ $root.Values.arm64.subnetwork | quote }}
         description: "Subnet name (ARM64; GitOps Values.arm64 from Terraform config.arm64)."
 {{- end }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
       - name: region
         value: {{ $root.Values.arm64.region | quote }}
         description: "GCE region for ARM64 (GitOps Values.arm64 from Terraform config.arm64)."
@@ -240,7 +240,7 @@ spec:
           - name: SUBNET
             value: '{{ "{{" }}workflow.parameters.subnet{{ "}}" }}'
 {{- end }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: REGION
             value: '{{ "{{" }}workflow.parameters.region{{ "}}" }}'
           - name: ZONE
@@ -372,7 +372,7 @@ spec:
                 - name: subnet
                   value: '{{ "{{" }}workflow.parameters.subnet{{ "}}" }}'
 {{- end }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
                 - name: region
                   value: '{{ "{{" }}workflow.parameters.region{{ "}}" }}'
                 - name: zone
@@ -424,7 +424,7 @@ spec:
 {{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: subnet
 {{- end }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: region
           - name: zone
 {{- end }}
@@ -540,7 +540,7 @@ spec:
           - name: SUBNET
             value: '{{ "{{" }}inputs.parameters.subnet{{ "}}" }}'
 {{- end }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           # REGION/ZONE already come from placementCloudEnvVars above; submitted values use
           # distinct names mapped onto REGION/ZONE in the script below (no duplicate env names).
           - name: REGION_SUBMIT
@@ -567,7 +567,7 @@ spec:
             export NAMESPACE={{ include "cf-instance-template.publisherIdentityNamespace" $root | quote }}
             # KCC ComputeInstanceTemplate CRs live in workflows.
             export WORKFLOWS_NAMESPACE={{ include "cf-instance-template.workflowNamespace" $root | quote }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
             # Submitted placement values override the ConfigMap-derived REGION/ZONE
             # (safe assignment, no interpolation).
             export REGION="${REGION_SUBMIT}"

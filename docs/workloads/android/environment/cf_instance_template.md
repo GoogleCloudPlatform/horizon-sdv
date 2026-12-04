@@ -273,7 +273,7 @@ Optional name for a **custom** instance template (development / testing). Must m
 
 Deletes the instance template, its **global disk image**, and related VMs. Stage **`3`** removes the KCC **`ComputeInstanceTemplate`** **custom resource (CR)** first, then the image (**REST** + metadata token when possible, **`gcloud`** fallback), then instances.
 
-On **Argo Workflows** and the **Developer Portal**, stage 3 is its own template: **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`**. The form asks for the revision and instance name. ARM64 also asks for region and zone. Machine type and OS are the profile defaults, so the derived instance-template name matches the create template. The create templates **`cf-instance-template-x86`** and **`cf-instance-template-arm64`** do not accept **`delete`**. **Jenkins** still uses the **`DELETE`** parameter on the existing jobs.
+On **Argo Workflows** and the **Developer Portal**, stage 3 is its own template: **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`**. The form asks for the revision and instance name. Machine type, OS, and the ARM64 region and zone are the profile defaults, so the derived instance-template name matches the create template. The create templates **`cf-instance-template-x86`** and **`cf-instance-template-arm64`** do not accept **`delete`**. **Jenkins** still uses the **`DELETE`** parameter on the existing jobs.
 
 | Scenario | Set these | Then |
 |----------|-----------|------|
