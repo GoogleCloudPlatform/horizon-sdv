@@ -17,7 +17,8 @@ terraform {
 
   required_providers {
     google = {
-      source  = "hashicorp/google"
+      source = "hashicorp/google"
+      # HORIZON_VERSION_TF_GOOGLE
       version = "8.12.0"
     }
   }
