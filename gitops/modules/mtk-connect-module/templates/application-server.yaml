@@ -1,0 +1,85 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Child Application: MTK Connect server, MongoDB and the in-cluster Services.
+# The landing card is published from this Application. The chart gitops/apps/mtk-connect
+# is sourced only from here.
+{{- if and .Values.repo.url .Values.repo.revision }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mod-{{ .Values.moduleName }}-server
+  namespace: {{ .Values.argocd.namespace }}
+  labels:
+    app.kubernetes.io/name: mtk-connect-module
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
+    horizon-sdv.io/app-role: child
+    horizon-sdv.io/module-manager-managed: "true"
+    horizon-sdv.io/expose: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    horizon-sdv.io/portal-url: /mtk-connect
+    horizon-sdv.io/portal-title: MTK Connect
+    horizon-sdv.io/portal-id: mtk-connect
+    horizon-sdv.io/portal-description: Remote access for physical and virtual testbenches
+    horizon-sdv.io/portal-icon: accenture
+    horizon-sdv.io/portal-landing: developer
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .Values.argocd.project }}
+  source:
+    repoURL: {{ .Values.repo.url | quote }}
+    targetRevision: {{ .Values.repo.revision | quote }}
+    path: gitops/apps/mtk-connect
+    helm:
+      values: |
+        config:
+          namespacePrefix: {{ .Values.config.namespacePrefix | quote }}
+          chartVersions:
+            mtkconnect:
+              version: {{ .Values.server.chartVersion | quote }}
+          gitops:
+            mtkconnect:
+              router: {{ .Values.server.images.router | quote }}
+              authenticator: {{ .Values.server.images.authenticator | quote }}
+              wamprouter: {{ .Values.server.images.wamprouter | quote }}
+              devices: {{ .Values.server.images.devices | quote }}
+              portal: {{ .Values.server.images.portal | quote }}
+              docs: {{ .Values.server.images.docs | quote }}
+              installers: {{ .Values.server.images.installers | quote }}
+            mongodb:
+              updater: {{ .Values.server.images.mongodbUpdater | quote }}
+              version: {{ .Values.server.images.mongodb | quote }}
+              subpath: {{ .Values.server.images.mongodbSubpath | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      # The controller stamps the Keycloak hash onto the pod template. A sync must not remove it,
+      # or self-heal and the controller roll the server forever and the module never stays Ready.
+      - RespectIgnoreDifferences=true
+      - ApplyOutOfSyncOnly=true
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: mtk-connect
+      jqPathExpressions:
+        - '.spec.template.metadata.annotations["horizon-sdv.io/keycloak-secret-hash"]'
+{{- end }}

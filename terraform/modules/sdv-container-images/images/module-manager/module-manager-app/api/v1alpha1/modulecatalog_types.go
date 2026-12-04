@@ -28,9 +28,12 @@ const (
 
 // ModuleCatalogApplication is a link to a module-deployed application (e.g. public HTTPRoute path or absolute URL).
 type ModuleCatalogApplication struct {
-	ID    string `json:"id"`
-	Title string `json:"title,omitempty"`
-	URL   string `json:"url"`
+	ID          string `json:"id"`
+	Title       string `json:"title,omitempty"`
+	URL         string `json:"url"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Landing     string `json:"landing,omitempty"`
 }
 
 // ModuleCatalogEntry is one module in the catalog.

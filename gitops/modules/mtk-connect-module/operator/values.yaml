@@ -59,6 +59,13 @@ testbenchPolicy:
     - custom
   # Longest spec.credentialTTL the admission policy accepts.
   maxCredentialTTL: 24h
+  # Longest spec.maxLifetime the admission policy accepts (the controller caps it at 168h).
+  maxLifetime: 168h
 
 # Portal path reported in status.url; {id} is replaced by the agent id. Empty uses the portal root /mtk-connect/.
 testbenchURLPath: ""
+
+# How long an hz-* agent may stay offline before its testbench is deleted (ORPHAN_OFFLINE_GRACE).
+# Only a testbench that sets spec.maxLifetime is deleted for this reason.
+# The parent Application passes the module's value.
+orphanOfflineGrace: 2h

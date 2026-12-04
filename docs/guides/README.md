@@ -28,6 +28,7 @@ Use these when moving between documented releases on an existing environment (no
 | 4.1.0 | 4.2.0 | [upgrade_guide_4_1_0_to_4_2_0.md](upgrade_guide_4_1_0_to_4_2_0.md) |
 | 4.2.0 | 4.3.0 | [upgrade_guide_4_2_0_to_4_3_0.md](upgrade_guide_4_2_0_to_4_3_0.md) |
 | 4.3.0 | 5.0.0 | [upgrade_guide_4_3_0_to_5_0_0.md](upgrade_guide_4_3_0_to_5_0_0.md) |
+| 5.0.0 | The release with the `mtk-connect` module (number not assigned yet) | [upgrade_guide_5_0_0_to_mtk_connect_module.md](upgrade_guide_5_0_0_to_mtk_connect_module.md) |
 
 <a id="maintenance-guides"></a>
 

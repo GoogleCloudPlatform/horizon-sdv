@@ -141,6 +141,24 @@ func main() {
 		fatal("testbench controller", err)
 	}
 
+	grace, err := controller.ParseOfflineGrace(os.Getenv("ORPHAN_OFFLINE_GRACE"))
+	if err != nil {
+		fatal("orphan offline grace", err)
+	}
+	if err := mgr.Add(&controller.OrphanSweeper{
+		Client:           mgr.GetClient(),
+		Direct:           direct,
+		ManagerNamespace: managerNS,
+		InstanceName:     os.Getenv("INSTANCE_NAME"),
+		WatchNamespaces:  testbenchNamespaces,
+		Grace:            grace,
+		NewAPI: func(serverURL, username, key string) controller.SweepAPI {
+			return mtk.New(serverURL, username, key, mtkHTTP)
+		},
+	}); err != nil {
+		fatal("orphan sweeper", err)
+	}
+
 	if err := (&controller.DeviceReconciler{
 		Client:           mgr.GetClient(),
 		Direct:           direct,

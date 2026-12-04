@@ -176,6 +176,19 @@ func (r *TestbenchReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	r.setCondition(ctx, tb, st, TbCondSpecValid, true, "Valid", "")
 
+	// spec.maxLifetime is the backstop for a pipeline that died before it could delete its testbench.
+	// The delete runs the finalizer, which removes the agent, its registration and the keys; the devices
+	// are owned by the testbench and go with it.
+	untilExpiry := time.Duration(0)
+	if life, ok := spec.lifetime(); ok {
+		untilExpiry = tb.GetCreationTimestamp().Add(life).Sub(r.now())
+		if untilExpiry <= 0 {
+			log.FromContext(ctx).Info("deleting testbench past spec.maxLifetime", "maxLifetime", spec.MaxLifetime)
+			r.event(ctx, tb, corev1.EventTypeNormal, "MaxLifetimeExceeded", "deleting the testbench: spec.maxLifetime "+spec.MaxLifetime+" has passed")
+			return ctrl.Result{}, client.IgnoreNotFound(r.Client.Delete(ctx, tb))
+		}
+	}
+
 	// The finalizer goes on before anything is created in MTK Connect, so a deleted resource can never
 	// leave an agent behind that nobody is responsible for.
 	if !controllerutil.ContainsFinalizer(tb, FinalizerAgentCleanup) {
@@ -189,6 +202,9 @@ func (r *TestbenchReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	after := r.sync(ctx, tb, spec, st)
 	if err := r.writeStatus(ctx, tb, st); err != nil {
 		return ctrl.Result{}, err
+	}
+	if untilExpiry > 0 && (after <= 0 || untilExpiry < after) {
+		after = untilExpiry
 	}
 	if after <= 0 {
 		return ctrl.Result{}, nil

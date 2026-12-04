@@ -64,16 +64,48 @@ testbenchPolicy:
     - custom
   # Longest spec.credentialTTL the admission policy accepts.
   maxCredentialTTL: 24h
+  # Longest spec.maxLifetime the admission policy accepts.
+  maxLifetime: 168h
 # Portal path reported in status.url; {id} is replaced by the agent id. Empty uses the portal root /mtk-connect/.
 testbenchURLPath: ""
 
+# How long an hz-* agent may stay offline before its testbench is deleted. This applies only to a
+# testbench that sets spec.maxLifetime (the pipelines do); one without it is kept. An hz-* agent with no
+# testbench is deleted on the next sweep. Agents whose registration does not start with hz- are left alone.
+# The design's offline grace is 2h. The sweeper runs every 15m. 15m is shorter than an Android VM boot.
+orphanOfflineGrace: 2h
+
+# When true (the default), the artifacts and MongoDB PVCs are kept across disable: Argo CD will not
+# delete or prune them. When false, Argo CD deletes the PVCs with the module. The StorageClass reclaim
+# policy is Retain in both cases, so the PersistentVolumes and their disks stay (Released) until an
+# administrator deletes them.
+retainData: true
+
+# Image refs for the server child (gitops/apps/mtk-connect). Only this module deploys that chart.
+server:
+  chartVersion: v1.13.0
+  images:
+    router: harbor.scpmtk.com/mtk-connect/mtk-connect-router:v2.6.0
+    authenticator: harbor.scpmtk.com/mtk-connect/mtk-connect-authenticator:v5.2.1
+    wamprouter: harbor.scpmtk.com/mtk-connect/mtk-connect-wamprouter:v3.0.34
+    devices: harbor.scpmtk.com/mtk-connect/mtk-connect-devices:v9.3.1
+    portal: harbor.scpmtk.com/mtk-connect/mtk-connect-portal:v7.2.0
+    docs: harbor.scpmtk.com/mtk-connect/mtk-connect-docs:v2.0.19
+    installers: harbor.scpmtk.com/mtk-connect/mtk-connect-installers:v1.13.0
+    mongodb: mongo:8.2.12-noble
+    mongodbUpdater: harbor.scpmtk.com/mtk-connect/mtk-connect-mongodb-updater:v1.0.0
+    mongodbSubpath: data/mongodb-v8.2
+
 # Secrets that receive the admin service-account credentials, in addition to mtk-connect-apikey.
-# namespaceSuffix is appended to config.namespacePrefix. Jenkins is deliberately not a target: Jenkins jobs
-# use the per-testbench <testbench>-agent Secret (a short-lived mtk-connect-agent key) instead.
+# namespaceSuffix is appended to config.namespacePrefix. Android jobs do not bind the Jenkins
+# secret; OpenBSW and Remotive still call mtk_connect.sh with it.
 credentialDistribution:
   - namespaceSuffix: workflows
     secretName: workflow-mtk-connect-apikey
     labels:
       horizon-sdv.io/credentials-purpose: mtk-connect-argowf
     annotations:
-      horizon-sdv.io/description: MTK Connect admin API key for Argo workflows (CVD/CTS)
+      horizon-sdv.io/description: MTK Connect admin API key for Argo workflows
+  - namespaceSuffix: jenkins
+    secretName: jenkins-mtk-connect-apikey
+    jenkinsCredential: true

@@ -107,6 +107,26 @@ func (c *Client) FindAgent(ctx context.Context, registration string) (*Agent, er
 	}
 }
 
+// ListAgents returns every agent the API lists. The orphan sweeper uses it to find hz-* agents
+// that no longer have a testbench. An agent with no id is skipped.
+func (c *Client) ListAgents(ctx context.Context) ([]Agent, error) {
+	var out struct {
+		Data []rawAgent `json:"data"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/agents", nil, &out); err != nil {
+		return nil, err
+	}
+	agents := make([]Agent, 0, len(out.Data))
+	for _, raw := range out.Data {
+		a := raw.agent()
+		if a.ID == "" {
+			continue
+		}
+		agents = append(agents, a)
+	}
+	return agents, nil
+}
+
 // EnsureRegistration creates the registration an agent record has to point at, if it does not exist yet.
 // POST /agents answers 422 "registration not found" for a name no agent process has registered. The
 // existing setup script only sends a name the agent binary already registered; the controller creates

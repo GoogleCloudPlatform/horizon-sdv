@@ -66,6 +66,11 @@ locals {
       build_version  = "0.2.0"
       deploy_version = "0.2.0"
     }
+    "mtk-connect-module-app" = {
+      directory      = "mtk-connect-module"
+      build_version  = "0.3.5"
+      deploy_version = "0.3.5"
+    }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
       build_version  = "1.0.2"
@@ -78,8 +83,8 @@ locals {
     }
     "mtk-connect-post" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = "1.0.4"
+      deploy_version = "1.0.4"
     }
     "mtk-connect-post-key" = {
       directory      = "mtk-connect"

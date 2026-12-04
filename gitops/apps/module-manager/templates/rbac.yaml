@@ -171,6 +171,9 @@ subjects:
 # mtk-connect disable: DrainMTKConnectModule deletes devices and testbenches in the workflows and
 # jenkins namespaces, then the MTKConnectInstance. List is already covered by module-manager-kcc-drain;
 # delete is not, so the drain returns Forbidden, the module stays enabled, and the operator resumes.
+# patch on devices and testbenches is for platform teardown without the drain gate only
+# (DrainMTKConnectForPlatformTeardown): after a stage timeout it removes the mtkconnect.horizon-sdv.io
+# finalizers from objects that are already being deleted. A module disable does not patch.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -181,6 +184,9 @@ rules:
   - apiGroups: ["mtkconnect.horizon-sdv.io"]
     resources: ["mtkconnectdevices", "mtkconnecttestbenches", "mtkconnectinstances"]
     verbs: ["get", "list", "delete"]
+  - apiGroups: ["mtkconnect.horizon-sdv.io"]
+    resources: ["mtkconnectdevices", "mtkconnecttestbenches"]
+    verbs: ["patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

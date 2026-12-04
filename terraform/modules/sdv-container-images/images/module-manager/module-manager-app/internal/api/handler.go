@@ -37,9 +37,12 @@ import (
 
 // ModuleApplication is catalog metadata for a module child application (public URL or path).
 type ModuleApplication struct {
-	ID    string `json:"id"`
-	Title string `json:"title,omitempty"`
-	URL   string `json:"url"`
+	ID          string `json:"id"`
+	Title       string `json:"title,omitempty"`
+	URL         string `json:"url"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Landing     string `json:"landing,omitempty"`
 }
 
 // ModuleResponse is the JSON shape for a single module.
@@ -1128,7 +1131,10 @@ func catalogApplicationsToResponse(in []controller.CatalogApplication) []ModuleA
 		if a.ID == "" || a.URL == "" {
 			continue
 		}
-		out = append(out, ModuleApplication{ID: a.ID, Title: a.Title, URL: a.URL})
+		out = append(out, ModuleApplication{
+			ID: a.ID, Title: a.Title, URL: a.URL,
+			Description: a.Description, Icon: a.Icon, Landing: a.Landing,
+		})
 	}
 	if len(out) == 0 {
 		return nil

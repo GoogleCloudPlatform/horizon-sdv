@@ -27,6 +27,10 @@
 // (CVD logs can still show success while MTK Connect timed out — avoids false-flag Gemini output).
 // CTS preset = CVD-common patterns + android-cts-results + HTML reports; CVD preset = CVD-common only.
 // Optional config.mtkConnectTunnelPort: MTK Connect tunnel caller port (overrides env MTK_CONNECT_TUNNEL_PORT; default 8555).
+// Optional config.mtkConnectOptional (boolean, default false): when true and the MTK Connect module is off, the "MTK Connect
+// to Virtual Devices" stage is skipped (its when condition checks the module) without failing, and "Keep Devices Alive" is
+// skipped too. When false (CVD Launcher) the stage runs and fails when the module is off. env.MTK_CONNECT_MODULE_OFF is
+// set to 'true' when the stage was skipped for that reason.
 // Optional preLaunchStages / postMtkConnectStages: lists of [ name: String, steps: Closure ] inserted before CVD launch and after MTK Connect.
 // Legacy aliases customStageOne / customStageTwo are still accepted.
 def call(Map config = [:]) {
@@ -34,6 +38,7 @@ def call(Map config = [:]) {
   def postMtkConnectStages = config.postMtkConnectStages != null ? config.postMtkConnectStages : config.customStageTwo
 
   def timeout_value = config.cleanup_container_timeout ?: 4
+  def mtk_optional = config.mtkConnectOptional == true
   def mtk_tunnel_port = (config.mtkConnectTunnelPort != null) ? "${config.mtkConnectTunnelPort}".trim() : (env.MTK_CONNECT_TUNNEL_PORT ?: '8555')
   if (!mtk_tunnel_port) {
     mtk_tunnel_port = '8555'
@@ -168,35 +173,36 @@ def call(Map config = [:]) {
                 expression { extra_connect_check() }
                 expression { env.CUTTLEFISH_DOWNLOAD_URL }
                 expression { currentBuild.currentResult == 'SUCCESS' }
+                // Optional MTK (CTS): module off means the stage is skipped (shown as skipped, not green).
+                // Last in allOf, so the check pod only starts when every other condition passed. Nothing is
+                // created, so MTK_CONNECT_STAGE_ENTERED stays unset and the delete stages skip too.
+                expression {
+                  if (!mtk_optional) {
+                    return true
+                  }
+                  if (mtkConnect.moduleEnabled()) {
+                    return true
+                  }
+                  echo 'MTK Connect module is off; skipping MTK Connect'
+                  env.MTK_CONNECT_MODULE_OFF = 'true'
+                  return false
+                }
               }
             }
 
             steps {
               script {
                 env.MTK_CONNECT_STAGE_ENTERED = 'true'
-                def mtkExit = 0
+                def mtkFailed = false
                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                  withCredentials([usernamePassword(credentialsId: 'jenkins-mtk-connect-apikey', passwordVariable: 'MTK_CONNECT_PASSWORD', usernameVariable: 'MTK_CONNECT_USERNAME')]) {
-                    mtkExit = sh(returnStatus: true, script: '''
-                      cd ./workloads/common/mtk-connect/ || true
-                      sudo \
-                      MTK_CONNECT_TUNNEL_PORT=''' + mtk_tunnel_port + ''' \
-                      MTK_CONNECT_DOMAIN=${HORIZON_DOMAIN} \
-                      MTK_CONNECT_USERNAME=${MTK_CONNECT_USERNAME} \
-                      MTK_CONNECT_PASSWORD=${MTK_CONNECT_PASSWORD} \
-                      MTK_CONNECTED_DEVICES="${NUM_INSTANCES}" \
-                      MTK_CONNECT_TEST_ARTIFACT="${CUTTLEFISH_DOWNLOAD_URL}" \
-                      MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-                      MTK_CONNECT_TESTBENCH_USER=$([ "$MTK_CONNECT_PUBLIC" = "true" ] && echo "everyone" || echo "$BUILD_USER_ID") \
-                      timeout 15m ./mtk_connect.sh --start
-                      cd - || true
-                    '''.stripIndent())
-                  }
-                  if (mtkExit != 0) {
-                    error("MTK Connect --start failed with exit code ${mtkExit}")
+                  try {
+                    mtkConnect.start(tunnelPort: mtk_tunnel_port, publicAccess: env.MTK_CONNECT_PUBLIC, deviceCount: env.NUM_INSTANCES)
+                  } catch (err) {
+                    mtkFailed = true
+                    throw err
                   }
                 }
-                env.MTK_CONNECT_STAGE_FAILED = (mtkExit != 0) ? 'true' : 'false'
+                env.MTK_CONNECT_STAGE_FAILED = mtkFailed ? 'true' : 'false'
               }
             }
           }
@@ -218,6 +224,7 @@ def call(Map config = [:]) {
             when {
               allOf {
                 expression { env.CUTTLEFISH_DOWNLOAD_URL }
+                expression { env.MTK_CONNECT_MODULE_OFF != 'true' }
                 expression { extra_keep_dev_cond() }
               }
             }
@@ -239,19 +246,8 @@ def call(Map config = [:]) {
             }
             steps {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                withCredentials([usernamePassword(credentialsId: 'jenkins-mtk-connect-apikey', passwordVariable: 'MTK_CONNECT_PASSWORD', usernameVariable: 'MTK_CONNECT_USERNAME')]) {
-                  sh '''
-                    cd ./workloads/common/mtk-connect/ || true
-                    sudo \
-                    MTK_CONNECT_TUNNEL_PORT=''' + mtk_tunnel_port + ''' \
-                    MTK_CONNECT_DOMAIN=${HORIZON_DOMAIN} \
-                    MTK_CONNECT_USERNAME=${MTK_CONNECT_USERNAME} \
-                    MTK_CONNECT_PASSWORD=${MTK_CONNECT_PASSWORD} \
-                    MTK_CONNECTED_DEVICES="${NUM_INSTANCES}" \
-                    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-                    timeout 10m ./mtk_connect.sh --stop || true
-                    cd - || true
-                  '''
+                script {
+                  mtkConnect.stop()
                 }
               }
             }
@@ -266,13 +262,11 @@ def call(Map config = [:]) {
             }
             steps {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                withCredentials([usernamePassword(credentialsId: 'jenkins-mtk-connect-apikey', passwordVariable: 'MTK_CONNECT_PASSWORD', usernameVariable: 'MTK_CONNECT_USERNAME')]) {
-                  sh '''
-                    ./workloads/android/pipelines/tests/cvd_launcher/cvd_start_stop.sh --stop || true
-                  '''
-                  archiveArtifacts artifacts: 'cvd*.log', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
-                  archiveArtifacts artifacts: 'cuttlefish*.zip', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
-                }
+                sh '''
+                  ./workloads/android/pipelines/tests/cvd_launcher/cvd_start_stop.sh --stop || true
+                '''
+                archiveArtifacts artifacts: 'cvd*.log', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
+                archiveArtifacts artifacts: 'cuttlefish*.zip', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
               }
             }
           }
@@ -321,8 +315,8 @@ def call(Map config = [:]) {
             steps {
               container(name: 'builder') {
                 sh '''
-                  echo "Removing " ${VM_NODE_NAME} " on error!" || true
-                  yes Y | gcloud compute instances delete ${VM_NODE_NAME} --zone ${CLOUD_ZONE} || true
+                  echo "Removing ${VM_NODE_NAME} on error!" || true
+                  gcloud compute instances delete "${VM_NODE_NAME}" --zone "${CLOUD_ZONE}" --quiet || true
                 '''
               }
             }
@@ -336,24 +330,22 @@ def call(Map config = [:]) {
               }
             }
             steps {
-              container(name: 'builder') {
-                withCredentials([usernamePassword(credentialsId: 'jenkins-mtk-connect-apikey', passwordVariable: 'MTK_CONNECT_PASSWORD', usernameVariable: 'MTK_CONNECT_USERNAME')]) {
-                  sh '''
-                    cd ./workloads/common/mtk-connect/ || true
-                    sudo \
-                    MTK_CONNECT_TUNNEL_PORT=''' + mtk_tunnel_port + ''' \
-                    MTK_CONNECT_DOMAIN=${HORIZON_DOMAIN} \
-                    MTK_CONNECT_USERNAME=${MTK_CONNECT_USERNAME} \
-                    MTK_CONNECT_PASSWORD=${MTK_CONNECT_PASSWORD} \
-                    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-                    MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES=true \
-                    MTK_CONNECT_CONTAINER_ONLY="true" \
-                    timeout 15m ./mtk_connect.sh --delete || true
-                    cd - || true
-                  '''
-                }
+              // Needs no node: it runs its own short-lived pod.
+              script {
+                mtkConnect.deleteTestbench()
               }
             }
+          }
+        }
+      }
+    }
+    post {
+      always {
+        script {
+          // Runs on success, failure and abort. It needs no node: it runs its own short-lived pod.
+          // A build killed before this point leaves the testbench until its spec.maxLifetime (12h).
+          if (env.MTK_CONNECT_TESTBENCH_NAME) {
+            mtkConnect.deleteTestbench()
           }
         }
       }

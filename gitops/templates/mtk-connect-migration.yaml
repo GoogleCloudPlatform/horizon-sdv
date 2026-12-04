@@ -1,0 +1,261 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Moves an MTK Connect install that this chart used to deploy onto the mtk-connect module without
+# losing data. It runs before every sync of the root Application and does nothing when there is
+# nothing to move (a new environment, or one already moved).
+#
+# Before the sync removes the old objects from this chart, it:
+#   - sets the reclaim policy of the PersistentVolumes behind mtk-connect-mongodb and
+#     mtk-connect-artifacts to Retain, so the data stays even if a claim is deleted;
+#   - removes the cascade finalizer from the Application <prefix>mtk-connect, so pruning it leaves
+#     the server, MongoDB and their Services running;
+#   - stops this Application tracking the claims, the HTTPRoute, the health check and backend
+#     policies and the MongoDB and gateway NetworkPolicies, so the sync does not prune them.
+# The old StorageClass, post Job, API-key CronJob and their RBAC are pruned as usual.
+#
+# Enabling the mtk-connect module afterwards adopts the same objects by name. Until then the server
+# keeps running unmanaged. A failure here fails the sync before anything is pruned.
+#
+# The hooks live in <prefix>argocd and at cluster scope because <prefix>mtk-connect does not exist
+# before the first sync of a new environment.
+{{- $ns := printf "%smtk-connect" .Values.config.namespacePrefix }}
+{{- $argocdNs := printf "%sargocd" .Values.config.namespacePrefix }}
+{{- $name := printf "%smtk-connect-migration" .Values.config.namespacePrefix }}
+{{- if .Values.config.enableNetworkPolicies }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mtk-connect-migration-egress-to-kube-api
+  namespace: {{ $argocdNs }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mtk-connect-migration
+  policyTypes:
+  - Egress
+  egress:
+  # This policy selects the hook Pod, so only the egress listed here is allowed. The GKE private
+  # control plane is master_ipv4_cidr_block (terraform/modules/sdv-gke-cluster/main.tf), not a Pod
+  # in kube-system. kubectl uses that address.
+  - to:
+    - ipBlock:
+        cidr: 10.0.0.0/28
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 6443
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 6443
+---
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mtk-connect-migration
+  namespace: {{ $argocdNs }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-3"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-3"
+rules:
+  # PersistentVolume names are generated, so they cannot be listed here.
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: ["mtk-connect-mongodb", "mtk-connect-artifacts"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    resourceNames: ["{{ .Values.config.namespacePrefix }}mtk-connect"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    resourceNames: ["mtk-connect-route"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["networking.gke.io"]
+    resources: ["healthcheckpolicies", "gcpbackendpolicies"]
+    resourceNames:
+      - mtk-connect-router-healthcheck
+      - mtk-connect-wamprouter-healthcheck
+      - mtk-connect-websockets-healthcheck
+      - mtk-connect-router-backendpolicy
+      - mtk-connect-wamprouter-backendpolicy
+      - mtk-connect-websockets-backendpolicy
+    verbs: ["get", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    resourceNames:
+      - allow-mtk-connect-ingress-from-gateway
+      - allow-mtk-connect-egress-to-mongodb
+      - allow-mongodb-ingress-from-mtk-connect
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: mtk-connect-migration
+    namespace: {{ $argocdNs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mtk-connect-migration
+  namespace: {{ $argocdNs }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mtk-connect-migration
+    spec:
+      serviceAccountName: mtk-connect-migration
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      containers:
+        - name: migrate
+          image: {{ .Values.config.mtkConnectMigration.kubectlImage | quote }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          env:
+            # kubectl writes its discovery cache under $HOME; the root filesystem is read-only.
+            - name: HOME
+              value: /tmp
+            - name: NS
+              value: {{ $ns | quote }}
+            - name: ARGOCD_NS
+              value: {{ $argocdNs | quote }}
+            - name: OLD_APP
+              value: "{{ .Values.config.namespacePrefix }}mtk-connect"
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [mtk-connect-migration] $*"; }
+
+              # Prints the Argo CD tracking id, or nothing when the object or the annotation is missing.
+              # Any other error stops the script, so the sync fails before it prunes anything.
+              tracking() {
+                kubectl -n "$NS" get "$1" "$2" --ignore-not-found \
+                  -o jsonpath='{.metadata.annotations.argocd\.argoproj\.io/tracking-id}'
+              }
+              # True when an object is tracked by an Application other than the module's children.
+              legacy() {
+                case "$1" in
+                  "" | *mod-mtk-connect-*) return 1 ;;
+                  *) return 0 ;;
+                esac
+              }
+              untrack() {
+                kind=$1
+                obj=$2
+                shift 2
+                id=$(tracking "$kind" "$obj")
+                if legacy "$id"; then
+                  kubectl -n "$NS" annotate "$kind" "$obj" argocd.argoproj.io/tracking-id- "$@" --overwrite >/dev/null
+                  log "$kind/$obj is no longer tracked by ${id%%:*}"
+                fi
+              }
+
+              old_app=$(kubectl -n "$ARGOCD_NS" get applications.argoproj.io "$OLD_APP" --ignore-not-found -o name)
+              mongo_id=$(tracking persistentvolumeclaims mtk-connect-mongodb)
+              artifacts_id=$(tracking persistentvolumeclaims mtk-connect-artifacts)
+              if [ -z "$old_app" ] && ! legacy "$mongo_id" && ! legacy "$artifacts_id"; then
+                log "no MTK Connect install from the platform chart; nothing to move"
+                exit 0
+              fi
+
+              for pvc in mtk-connect-mongodb mtk-connect-artifacts; do
+                pv=$(kubectl -n "$NS" get persistentvolumeclaims "$pvc" --ignore-not-found -o jsonpath='{.spec.volumeName}')
+                if [ -n "$pv" ]; then
+                  kubectl patch persistentvolumes "$pv" --type=merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}' >/dev/null
+                  log "PersistentVolume $pv ($pvc) reclaim policy is Retain"
+                fi
+              done
+
+              if [ -n "$old_app" ]; then
+                kubectl -n "$ARGOCD_NS" patch applications.argoproj.io "$OLD_APP" --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null
+                log "Application $OLD_APP has no finalizer; pruning it leaves the server running"
+              fi
+
+              untrack persistentvolumeclaims mtk-connect-mongodb argocd.argoproj.io/sync-options=Delete=false,Prune=false
+              untrack persistentvolumeclaims mtk-connect-artifacts argocd.argoproj.io/sync-options=Delete=false,Prune=false
+              untrack httproutes.gateway.networking.k8s.io mtk-connect-route
+              for svc in router wamprouter websockets; do
+                untrack healthcheckpolicies.networking.gke.io "mtk-connect-${svc}-healthcheck"
+                untrack gcpbackendpolicies.networking.gke.io "mtk-connect-${svc}-backendpolicy"
+              done
+              untrack networkpolicies.networking.k8s.io allow-mtk-connect-ingress-from-gateway
+              untrack networkpolicies.networking.k8s.io allow-mtk-connect-egress-to-mongodb
+              untrack networkpolicies.networking.k8s.io allow-mongodb-ingress-from-mtk-connect
+
+              log "done; enable mtk-connect in Administration > Modules to move the running install onto the module"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 128Mi

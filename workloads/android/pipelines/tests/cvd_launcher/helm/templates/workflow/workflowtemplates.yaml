@@ -372,6 +372,7 @@ spec:
             _wf="${WF_NAME}"
             printf '%s' "${_base%/}/$(date +%Y-%m-%d-%H%M%S)_${_wf}" > /tmp/resolved-staging-uri.txt
     - name: run-cvd-ephemeral-gce
+{{- $mtkOn := index ($root.Values.softFeaturesEnabled | default dict) "mtk-connect" | default false }}
 {{- include "cvd-launcher.pipelineWorkspacePodSpecPatch" $root }}
       inputs:
         parameters:
@@ -473,8 +474,10 @@ spec:
             value: {{ $root.Values.spec.geminiPreviewFeatures | default "true" | quote }}
           - name: GEMINI_LOCATION_GLOBAL
             value: {{ $root.Values.spec.geminiLocationGlobal | default "true" | quote }}
+          - name: SOFT_FEATURE_ENABLED_MTK_CONNECT
+            value: {{ $mtkOn | quote }}
 {{- $mtkSecretName := $root.Values.spec.mtkConnectSecretName | default "workflow-mtk-connect-apikey" }}
-{{- if $mtkSecretName }}
+{{- if and $mtkSecretName (not $mtkOn) }}
           - name: MTK_CONNECT_USERNAME
             valueFrom:
               secretKeyRef:

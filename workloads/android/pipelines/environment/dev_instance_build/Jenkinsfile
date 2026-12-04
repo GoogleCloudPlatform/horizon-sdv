@@ -16,6 +16,9 @@
 // Create a development instance that developers can connect to for a finite
 // time, allowing them to develop builds and investigate issues.
 
+// mtkConnect is defined in this shared library.
+@Library('cvd-pipeline-shared-library') _
+
 pipeline {
 
   // Parameters defined in groovy/job.groovy
@@ -231,21 +234,9 @@ pipeline {
             }
             container(name: 'builder') {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                withCredentials([usernamePassword(credentialsId: 'jenkins-mtk-connect-apikey', passwordVariable: 'MTK_CONNECT_PASSWORD', usernameVariable: 'MTK_CONNECT_USERNAME')]) {
-                  sh '''
-                    cd ./workloads/common/mtk-connect/ || true
-                    sudo \
-                    MTK_CONNECT_DOMAIN=${HORIZON_DOMAIN} \
-                    MTK_CONNECT_USERNAME=${MTK_CONNECT_USERNAME} \
-                    MTK_CONNECT_PASSWORD=${MTK_CONNECT_PASSWORD} \
-                    MTK_CONNECTED_DEVICES=${NUM_HOST_INSTANCES} \
-                    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-                    MTK_CONNECT_TESTBENCH_USER=$([ "$MTK_CONNECT_PUBLIC" = "true" ] && echo "everyone" || echo "$BUILD_USER_ID") \
-                    MTK_CONNECT_CONTAINER_ONLY="true" \
-                    MTK_CONNECT_HOST_ONLY="true" \
-                    timeout 15m ./mtk_connect.sh --start
-                    cd - || true
-                  '''
+                script {
+                  // This stage runs in a pod, which has no systemd: the agent runs as a process in the container.
+                  mtkConnect.start(publicAccess: env.MTK_CONNECT_PUBLIC, deviceCount: env.NUM_HOST_INSTANCES, containerOnly: true, profile: 'HostOnly')
                 }
               }
             }
@@ -270,26 +261,22 @@ pipeline {
           steps {
             container(name: 'builder') {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                withCredentials([usernamePassword(credentialsId: 'jenkins-mtk-connect-apikey', passwordVariable: 'MTK_CONNECT_PASSWORD', usernameVariable: 'MTK_CONNECT_USERNAME')]) {
-                  script {
-                    sh 'echo "Stopping  MTK Connect"'
-                    sh '''
-                      cd ./workloads/common/mtk-connect/ || true
-                      sudo \
-                      MTK_CONNECT_DOMAIN=${HORIZON_DOMAIN} \
-                      MTK_CONNECT_USERNAME=${MTK_CONNECT_USERNAME} \
-                      MTK_CONNECT_PASSWORD=${MTK_CONNECT_PASSWORD} \
-                      MTK_CONNECTED_DEVICES="1" \
-                      MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-                      MTK_CONNECT_CONTAINER_ONLY="true" \
-                      timeout 10m ./mtk_connect.sh --stop || true
-                      cd - || true
-                    '''
-                  }
+                script {
+                  mtkConnect.stop()
                 }
               }
             }
           }
+        }
+      }
+    }
+  }
+  post {
+    always {
+      script {
+        if (env.MTK_CONNECT_TESTBENCH_NAME) {
+          // The pipeline agent is none. deleteTestbench() runs its own short-lived pod.
+          mtkConnect.deleteTestbench()
         }
       }
     }

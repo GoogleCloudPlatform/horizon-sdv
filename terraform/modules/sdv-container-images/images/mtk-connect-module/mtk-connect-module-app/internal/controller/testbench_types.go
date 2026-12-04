@@ -35,6 +35,10 @@ const (
 	// FinalizerAgentCleanup makes the controller delete the MTK Connect agent before the resource goes away.
 	FinalizerAgentCleanup = "mtkconnect.horizon-sdv.io/agent-cleanup"
 
+	// AnnotationOfflineSince is the RFC3339 time the orphan sweeper first saw this testbench's agent offline.
+	// The sweeper deletes the testbench once that time is older than the offline grace.
+	AnnotationOfflineSince = "mtkconnect.horizon-sdv.io/offline-since"
+
 	// AnnotationSkipCleanup lets a testbench be deleted while MTK Connect cannot be reached because the
 	// MTKConnectInstance no longer exists. The agent and its registration are left behind. The Jenkins
 	// credential is still deleted. The host key is revoked when the API can be reached, and otherwise
@@ -52,6 +56,8 @@ const (
 	defaultCredentialTTL = "6h"
 	// maxCredentialTTL is the longest credentialTTL the controller accepts. The admission policy uses the same cap.
 	maxCredentialTTL = 24 * time.Hour
+	// maxTestbenchLifetime is the longest spec.maxLifetime the controller accepts. The admission policy uses the same cap.
+	maxTestbenchLifetime = 7 * 24 * time.Hour
 
 	// LabelSubmittedFrom records which integration created the testbench (developer-portal, horizon-cli, api, custom).
 	LabelSubmittedFrom = "horizon-sdv.io/submitted-from"
@@ -102,6 +108,21 @@ type TestbenchSpec struct {
 	DisplayName   string          `json:"displayName,omitempty"`
 	Access        TestbenchAccess `json:"access,omitempty"`
 	CredentialTTL string          `json:"credentialTTL,omitempty"`
+	// MaxLifetime deletes the testbench this long after it was created. Empty keeps it until someone deletes it.
+	// A pipeline that creates a testbench sets it, so a build that dies before its cleanup leaves nothing behind.
+	MaxLifetime string `json:"maxLifetime,omitempty"`
+}
+
+// lifetime returns spec.maxLifetime. The second result is false when it is not set.
+func (s *TestbenchSpec) lifetime() (time.Duration, bool) {
+	if s.MaxLifetime == "" {
+		return 0, false
+	}
+	d, err := maxLifetime(s.MaxLifetime)
+	if err != nil {
+		return 0, false
+	}
+	return d, true
 }
 
 func (s *TestbenchSpec) applyDefaults(name string) {
@@ -127,6 +148,11 @@ func (s *TestbenchSpec) validate() error {
 	}
 	if _, err := credentialTTL(s.CredentialTTL); err != nil {
 		return err
+	}
+	if s.MaxLifetime != "" {
+		if _, err := maxLifetime(s.MaxLifetime); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -162,6 +188,18 @@ func credentialTTL(raw string) (time.Duration, error) {
 	}
 	if d > maxCredentialTTL {
 		return 0, fmt.Errorf("spec.credentialTTL %q is longer than %s", raw, maxCredentialTTL)
+	}
+	return d, nil
+}
+
+// maxLifetime parses spec.maxLifetime. It must be positive and at most maxTestbenchLifetime.
+func maxLifetime(raw string) (time.Duration, error) {
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("spec.maxLifetime %q is not a positive duration", raw)
+	}
+	if d > maxTestbenchLifetime {
+		return 0, fmt.Errorf("spec.maxLifetime %q is longer than %s", raw, maxTestbenchLifetime)
 	}
 	return d, nil
 }

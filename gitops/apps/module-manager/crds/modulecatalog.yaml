@@ -106,6 +106,16 @@ spec:
                               description: >-
                                 Public URL or path. If it starts with /, clients resolve it against
                                 the portal origin; otherwise treated as an absolute URL.
+                            description:
+                              type: string
+                              description: Optional card text.
+                            icon:
+                              type: string
+                              description: >-
+                                Optional bundled icon name, for example accenture. Clients never fetch a URL from this field.
+                            landing:
+                              type: string
+                              description: developer (default) or admin.
                       softFeaturesPropagation:
                         type: string
                         enum:

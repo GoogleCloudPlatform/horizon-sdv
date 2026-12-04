@@ -11,9 +11,18 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+import type { ReactNode } from 'react';
+import { ModuleCatalogContext } from './moduleCatalog';
+import type { ModuleCatalog } from './moduleCatalog';
 
-module mtkc-agent
-
-go 1.27.0
-
-toolchain go1.27.4
+/** Makes the module catalog (see useModuleCatalogState) available to useModuleCatalog. */
+export function ModuleCatalogProvider({
+  value,
+  children,
+}: {
+  value: ModuleCatalog;
+  children: ReactNode;
+}) {
+  return <ModuleCatalogContext.Provider value={value}>{children}</ModuleCatalogContext.Provider>;
+}

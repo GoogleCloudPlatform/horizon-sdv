@@ -1,0 +1,84 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# workflow-executor and workflow-executor-elevated create and delete testbenches and devices for the workflow.
+# CVD Launcher and CTS run as workflow-executor-elevated (useElevatedWorkflowIam). Jenkins does not share
+# this Role: jenkins-sa gets its own Role in the Jenkins namespace (below), so it has no access to the
+# workflows namespace, where the admin key Secret is.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mtk-connect-workflow
+  namespace: {{ .Values.workflowNamespace }}
+rules:
+  - apiGroups: ["mtkconnect.horizon-sdv.io"]
+    resources: ["mtkconnecttestbenches", "mtkconnectdevices"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mtk-connect-workflow
+  namespace: {{ .Values.workflowNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mtk-connect-workflow
+subjects:
+  - kind: ServiceAccount
+    name: workflow-executor
+    namespace: {{ .Values.workflowNamespace }}
+  - kind: ServiceAccount
+    name: workflow-executor-elevated
+    namespace: {{ .Values.workflowNamespace }}
+---
+# Jenkins (jenkins-sa) works with the custom resources in its own namespace only, never in workflows.
+#  - testbenches and devices: the build creates its testbench and deletes it again.
+#  - secrets: get, to read <testbench>-agent. Kubernetes cannot pin a name that is only known when the build
+#    runs. jenkins-sa already reads Secrets in this namespace (the Jenkins chart's readSecrets), and the admin
+#    key for the workflows namespace is not written here.
+#  - the soft-feature ConfigMap Module Manager keeps current, so a build can tell whether the module is on.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mtk-connect-jenkins
+  namespace: {{ .Values.jenkinsNamespace }}
+rules:
+  - apiGroups: ["mtkconnect.horizon-sdv.io"]
+    resources: ["mtkconnecttestbenches", "mtkconnectdevices"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["horizon-sdv-soft-features-workloads-android"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mtk-connect-jenkins
+  namespace: {{ .Values.jenkinsNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mtk-connect-jenkins
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-sa
+    namespace: {{ .Values.jenkinsNamespace }}

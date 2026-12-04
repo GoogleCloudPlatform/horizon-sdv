@@ -63,41 +63,6 @@ subjects:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ .Values.config.namespacePrefix }}keycloak-post-mtk-connect-job
-  namespace: {{ .Values.config.namespacePrefix }}keycloak
-  annotations:
-    argocd.argoproj.io/sync-wave: "5"
-    argocd.argoproj.io/hook: Sync
-spec:
-  backoffLimit: 0
-  ttlSecondsAfterFinished: 120
-  activeDeadlineSeconds: 600
-  template:
-    spec:
-      serviceAccountName: keycloak-writer-sa
-      containers:
-        - name: keycloak-post-mtk-connect-container
-          env:
-            - name: NAMESPACE_PREFIX
-              value: {{ .Values.config.namespacePrefix }}
-            - name: PLATFORM_URL
-              value: http://{{ .Values.config.namespacePrefix }}keycloak-keycloakx-http:8080
-            - name: DOMAIN
-              value: https://{{ .Values.config.domain }}
-            - name: KEYCLOAK_USERNAME
-              value: "admin"
-            - name: KEYCLOAK_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-initial-creds
-                  key: password
-          image: {{ .Values.config.postjobs.keycloakmtkconnect }}
-          imagePullPolicy: Always
-      restartPolicy: Never
----
-apiVersion: batch/v1
-kind: Job
-metadata:
   name: {{ .Values.config.namespacePrefix }}keycloak-post-jenkins-job
   namespace: {{ .Values.config.namespacePrefix }}keycloak
   annotations:
