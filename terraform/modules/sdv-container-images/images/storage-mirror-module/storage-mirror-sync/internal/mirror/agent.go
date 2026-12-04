@@ -280,9 +280,10 @@ func (a *Agent) reportCatalog(ctx context.Context) {
 }
 
 func (a *Agent) setupCredentials() error {
-	// git and repo may follow only https URLs (manifest remotes, submodules, redirects to other transports).
+	// git and repo may follow only https URLs (manifest remotes, submodules, redirects to other transports). repo also
+	// needs file: its launcher fetches the git-repo checkout from a local clone.bundle.
 	allow := "https"
-	if a.Cfg.allowLocalURLs {
+	if a.Cfg.Kind == "repo" || a.Cfg.allowLocalURLs {
 		allow = "https:file"
 	}
 	a.env = append(a.env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+allow)

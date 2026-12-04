@@ -119,7 +119,8 @@ The controller selects the credentials template with the parameter `useGitCreden
 the volume source.
 
 **Sync pods.** The agent passes neither the controller token nor its URL or CA path to `repo` / `git`
-(`SM_CONTROLLER_*` is removed from their environment), limits them to `https` (`GIT_ALLOW_PROTOCOL`), and talks to the
+(`SM_CONTROLLER_*` is removed from their environment), limits them to `https` (`GIT_ALLOW_PROTOCOL`; repo mirrors also
+allow `file`, which the `repo` launcher needs for its local `clone.bundle`), and talks to the
 controller only with the module CA: if the CA file cannot be read it logs a warning and sends no reports for that run.
 
 ## REST API (in-cluster)
