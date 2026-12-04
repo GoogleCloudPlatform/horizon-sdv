@@ -163,6 +163,7 @@ spec:
                     GOOGLE_CLOUD_PROJECT={{ include "cws.cloudProject" . }}
                     GCP_REGION={{ include "cws.cloudRegion" . }}
                     CWS_BASE_IMAGE_TAG={{ .Values.images.gnome.cwsBaseImageTag }}
+                    GO_VERSION={{ "{{" }}tasks.stage-gnome.outputs.parameters.goVersion{{ "}}" }}
                     INSTALL_ANTIGRAVITY_AGENT={{ "{{" }}workflow.parameters.installAntigravityAgent{{ "}}" }}
                     ANTIGRAVITY_2_VERSION={{ .Values.buildDefaults.antigravity2Version }}
                     ANTIGRAVITY_2_TARBALL_URL={{ .Values.buildDefaults.antigravity2TarballUrl }}
@@ -198,6 +199,7 @@ spec:
                   value: |
                     HORIZON_DOMAIN={{ include "cws.horizonDomain" . }}
                     GOOGLE_CLOUD_PROJECT={{ include "cws.cloudProject" . }}
+                    GO_VERSION={{ "{{" }}tasks.stage-code-oss.outputs.parameters.goVersion{{ "}}" }}
                     ANTIGRAVITY_CLI_VERSION={{ .Values.buildDefaults.antigravityCliVersion }}
                     ANTIGRAVITY_CLI_TARBALL_URL={{ .Values.buildDefaults.antigravityCliTarballUrl }}
                     ANTIGRAVITY_CLI_SHA256={{ .Values.buildDefaults.antigravityCliSha256 }}
@@ -405,6 +407,10 @@ spec:
           - name: repo
             path: /src
       outputs:
+        parameters:
+          - name: goVersion
+            valueFrom:
+              path: /tmp/go-version
         artifacts:
           - name: context
             path: /out
@@ -422,14 +428,20 @@ spec:
             value: {{ .Values.images.commonUtilsDir | quote }}
         args:
           - |
-            mkdir -p /out /out/common-utils
+            mkdir -p /out /out/common-utils /out/tools/horizon
             # Follow symlinks. common-utils/antigravity/README.md points at
             # docs/... outside this folder; Argo artifact init rejects that (exit 64).
             tar -C "/src/${IMAGE_DIR}" -chf - . | tar -C /out -xf -
             tar -C "/src/${UTILS_DIR}" -chf - . | tar -C /out/common-utils -xf -
+            tar -C /src/tools/horizon -chf - . | tar -C /out/tools/horizon -xf -
+            cp /src/versions.yaml /out/versions.yaml
+            awk '/^[[:space:]]*go:[[:space:]]*$/ { in_go=1; next } in_go && /^[[:space:]]*version:/ { gsub(/"/, "", $2); print $2; exit }' /src/versions.yaml > /tmp/go-version
+            test -s /tmp/go-version
             test -d /out/common-utils
             test ! -L /out/common-utils/antigravity/README.md
-            echo "staged ${IMAGE_DIR} with common-utils"
+            test -f /out/tools/horizon/go.mod
+            test -f /out/versions.yaml
+            echo "staged ${IMAGE_DIR} with common-utils, tools/horizon, and versions.yaml"
 
     - name: summarize-digests
       outputs:

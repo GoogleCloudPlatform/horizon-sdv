@@ -86,11 +86,15 @@ pipeline {
                 sh '''
                   cd "${WORKSPACE}/workloads/cloud-workstations/pipelines/workstation-images/horizon-code-oss/";
                   cp -r "${WORKSPACE}/workloads/cloud-workstations/pipelines/workstation-images/common-utils/" ./common-utils/;
+                  mkdir -p ./tools && cp -r "${WORKSPACE}/tools/horizon" ./tools/horizon
+                  cp "${WORKSPACE}/versions.yaml" ./versions.yaml
+                  GO_VERSION=$(awk '/^[[:space:]]*go:[[:space:]]*$/ { in_go=1; next } in_go && /^[[:space:]]*version:/ { gsub(/"/, "", $2); print $2; exit }' "${WORKSPACE}/versions.yaml")
                   buildctl build \
                    --frontend=dockerfile.v0 \
                    --local=dockerfile=. \
                    --local context=. \
                    --opt platform=linux/amd64 \
+                   --opt build-arg:GO_VERSION=${GO_VERSION} \
                    --opt build-arg:HORIZON_DOMAIN=${HORIZON_DOMAIN} \
                    --opt build-arg:GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT} \
                    --opt build-arg:ANTIGRAVITY_CLI_VERSION=${ANTIGRAVITY_CLI_VERSION} \
