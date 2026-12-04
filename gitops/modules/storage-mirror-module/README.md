@@ -60,6 +60,27 @@ The module keeps AOSP `repo` manifest mirrors (`repo init --mirror` + `repo sync
   needed or granted.
 - `file.googleapis.com` and the Filestore CSI driver (already enabled by Terraform).
 
+## Required values and linting
+
+Module Manager passes the platform `config` (MODULE_CONFIG, `gitops/templates/module-manager.yaml`). The chart does not
+guess these values; a render without them stops with the message shown:
+
+| Value | Set by | Error when missing |
+|---|---|---|
+| `config.zone` (or `mirror.volume.zone`) | Terraform `gcp_cloud_zone` | `mirror.volume.zone or config.zone is required` |
+| `config.storageMirror.network` | Terraform `sdv_network` | `config.storageMirror.network is required (MODULE_CONFIG)` |
+| `config.containerImages.storageMirrorModule`, `.storageMirrorSync` | Terraform image versions | `config.containerImages.<name> is required (MODULE_CONFIG)` |
+| `config.nginx.image`, `.tag` | Terraform `versions.yaml` | `config.nginx.<key> is required (MODULE_CONFIG)` |
+| `config.alpine.image`, `.tag` (volume-init permissions step) | Terraform `versions.yaml` | `config.alpine.<key> is required (MODULE_CONFIG)` |
+
+Lint and render outside the cluster with the placeholder values in `ci/` (the child chart has its own):
+
+```bash
+helm lint gitops/modules/storage-mirror-module -f gitops/modules/storage-mirror-module/ci/lint-values.yaml
+helm template t gitops/modules/storage-mirror-module -f gitops/modules/storage-mirror-module/ci/lint-values.yaml
+helm lint gitops/modules/storage-mirror-module/argo-workflows -f gitops/modules/storage-mirror-module/argo-workflows/ci/lint-values.yaml
+```
+
 ## How runs start
 
 Every run enters through the shared Argo Events webhook (`/events/workflow`), like every other Horizon module:

@@ -179,6 +179,24 @@ The former Jenkins GCS utility jobs are now expected to use the `storage-gcs-mod
 - listing / updating storage class on matching objects
 - deleting matching objects with optional dry-run
 
+## Required values and linting
+
+Module Manager passes the platform `config` (MODULE_CONFIG, `gitops/templates/module-manager.yaml`). The chart does not
+guess these values; a render without them stops with the message shown:
+
+| Value | Set by | Error when missing |
+|---|---|---|
+| `config.storageLocation` (project buckets) | Terraform `gcp_storage_location` | `config.storageLocation is required for the project buckets` |
+| `config.containerImages.storageGcsModule` | Terraform image version | `config.containerImages.storageGcsModule is required (MODULE_CONFIG)` |
+| `config.nginx.image`, `.tag` (overview) | Terraform `versions.yaml` | `config.nginx.<key> is required (MODULE_CONFIG)` |
+
+Lint and render outside the cluster with the placeholder values in `ci/`:
+
+```bash
+helm lint gitops/modules/storage-gcs-module -f gitops/modules/storage-gcs-module/ci/lint-values.yaml
+helm template t gitops/modules/storage-gcs-module -f gitops/modules/storage-gcs-module/ci/lint-values.yaml
+```
+
 ## Local build
 
 ```bash

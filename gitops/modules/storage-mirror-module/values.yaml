@@ -48,6 +48,10 @@ config:
   nginx:
     image: nginx
     tag: "1.29"
+  # Platform Alpine image (Terraform versions.yaml tools.alpine); the volume-init permissions step runs it as root.
+  alpine:
+    image: alpine
+    tag: "3.24"
 
 # Source of StorageMirrorConfig/default (section 6.2 of the design). Git is the only writer.
 mirror:
@@ -122,7 +126,6 @@ workflows:
     delete: 21600
   ttlSecondsAfterSuccess: 86400
   ttlSecondsAfterFailure: 259200
-  busyboxImage: busybox:1.36
 
 api:
   tokenSecretName: storage-mirror-module-api-token

@@ -36,7 +36,7 @@ spec:
     capacityGb: {{ int64 $m.volume.capacityGb }}
     tier: {{ $m.volume.tier | quote }}
     zone: {{ $m.volume.zone | default .Values.config.zone | required "mirror.volume.zone or config.zone is required" | quote }}
-    network: {{ .Values.config.storageMirror.network | quote }}
+    network: {{ (.Values.config.storageMirror | default dict).network | required "config.storageMirror.network is required (MODULE_CONFIG)" | quote }}
     {{- if $m.volume.reservedIpRange }}
     reservedIpRange: {{ $m.volume.reservedIpRange | quote }}
     {{- end }}
