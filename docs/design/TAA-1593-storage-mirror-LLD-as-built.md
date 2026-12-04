@@ -692,7 +692,7 @@ only as the volume source (`WF/templates/workflowtemplates.yaml:105-114`). `run-
 (`WF/templates/workflowtemplates.yaml:124-134`). A run posted straight to the webhook can still set both parameters;
 the admission policy `storage-mirror-sync-secrets` limits the Secret to `storage-mirror-git-*` (section 11.4). **Verified by test**: kind
 `private git mirror reaches Ready (credentials Secret mounted)` against a private Gitea repository
-(`E2E/manifests/seed.sh:84-96`, `E2E/scenarios.sh:197-207`).
+(`E2E/manifests/seed.sh:85-97`, `E2E/scenarios.sh:197-207`).
 
 Other objects: ConfigMap `storage-mirror-semaphores` with `sync: <maxParallelSyncs>`
 (`WF/templates/workflowtemplates.yaml:243-255`); ServiceAccount `storage-mirror-sync` with
@@ -1417,7 +1417,7 @@ kind mode: builds both images with `GO_VERSION` read from `versions.yaml` and lo
 (`E2E/run.sh:125-134`); NFS server
 `registry.k8s.io/e2e-test-images/volume/nfs:1.4` and Gitea `1.22.6-rootless` over HTTPS with LFS
 (`E2E/manifests/infra.yaml:39`, `E2E/manifests/infra.yaml:82`); seed of a three-project manifest, an LFS repository and
-a private repository (`E2E/manifests/seed.sh:17-99`); Argo Workflows chart 0.47.4 and Argo Events chart 2.3.2
+a private repository (`E2E/manifests/seed.sh:17-100`); Argo Workflows chart 0.47.4 and Argo Events chart 2.3.2
 (`E2E/run.sh:50-51`); the root chart `gitops/` rendered with `E2E/values/platform-root.yaml` (the keys Terraform sets)
 supplies both the module `config`, taken from the rendered `module-manager` Application as Module Manager would
 (`E2E/run.sh:78-91`, `E2E/render.py:76-99`), and the platform NetworkPolicies (`E2E/run.sh:192-202`); test-only patches
