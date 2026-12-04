@@ -112,7 +112,7 @@ env/main.tf file include all modules by its dependencies:
 4. `sdv-certificate-manager` - Define certificate manager maps and DNS authorization for specific domain.
 5. `sdv-container-images` - Build and push container images to Artifact Registry.
 6. `sdv-dns-zone` - Create and manage Cloud DNS Zone for the environment. Manages DNS records within it.
-7. `sdv-gcs` - Creates Google Cloud Storage buckets for the project (`{project_id}-aaos`, `{project_id}-openbsw`).
+7. `sdv-gcs` - Creates Google Cloud Storage buckets. `base` no longer calls it: the project buckets `{project_id}-aaos` and `{project_id}-openbsw` are Config Connector `StorageBucket` resources of the `storage-gcs` module (`gitops/modules/storage-gcs-module/templates/kcc-buckets.yaml`), and `removed { lifecycle { destroy = false } }` blocks in `terraform/modules/base/main.tf` drop the former `module.sdv_gcs` / `module.sdv_gcs_openbsw` from state without deleting the buckets.
 8. `sdv-gke-apps` - Module which deployes essential apps once the Standard GKE cluster has been provisioned.
 9. `sdv-gke-cluster` - Defines Google Kubernetes Engine Cluster for project with proper configuration and properties.
 10. `sdv-iam` - Configures IAM roles for users and Service Accounts.
@@ -159,7 +159,7 @@ Contains main configuration file , which contains GCP project details such as  p
 Main configuration file for the "base" module. Configure and set data to for other modules to provision various resources.
 Module `base` is responsible to set and config following parts:
 
-- Modules - The configuration uses multiple modules eg ../sdv-apis, ../sdv-secrets, ../sdv-wi, ../sdv-gcs, ../sdv-network, etc. Each module is responsible for specific tasks such as managing APIs, secrets, parameters service accounts, GCS buckets (`{project_id}-aaos`, `{project_id}-openbsw`), network configurations, DNS Zone management, GKE cluster setup, artifact registry, Container images, certificate management, SSL policy, and IAM roles. Additional buckets (`{project_id}-sample-workloads-data` via `sample-data` after `storage-gcs`; `{project_id}-argo-workflows` via `gitops/templates/argo-workflows-bucket.yaml` in the root `horizon-sdv` app) are provisioned via Argo CD.
+- Modules - The configuration uses multiple modules eg ../sdv-apis, ../sdv-secrets, ../sdv-wi, ../sdv-gcs, ../sdv-network, etc. Each module is responsible for specific tasks such as managing APIs, secrets, parameters service accounts, network configurations, DNS Zone management, GKE cluster setup, artifact registry, Container images, certificate management, SSL policy, and IAM roles. Additional buckets (`{project_id}-sample-workloads-data` via `sample-data` after `storage-gcs`; `{project_id}-argo-workflows` via `gitops/templates/argo-workflows-bucket.yaml` in the root `horizon-sdv` app) are provisioned via Argo CD, and so are `{project_id}-aaos` and `{project_id}-openbsw` (Config Connector `StorageBucket` resources of the `storage-gcs` module; on a fresh installation they exist only once `storage-gcs` is enabled).
 - Service Accounts and IAM Roles - Sets up IAM roles for the service account ${var.sdv_gcp_compute_sa_email} including roles/storage.objectUser, roles/compute.instanceAdmin.v1, roles/compute.networkAdmin, roles/iap.tunnelResourceAccessor, and roles/iam.serviceAccountUser.
 - GKE Cluster Configuration - It defines a GKE cluster with four node pools: main, Android build, OpenBSW build, and utility. The node pools set specific configurations for machine types, node counts, and locations.
 - Secrets Management - The configuration includes a module for managing secrets with a map of secrets and their access rules for different GKE namespaces and service accounts.
@@ -189,7 +189,7 @@ Builds and pushes the required container images to Google Artifact Registry. Det
 Creates and configures Google Cloud DNS Zone. Manages DNS records within the Cloud DNS Zone. Creates Google certificate manager certificate CNAME record required for DNS Authz.
 
 ## Module - sdv-gcs
-Creates Google Cloud Storage (GCS) buckets. Uniform bucket-level access is enabled (ACLs disabled; bucket-level IAM only). The base module provisions `{project_id}-aaos` and `{project_id}-openbsw`. Optional lifecycle rules (for example object age-based delete) are supported via `lifecycle_delete_age_days`.
+Creates Google Cloud Storage (GCS) buckets. Uniform bucket-level access is enabled (ACLs disabled; bucket-level IAM only). The base module no longer uses it for `{project_id}-aaos` and `{project_id}-openbsw`: they moved to the `storage-gcs` module (Config Connector `StorageBucket`, `deletion-policy: abandon`, public access prevention enforced), and the former module instances are `removed` from state with `destroy = false`. Optional lifecycle rules (for example object age-based delete) are supported via `lifecycle_delete_age_days`.
 
 ## Module - sdv-gke-apps
 Deploys and configures required Kubernetes resources post Standard GKE Cluster creation.

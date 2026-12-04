@@ -69,7 +69,7 @@ For local clusters without that ConfigMap, set **`cloudEnvConfigMapName: ""`** (
 
 On **GKE** (no **`localRepoHostPath`** / **`localRepoPvcName`**), init/clean/build/storage/gemini-review use **Argo `git` artifacts** so **`/workspace`** is populated from Git. Repo URL and revision are **deploy-time values** (**`spec.pipelineRepoUrl`** and **`spec.pipelineRepoRevision`** in `values.yaml`), not submit-time parameters (they are hidden from the Argo Submit UI and the webhook Sensor payload).
 
-**Platform GitOps** deploys this chart (and **aaos-builder-runtime-image**) as **Helm sources** on **`workloads-android`** (`gitops/modules/workloads-android` via Module Manager), setting **`spec.pipelineRepoUrl`** and **`spec.pipelineRepoRevision`** from **`config.workloads.android.url`** and **`config.workloads.android.branch`** (passed through **`MODULE_CONFIG`**). Enable module **`workloads-android`** in Module Manager so that Application exists.
+**Platform GitOps** deploys this chart (and **aaos-builder-runtime-image**) as **Helm sources** on **`workloads-android`** (`gitops/modules/workloads-android` via Module Manager), setting **`spec.pipelineRepoUrl`** and **`spec.pipelineRepoRevision`** from **`config.workloads.android.url`** and **`config.workloads.android.branch`** (passed through **`MODULE_CONFIG`**). Enable module **`workloads-android`** in Module Manager so that Application exists. The storage step uploads to **`{project_id}-aaos`**, which is a Config Connector bucket of the **`storage-gcs`** module: on a fresh installation it exists only once **`storage-gcs`** is enabled, so enable **`storage-gcs`** before running builds (`workloads-android` does not declare a dependency on it).
 
 For **manual** installs or overrides, set **`spec.*`** to match those gitops keys. Example:
 
@@ -320,6 +320,7 @@ use the local repo mount. Remote git artifact checkouts do not share a PVC, so
 - `spec.buildCtsOnly`: `true` to build CTS only
 - `spec.forceImageBuild`: `true` to always rebuild the builder image
 - `spec.parallelSyncJobs`: Repo sync parallelism
+- `aospMirror.enabled`: mount the Storage Mirror read-only claim (`aospMirror.claimName`, default `storage-mirror-ro`) at `aospMirror.mountPath` in init, build, storage and gemini-review, and add the parameters `useLocalAospMirror` and `aospMirrorDirName` (appended after `aiReviewRuntime`; defaults `false` and `none`, where `none` means not set and is rejected by the init step when `useLocalAospMirror` is `true`). `workloads-android` sets it when the `storage-mirror` module is enabled. Same behaviour as the Jenkins `USE_LOCAL_AOSP_MIRROR` / `AOSP_MIRROR_DIR_NAME`; not used by the ABFS variant.
 - `spec.enableGeminiAiAssistant`: `"true"` / `"false"` — enables **gemini-review** on build failure (WorkflowTemplate default parameter)
 - `spec.geminiSkillsYaml`: path to `skills.yaml` (`GEMINI_SKILLS_YAML`). Required and read only when `spec.aiReviewRuntime` is `gemini-cli`. Omit it when the runtime is `agy`.
 - `spec.manifestUrl`: Manifest URL for repo init
