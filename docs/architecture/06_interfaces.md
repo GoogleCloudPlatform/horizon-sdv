@@ -20,6 +20,7 @@ This page is a reference for the interfaces between the module components: the H
 
 - [Horizon API endpoints](#horizon-api-endpoints)
 - [Module Manager endpoints](#module-manager-endpoints)
+- [Write audit logs](#write-audit-logs)
 - [Soft-feature contract](#soft-feature-contract)
 - [Module-specific MODULE_CONFIG](#module-specific-module_config)
 
@@ -91,6 +92,38 @@ The minimum roles apply when role checks are on, with the same `config.roleCheck
 Module Manager reads Keycloak's discovery document in the background, so its controller runs while Keycloak is unavailable. Until it has read it, every call with a token gets `503` with a `Retry-After` header, not `401`, so the portal doesn't sign the user out.
 
 A module's applications are the catalog entry's `applications` list merged with child Argo CD Applications that carry the labels `horizon-sdv.io/module: <module>`, `horizon-sdv.io/app-role: child` and `horizon-sdv.io/expose: "true"`, and the annotation `horizon-sdv.io/portal-url`. See [Expose label](05_creating-modules.md#expose-label-catalog-and-portal-links).
+
+## Write audit logs
+
+Every write call to Horizon API and Module Manager emits one single-line JSON audit entry to container `stdout`, whether it succeeds, is refused (`401` or `403`), or fails (`4xx` or `5xx`). Read calls (`GET`) do not emit audit entries.
+
+| Service | `action` | `target` |
+|---|---|---|
+| `horizon-api` | `workflows.submit` | `<module>/<template>` |
+| `horizon-api` | `workflows.abort` | `<workflowName>` |
+| `horizon-api` | `workflows.delete` | `<workflowName>` |
+| `module-manager` | `modules.enable` | `<idOrName>` |
+| `module-manager` | `modules.disable` | `<idOrName>` |
+| `module-manager` | `modules.setTargetRevision` | `<idOrName>` |
+| `module-manager` | `modules.resetTargetRevision` | `<idOrName>` |
+| `module-manager` | `settings.update` | `workflows-visibility` |
+
+Each entry contains:
+
+- `audit` (`true`), `message`, `severity` (`INFO` for `2xx`, `WARNING` for `4xx`, `ERROR` for `5xx`) and `time` (when the call arrived, UTC RFC 3339).
+- `user` (the caller's `preferred_username`, else token `sub`, or `""` when unauthenticated) and `role` (the caller's ranked role, or `""` when unauthenticated).
+- `action`, `target`, `result` (`succeeded`, `denied`, `unauthorized` or `failed`) and `status` (HTTP status code).
+
+A `target` longer than 512 bytes is cut and ends in `...`. A call whose handler panics is recorded as `failed` with status `500`.
+
+On GKE, the logging agent parses each JSON line into Cloud Logging. It moves `severity` and `time` into the `LogEntry`'s `severity` and `timestamp`, shows `message` as the summary line and keeps the other fields in `jsonPayload`. There is no audit UI in the Developer Portal; search Cloud Logging directly, for example:
+
+```text
+resource.type="k8s_container"
+jsonPayload.audit=true
+```
+
+Narrow by service with `resource.labels.container_name` (`horizon-api` or `module-manager`), or by `jsonPayload.user`, `jsonPayload.role`, `jsonPayload.action`, `jsonPayload.target` or `jsonPayload.result`.
 
 ## Soft-feature contract
 
