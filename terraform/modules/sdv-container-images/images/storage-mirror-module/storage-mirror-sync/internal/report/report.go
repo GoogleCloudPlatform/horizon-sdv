@@ -78,18 +78,22 @@ func (r *Reporter) SetLFSDetected() { r.lfsDetected.Store(true) }
 // LFSDetected reports whether SetLFSDetected was called.
 func (r *Reporter) LFSDetected() bool { return r.lfsDetected.Load() }
 
-// NewHTTPClient trusts the controller CA file when present.
-func NewHTTPClient(caFile string) *http.Client {
+// NewHTTPClient trusts only the controller CA in caFile. It fails when caFile is set but cannot be read or holds no
+// certificate; it never falls back to the system roots then. An empty caFile uses the system roots.
+func NewHTTPClient(caFile string) (*http.Client, error) {
 	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	if caFile != "" {
-		if pem, err := os.ReadFile(caFile); err == nil {
-			pool := x509.NewCertPool()
-			if pool.AppendCertsFromPEM(pem) {
-				tr.TLSClientConfig.RootCAs = pool
-			}
+		pem, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("controller CA: %w", err)
 		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("controller CA %s: no PEM certificate", caFile)
+		}
+		tr.TLSClientConfig.RootCAs = pool
 	}
-	return &http.Client{Timeout: 10 * time.Second, Transport: tr}
+	return &http.Client{Timeout: 10 * time.Second, Transport: tr}, nil
 }
 
 // Publish sends one progress snapshot. final forces every channel.
@@ -142,7 +146,7 @@ func (r *Reporter) send(ctx context.Context, method, path string, payload []byte
 	req.Header.Set("Authorization", "Bearer "+r.Token)
 	client := r.HTTP
 	if client == nil {
-		client = NewHTTPClient("")
+		client, _ = NewHTTPClient("")
 	}
 	res, err := client.Do(req)
 	if err != nil {

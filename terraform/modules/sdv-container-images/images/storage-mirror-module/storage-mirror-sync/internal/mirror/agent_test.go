@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -320,4 +321,38 @@ func TestSetupCredentialsNeedsPrefixedSecret(t *testing.T) {
 		t.Fatalf("%q %v", b, err)
 	}
 	_ = os.RemoveAll(filepath.Dir(cfg))
+}
+
+func TestRepoManifestURLMustBeHTTPS(t *testing.T) {
+	for _, u := range []string{"git://example.com/manifest", "ssh://example.com/manifest", "file:///tmp/manifest", "http://example.com/manifest"} {
+		c := baseConfig(t)
+		c.Kind, c.ManifestURL = "repo", u
+		if err := c.ApplyDefaults(nil); err == nil || !strings.Contains(err.Error(), "https://") {
+			t.Errorf("%s: got %v", u, err)
+		}
+	}
+	c := baseConfig(t)
+	c.Kind, c.ManifestURL, c.allowLocalURLs = "repo", "file:///tmp/manifest", true
+	if err := c.ApplyDefaults(nil); err != nil {
+		t.Fatalf("test-only file:// manifest: %v", err)
+	}
+}
+
+func TestChildProcessesAllowOnlyHTTPS(t *testing.T) {
+	a := &Agent{Cfg: Config{Kind: "repo"}}
+	if err := a.setupCredentials(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(a.env, "GIT_ALLOW_PROTOCOL=https") {
+		t.Fatalf("env %v", a.env)
+	}
+	t.Setenv("SM_CONTROLLER_TOKEN", "secret-token")
+	// The alias runs env(1) as a child of git, with the environment gitQuiet gives git.
+	out, err := a.gitQuiet(context.Background(), t.TempDir(), "", "-c", "alias.envdump=!env", "envdump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "SM_CONTROLLER_TOKEN") || !strings.Contains(out, "GIT_ALLOW_PROTOCOL=https") {
+		t.Fatalf("git child environment:\n%s", out)
+	}
 }

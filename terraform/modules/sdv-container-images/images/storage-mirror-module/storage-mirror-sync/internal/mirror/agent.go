@@ -97,7 +97,7 @@ func (a *Agent) run(ctx context.Context, opts runner.Options, name string, args 
 func (a *Agent) gitQuiet(ctx context.Context, dir string, stdin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), a.env...), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = runner.ChildEnv(append(a.env, "GIT_TERMINAL_PROMPT=0")...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -280,7 +280,12 @@ func (a *Agent) reportCatalog(ctx context.Context) {
 }
 
 func (a *Agent) setupCredentials() error {
-	a.env = append(a.env, "GIT_TERMINAL_PROMPT=0")
+	// git and repo may follow only https URLs (manifest remotes, submodules, redirects to other transports).
+	allow := "https"
+	if a.Cfg.allowLocalURLs {
+		allow = "https:file"
+	}
+	a.env = append(a.env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+allow)
 	dir := a.Cfg.GitCredentialsDir
 	if dir == "" || a.Cfg.Kind != "git" {
 		return nil

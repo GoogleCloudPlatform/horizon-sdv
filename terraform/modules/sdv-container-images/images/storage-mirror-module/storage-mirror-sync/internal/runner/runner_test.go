@@ -53,3 +53,21 @@ func TestTTYAndTimeout(t *testing.T) {
 		t.Fatalf("timeout: %v after %s", err, time.Since(start))
 	}
 }
+
+func TestChildEnvDropsControllerVariables(t *testing.T) {
+	t.Setenv("SM_CONTROLLER_TOKEN", "secret-token")
+	t.Setenv("SM_CONTROLLER_URL", "https://controller")
+	t.Setenv("SM_MIRROR", "aosp")
+	var out bytes.Buffer
+	if _, err := Run(context.Background(), Options{Out: &out, Env: []string{"EXTRA=1"}}, "sh", "-c", `echo "${SM_CONTROLLER_TOKEN:-unset} ${SM_CONTROLLER_URL:-unset} ${SM_MIRROR} ${EXTRA}"`); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "unset unset aosp 1") {
+		t.Fatalf("child environment: %q", out.String())
+	}
+	for _, e := range ChildEnv() {
+		if strings.HasPrefix(e, "SM_CONTROLLER_") {
+			t.Fatalf("ChildEnv kept %s", e)
+		}
+	}
+}
