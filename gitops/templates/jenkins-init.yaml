@@ -317,6 +317,7 @@ spec:
     - secretKey: gce-creds-json
       remoteRef:
         key: gce-creds
+        decodingStrategy: Base64
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret

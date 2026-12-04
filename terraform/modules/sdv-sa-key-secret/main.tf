@@ -33,7 +33,7 @@ resource "google_secret_manager_secret" "sa_key_secret" {
 
 resource "google_secret_manager_secret_version" "sa_key_secret_version" {
   secret      = google_secret_manager_secret.sa_key_secret.id
-  secret_data = base64decode(google_service_account_key.sa_key.private_key)
+  secret_data = google_service_account_key.sa_key.private_key
 }
 
 resource "google_secret_manager_secret_iam_member" "member" {

@@ -73,7 +73,6 @@ variable "es_namespace" {
 variable "es_chart_version" {
   description = "Chart version for External Secrets"
   type        = string
-  default     = "0.10.4"
 }
 
 variable "argocd_namespace" {
@@ -85,7 +84,6 @@ variable "argocd_namespace" {
 variable "argocd_chart_version" {
   description = "Chart version for Argo CD"
   type        = string
-  default     = "9.1.4"
 }
 
 variable "gcp_project_id" {
