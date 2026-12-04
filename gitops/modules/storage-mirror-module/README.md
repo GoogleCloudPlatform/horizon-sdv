@@ -59,6 +59,8 @@ The module keeps AOSP `repo` manifest mirrors (`repo init --mirror` + `repo sync
 - Config Connector (cluster mode, `roles/editor`): it creates and resizes the Filestore instance. No IAM rights are
   needed or granted.
 - `file.googleapis.com` and the Filestore CSI driver (already enabled by Terraform).
+- Schedules (`mirror.schedules[].cron` and per-mirror `schedule`) must fire: an expression that never matches (for
+  example `0 0 30 2 *`) is rejected by the API and reported as `SchedulesValid=False` on `StorageMirrorConfig/default`.
 
 ## Required values and linting
 
@@ -98,6 +100,27 @@ catalog entry can be brought under management with `POST /api/v1/import`. Argo e
 The sync workflows are the only writers of `metadata.yaml` (under `flock`), exactly like the Jenkins scripts were. Each
 run reports the catalog and the volume usage back to the controller, which keeps the last snapshot in ConfigMap
 `storage-mirror-catalog`.
+
+## Security and trust assumptions
+
+**Direct webhook posts (accepted risk).** The four Sensors listen on the shared, unauthenticated webhook EventSource.
+With NetworkPolicies on, the platform policy `allow-webhook-ingress` (`gitops/templates/argo-events.yaml`) admits any
+pod in `{prefix}argo-events` and `{prefix}horizon-api`, and the `storage-mirror-module` controller pods in
+`{prefix}horizon`; with `config.enableNetworkPolicies: false` any pod in the cluster can post. Such a caller can start
+`storage-mirror-create`, `-sync`, `-delete` (purge of a mirror directory; the template only checks that `confirm`
+repeats the directory) or `-volume-init` without the `horizon-storage-mirror-admin` role and without a `StorageMirror`.
+The controller does not adopt those runs. What a direct post cannot do: mount the read-write claim from another
+identity, or mount a Secret other than `storage-mirror-git-*` and `storage-mirror-module-api-tls` (both enforced by
+ValidatingAdmissionPolicies). The follow-up is to have the controller create the Workflows itself and drop the Sensors.
+
+**Admission.** In `{prefix}workflows`, only pods of service account `storage-mirror-sync` may mount
+`storage-mirror-rw`, and those pods may mount only Secrets named `storage-mirror-git-*` or `storage-mirror-module-api-tls`.
+The controller selects the credentials template with the parameter `useGitCredentials`; the Secret name is used only as
+the volume source.
+
+**Sync pods.** The agent passes neither the controller token nor its URL or CA path to `repo` / `git`
+(`SM_CONTROLLER_*` is removed from their environment), limits them to `https` (`GIT_ALLOW_PROTOCOL`), and talks to the
+controller only with the module CA: if the CA file cannot be read it logs a warning and sends no reports for that run.
 
 ## REST API (in-cluster)
 
