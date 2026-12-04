@@ -14,10 +14,13 @@
 #
 # Argo Events Sensors for the Storage Mirror WorkflowTemplates (sensor-submit-workflow pattern of sample-module).
 # The filter body.workflowTemplateName equals the template name; body fields map onto the parameters by index
-# (order in templates/_helpers.tpl, shared with the controller). Missing fields default to "".
+# (order in templates/_helpers.tpl, shared with the controller). Missing fields default to "", except pruneRefs,
+# excludeRefs and gc, which default to the template defaults (a Sensor parameter without a default fails the trigger
+# when the field is missing).
 {{- range $op := list "create" "sync" "delete" "volume-init" }}
 {{- $params := include (printf "smw.params.%s" (ternary "mirror" $op (or (eq $op "create") (eq $op "sync")))) $ | splitList " " }}
 {{- $template := printf "storage-mirror-%s" $op }}
+{{- $defaults := dict "pruneRefs" (join "," $.Values.retention.pruneRefs) "excludeRefs" (join "," $.Values.defaults.git.excludeRefs) "gc" ($.Values.retention.gc | lower) }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Sensor
@@ -41,7 +44,7 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ $template | quote }}
+              - {{ printf "^%s$" $template | quote }}
   triggers:
     - template:
         name: submit-{{ $template }}
@@ -52,7 +55,7 @@ spec:
               apiVersion: argoproj.io/v1alpha1
               kind: Workflow
               metadata:
-                generateName: {{ $template }}-
+                generateName: webhook-{{ $template }}-
                 namespace: {{ $.Values.workflowNamespace }}
                 labels:
                   horizon-sdv.io/module: storage-mirror
@@ -92,7 +95,7 @@ spec:
                 dependencyName: webhook-dep
                 {{- /* submittedBy carries the Horizon submitter (Horizon API and the controller both set horizonSubmittedBy). */}}
                 dataKey: body.{{ ternary "horizonSubmittedBy" $p (eq $p "submittedBy") }}
-                value: ""
+                value: {{ get $defaults $p | quote }}
               dest: spec.arguments.parameters.{{ $i }}.value
             {{- end }}
 {{- end }}

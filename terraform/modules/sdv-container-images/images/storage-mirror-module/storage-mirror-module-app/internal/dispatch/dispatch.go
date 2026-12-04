@@ -51,6 +51,7 @@ var MirrorParams = []string{
 	"manifestUrl", "manifestRef", "manifestFile", "syncJobs",
 	"gitUrl", "gitBranches", "gitCredentialsSecret",
 	"lfs", "syncTimeout", "pruneRefs", "excludeRefs", "gc", "submittedBy",
+	"useGitCredentials",
 }
 
 // DeleteParams is the parameter order of storage-mirror-delete.
@@ -191,6 +192,8 @@ func MirrorRunParams(m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfigSpec) m
 		"kind":      strings.ToLower(m.Spec.Kind),
 		"gc":        cfg.Retention.GC,
 		"pruneRefs": strings.Join(cfg.Retention.PruneRefs, ","),
+		// The templates choose run-git-credentials on this flag; the Secret name is used only as the volume source.
+		"useGitCredentials": "false",
 	}
 	lfs := m.Spec.LFS
 	if lfs == "" || lfs == smv1.LFSInherit {
@@ -212,6 +215,7 @@ func MirrorRunParams(m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfigSpec) m
 			p["gitBranches"] = strings.Join(branches, ",")
 			if m.Spec.Git.CredentialsSecretRef != nil {
 				p["gitCredentialsSecret"] = m.Spec.Git.CredentialsSecretRef.Name
+				p["useGitCredentials"] = "true"
 			}
 		}
 		p["excludeRefs"] = strings.Join(d.ExcludeRefs, ",")

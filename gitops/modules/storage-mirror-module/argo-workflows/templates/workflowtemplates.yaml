@@ -97,6 +97,9 @@ spec:
       - name: submittedBy
         value: ""
         description: "Recorded as created_by in the catalog; empty means the Horizon submitter."
+      - name: useGitCredentials
+        value: "false"
+        description: "git: true mounts gitCredentialsSecret (set by the storage-mirror controller)."
   templates:
     - name: main
       steps:
@@ -105,10 +108,10 @@ spec:
             when: "'{{ "{{workflow.parameters.kind}}" }}' != 'git'"
           - name: git
             template: run-git
-            when: "'{{ "{{workflow.parameters.kind}}" }}' == 'git' && '{{ "{{workflow.parameters.gitCredentialsSecret}}" }}' == ''"
+            when: "'{{ "{{workflow.parameters.kind}}" }}' == 'git' && '{{ "{{workflow.parameters.useGitCredentials}}" }}' != 'true'"
           - name: git-with-credentials
             template: run-git-credentials
-            when: "'{{ "{{workflow.parameters.kind}}" }}' == 'git' && '{{ "{{workflow.parameters.gitCredentialsSecret}}" }}' != ''"
+            when: "'{{ "{{workflow.parameters.kind}}" }}' == 'git' && '{{ "{{workflow.parameters.useGitCredentials}}" }}' == 'true'"
     - name: run-repo
       activeDeadlineSeconds: {{ $.Values.activeDeadlineSeconds.repo }}
       {{- include "smw.android.scheduling" $ | nindent 6 }}

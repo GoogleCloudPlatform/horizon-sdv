@@ -55,6 +55,8 @@ activeDeadlineSeconds:
   repo: 93600
   git: 28800
   delete: 21600
+# Argo podGC strategy of every template (OnPodCompletion, OnWorkflowCompletion, ...).
+podGcStrategy: OnPodCompletion
 ttlSecondsAfterSuccess: 86400
 ttlSecondsAfterFailure: 259200
 # Platform Alpine image (parent: config.alpine) for the volume-init permissions step.

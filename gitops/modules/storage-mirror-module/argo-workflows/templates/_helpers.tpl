@@ -19,7 +19,7 @@ Parameter order per template. The Sensors map body fields by index and the contr
 same names, so names are only ever appended at the end.
 */}}
 {{- define "smw.params.mirror" -}}
-horizonSubmittedFrom requestId mirror directory kind manifestUrl manifestRef manifestFile syncJobs gitUrl gitBranches gitCredentialsSecret lfs syncTimeout pruneRefs excludeRefs gc submittedBy
+horizonSubmittedFrom requestId mirror directory kind manifestUrl manifestRef manifestFile syncJobs gitUrl gitBranches gitCredentialsSecret lfs syncTimeout pruneRefs excludeRefs gc submittedBy useGitCredentials
 {{- end -}}
 {{- define "smw.params.delete" -}}
 horizonSubmittedFrom requestId mirror directory confirm
@@ -50,7 +50,7 @@ workflowMetadata:
 {{- define "smw.common" -}}
 serviceAccountName: storage-mirror-sync
 podGC:
-  strategy: OnPodCompletion
+  strategy: {{ .Values.podGcStrategy | quote }}
 ttlStrategy:
   secondsAfterSuccess: {{ .Values.ttlSecondsAfterSuccess }}
   secondsAfterFailure: {{ .Values.ttlSecondsAfterFailure }}

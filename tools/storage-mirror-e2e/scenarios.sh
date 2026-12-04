@@ -132,6 +132,28 @@ spec:
 EOF
 )"
   check "admission: only storage-mirror-sync may mount storage-mirror-rw" grep -q "only the storage-mirror-sync service account" <<<"${out}"
+  out="$(k -n workflows apply --dry-run=server -f - 2>&1 <<'EOF' || true
+apiVersion: v1
+kind: Pod
+metadata: {name: secret-intruder, namespace: workflows}
+spec:
+  serviceAccountName: storage-mirror-sync
+  containers: [{name: c, image: busybox:stable, volumeMounts: [{name: s, mountPath: /s}]}]
+  volumes: [{name: s, secret: {secretName: storage-mirror-module-api-token}}]
+EOF
+)"
+  check "admission: storage-mirror-sync may not mount other Secrets" grep -q "may mount only Secrets named storage-mirror-git-" <<<"${out}"
+  out="$(k -n workflows apply --dry-run=server -f - 2>&1 <<'EOF' || true
+apiVersion: v1
+kind: Pod
+metadata: {name: secret-allowed, namespace: workflows}
+spec:
+  serviceAccountName: storage-mirror-sync
+  containers: [{name: c, image: busybox:stable, volumeMounts: [{name: g, mountPath: /g}, {name: t, mountPath: /t}]}]
+  volumes: [{name: g, secret: {secretName: storage-mirror-git-e2e}}, {name: t, secret: {secretName: storage-mirror-module-api-tls}}]
+EOF
+)"
+  check "admission: storage-mirror-sync may mount storage-mirror-git-* and the API CA Secret" grep -q "secret-allowed created (server dry run)" <<<"${out}"
 }
 
 sc_flock() {
