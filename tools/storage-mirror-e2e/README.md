@@ -81,6 +81,7 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 |---|---|---|
 | CRD CEL rules (config name, capacity, immutable fields, kind/spec match) against a real API server | yes | yes |
 | Admission policy: only `storage-mirror-sync` may mount `storage-mirror-rw` | yes | yes |
+| Admission policy: `storage-mirror-sync` pods mount only `storage-mirror-git-*` and `storage-mirror-module-api-tls` Secrets | yes | yes |
 | Module, WorkflowTemplates and Sensors accepted with strict field validation (Argo full schema incl. `workflowMetadata.labelsFrom`, plural `semaphores` / `mutexes`) | yes | yes |
 | Static PVs and claims (RO for builders and Jenkins) | yes (Bound) | yes (created; no PV controller) |
 | volume-init dispatched once; catalog reported | yes | dispatch only |
