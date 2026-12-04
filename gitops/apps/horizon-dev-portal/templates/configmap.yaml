@@ -26,6 +26,10 @@ data:
   HORIZON_API_BASE_URL: {{ .Values.config.horizonApiBaseUrl | quote }}
   PUBLIC_BASE_URL: {{ .Values.config.publicBaseUrl | quote }}
   HORIZON_VERSION: {{ .Values.config.horizonVersion | quote }}
+  # Repository and branch this deployment is synced with (scm_repo_url / scm_repo_branch). The proxy publishes
+  # them on /config.js as docsRepoUrl / docsGitRef so guide links to files that are not bundled open the matching source.
+  SCM_REPO_URL: {{ .Values.spec.source.repoURL | quote }}
+  SCM_REPO_BRANCH: {{ .Values.spec.source.targetRevision | quote }}
   # HTTP path prefix where the SPA is mounted (no trailing slash); must match Gateway and Keycloak redirect URIs.
   PUBLIC_PATH: {{ .Values.config.publicPath | quote }}
   KEYCLOAK_TOKEN_PATH: {{ .Values.config.keycloakTokenPath | quote }}

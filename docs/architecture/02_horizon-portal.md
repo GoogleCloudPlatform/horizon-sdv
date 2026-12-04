@@ -31,6 +31,7 @@ limitations under the License. -->
   - [Tools](#tools)
     - [Horizon CLI](#horizon-cli)
     - [Horizon API](#horizon-api)
+  - [Documentation](#documentation)
 
 ## Developer Portal
 
@@ -65,7 +66,7 @@ The session lasts for the browser tab and is refreshed automatically while you u
 
 The sidebar always shows these entries:
 
-- **Welcome**: introduction to Horizon, the portal, modules and platform delivery, with shortcuts to **Administration → Modules**, **Administration → Settings** and **Tools**, and links to the GitHub repository and the deployment guide.
+- **Welcome**: introduction to Horizon, the portal, modules and platform delivery, with shortcuts to **Administration → Modules**, **Administration → Settings** and **Tools**, and links to Documentation and the GitHub repository.
 - **Landing page**: cards for the platform applications, each opening in a new tab:
   - Developer: Gerrit, Jenkins, MTK Connect, MCP Gateway Registry
   - Admin: Keycloak, Argo CD, Headlamp, Grafana, Argo Workflows
@@ -73,6 +74,7 @@ The sidebar always shows these entries:
   All cards open a path on your Horizon domain, except MCP Gateway Registry, which opens the `mcp.<your-horizon-domain>` subdomain.
 - **Tools**: the Horizon CLI download and the Horizon API reference. See [Tools](#tools).
 - **Administration**: module management and portal settings. See [Administration](#administration).
+- **Documentation**: guides bundled with this deployment. See [Documentation](#documentation).
 
 Below these, the sidebar lists one entry per enabled module, once the module is **READY**. A module that is still installing or updating does not appear yet. A module that is being uninstalled stays listed until the uninstall finishes. The sidebar refreshes every few seconds.
 
@@ -181,3 +183,16 @@ Templates that are not exposed (for example `sample-hard-smoke-test`) do not app
 3. Execute the operation. Optional submit header `X-Horizon-Submitted-From` is `api` by default. `developer-portal`, `horizon-cli` and `custom` are the other standard values; with `custom`, put your integration ID in `X-Horizon-Submitted-From-Detail`.
 
 The same document is also served directly at `https://<your-horizon-domain>/horizon-api/swagger` (`openapi.json` is next to it). Swagger UI loads its scripts and styles from `unpkg.com`. If the embedded page stays blank, your browser or network is probably blocking that site; use the direct URL, or `openapi.json` with a local OpenAPI viewer.
+
+### Documentation
+
+**Documentation** in the sidebar is available to every signed-in user. It opens the guides that were copied into this portal when the environment was deployed: the `docs/` tree and `release-notes.md` from the Horizon version you installed. They stay aligned with the cluster when the public repository has moved on.
+
+The page has two panes:
+
+- The left pane lists the guides in importance order, each with a title, a short summary, and a category. **Filter documents** narrows that list. It does not change the order. **MTK Connect Documentation** is not a bundled guide: its row has an open-in-new-tab icon and opens the documentation of the MTK Connect application (`/mtk-connect/docs/` on your Horizon domain) in a new browser tab, without changing the right pane.
+- The right pane renders the selected guide as Markdown, including tables, highlighted code, and Mermaid diagrams. **On this page** jumps to a heading.
+
+Links from one bundled guide to another open in this reader. The address includes the document path (`/developer-portal/documentation/docs/deployment_guide.md`), so a guide can be bookmarked. Version-to-version upgrade steps are linked from **Upgrade Guides**. Workload setup and usage are linked from **Workload Guides**. **Release Notes** is the `release-notes.md` shipped with this version; extended notes for 2.0.0 and 3.0.0 open from it when those files are in the bundle. Links to repository files that are not in the bundle (workload sources, scripts) open the repository and branch the deployment is synced with, so the target matches the installed version: the chart receives `scm_repo_url` and `scm_repo_branch` from `terraform.tfvars` as `SCM_REPO_URL` and `SCM_REPO_BRANCH`, and the proxy publishes them on `/config.js` as `docsRepoUrl` and `docsGitRef`. The proxy refuses a URL that is not `https` (or that carries credentials) and a branch containing `..`; the portal then links to the public repository at `main`, which is also the fallback under `npm run dev`. A branch such as `feature/x` keeps its slash in the link. A GitHub repository is opened at `/blob/` or `/tree/`, and a GitLab repository at `/-/blob/` or `/-/tree/`. On any other host the path is shown as text.
+
+The guides and their images are served by the portal proxy only to signed-in users, through `/api/docs/v1/...`; they are not public static files.
