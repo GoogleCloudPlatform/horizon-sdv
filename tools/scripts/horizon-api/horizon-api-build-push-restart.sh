@@ -29,19 +29,19 @@
 #   SKIP_BUILD=true          # only restart (set FULL_IMAGE_URI)
 #   SKIP_PUSH=true           # passed to build.sh
 #   NO_CACHE=true            # passed to build.sh
-#   FULL_IMAGE_URI=...       # override image for kubectl set image (default: computed from tfvars + locals)
+#   FULL_IMAGE_URI=...       # override image for kubectl set image (default: computed from tfvars + versions.yaml)
 #
 # Terraform-derived defaults (same as tools/scripts/container-images/build.sh):
 #   terraform/env/terraform.tfvars  → project, region
 #   terraform/env/main.tf           → registry id
-#   terraform/modules/base/locals.tf → horizon-api-app build_version
+#   versions.yaml → horizon-api-app build_version
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 BUILD_SH="${REPO_ROOT}/tools/scripts/container-images/build.sh"
-LOCALS_FILE="${REPO_ROOT}/terraform/modules/base/locals.tf"
+VERSIONS_FILE="${REPO_ROOT}/versions.yaml"
 TFVARS_FILE="${REPO_ROOT}/terraform/env/terraform.tfvars"
 ENV_MAIN_FILE="${REPO_ROOT}/terraform/env/main.tf"
 
@@ -73,19 +73,25 @@ load_tfvars() {
 }
 
 horizon_api_version() {
-  if [[ ! -f "$LOCALS_FILE" ]]; then
-    die "missing ${LOCALS_FILE}"
+  if [[ ! -f "$VERSIONS_FILE" ]]; then
+    die "missing ${VERSIONS_FILE}"
   fi
-  python3 - "$LOCALS_FILE" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-# First block for "horizon-api-app" = { ... build_version = "x" ... }
-m = re.search(
-    r'"horizon-api-app"\s*=\s*\{[^}]*?build_version\s*=\s*"([^"]+)"',
-    text,
-    re.DOTALL,
-)
-print(m.group(1) if m else "1.0.0")
+  python3 - "$VERSIONS_FILE" <<'PY'
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required to read versions.yaml", file=sys.stderr)
+    sys.exit(1)
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    data = yaml.safe_load(f)
+images = data.get("images") if isinstance(data, dict) else None
+value = images.get("horizon-api-app") if isinstance(images, dict) else None
+if not isinstance(value, str) or not value.strip():
+    print(f"{path}: missing images.horizon-api-app", file=sys.stderr)
+    sys.exit(1)
+print(value.strip())
 PY
 }
 
