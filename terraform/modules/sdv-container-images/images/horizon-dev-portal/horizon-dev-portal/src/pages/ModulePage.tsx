@@ -1270,6 +1270,14 @@ function pickLogArtifactForNode(
   return undefined;
 }
 
+/** Browser URL for a gs:// object. storage.cloud.google.com prompts for Google sign-in. */
+function gcsBrowserUrl(gcsUri: string): string {
+  if (gcsUri.startsWith('gs://')) {
+    return `https://storage.cloud.google.com/${gcsUri.slice('gs://'.length)}`;
+  }
+  return gcsUri;
+}
+
 /** Resolve archived GCS URI and Horizon download artifact for a workflow node. */
 function nodeArchivedLogLinks(
   n: { id: string; displayName?: string; templateName?: string },
@@ -1850,7 +1858,7 @@ function WorkflowDetailSections({
                       <Button
                         size="small"
                         startIcon={<CloudOutlinedIcon />}
-                        href={a.gcsUri}
+                        href={gcsBrowserUrl(a.gcsUri)}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -1997,7 +2005,7 @@ function WorkflowDetailSections({
                           <Button
                             size="small"
                             startIcon={<CloudOutlinedIcon />}
-                            href={gcsUri}
+                            href={gcsBrowserUrl(gcsUri)}
                             target="_blank"
                             rel="noreferrer"
                           >
