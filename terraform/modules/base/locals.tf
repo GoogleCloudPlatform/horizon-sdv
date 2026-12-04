@@ -103,8 +103,8 @@ locals {
     }
     "keycloak-post-argocd" = {
       directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = "1.0.4"
+      deploy_version = "1.0.4"
     }
     "keycloak-post-headlamp" = {
       directory      = "keycloak"

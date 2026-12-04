@@ -244,7 +244,7 @@ Use the [Cloud Build runner](./references/06_cloud_build_deployment.md) only if 
 6. **Critical Post-Deployment Step: Assign Admin Users to `administrators` Group**:
    > [!IMPORTANT]
    > **Why Keycloak does not grant full admin rights automatically**:
-   > By security design (Principle of Least Privilege), Keycloak provisions users (including `horizon-admin` and initial Google SSO users) with standard realm access, but does **not** grant cluster-wide write/sync permissions in Argo CD, Jenkins, or Grafana by default. Without joining the `administrators` group, Argo CD defaults to `role:readonly` (causing `permission denied: applications, sync`).
+   > By security design (Principle of Least Privilege), Keycloak provisions users (including `horizon-admin` and initial Google SSO users) with standard realm access, but does **not** grant cluster-wide write/sync permissions in Argo CD, Jenkins, or Grafana by default. Without joining the `administrators` group, Argo CD grants no role (empty application list, `permission denied` on every action) and Grafana refuses login.
    >
    > **Required Action**:
    > In Keycloak Horizon Console (`/auth/admin/horizon/console/`), navigate to **Users** → Select `horizon-admin` (and your personal user) → **Groups** tab → **Join Group** → Select **`administrators`** → Click **Join**. Log out and log back into Argo CD / Jenkins.
