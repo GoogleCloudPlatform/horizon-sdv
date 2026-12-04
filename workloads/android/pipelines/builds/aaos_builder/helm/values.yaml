@@ -86,9 +86,11 @@ spec:
   parallelSyncJobs: "3"
   # Optional commands after repo sync and before the build (Jenkins POST_REPO_COMMAND).
   postRepoCommand: ""
-  # Storage Mirror defaults (only rendered when aospMirror.enabled).
+  # Storage Mirror defaults (only rendered when aospMirror.enabled). "none" means not set: it is ignored while
+  # useLocalAospMirror is "false" and rejected by the init step when it is "true". A non-empty default keeps
+  # aospMirrorDirName optional for Horizon API submits.
   useLocalAospMirror: "false"
-  aospMirrorDirName: ""
+  aospMirrorDirName: "none"
   # Local / chart defaults only. GitOps workloads-android overrides from config.projectID, .region, .zone, .domain (same source as ConfigMap horizon-workflow-cloud-env).
   cloudProject: sdva-2108202401
   cloudRegion: europe-west1

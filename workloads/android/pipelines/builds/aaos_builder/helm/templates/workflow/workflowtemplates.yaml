@@ -156,8 +156,8 @@ spec:
           - "false"
         description: "Use a Storage Mirror mirror for repo init --reference (Jenkins USE_LOCAL_AOSP_MIRROR)."
       - name: aospMirrorDirName
-        value: {{ .Values.spec.aospMirrorDirName | quote }}
-        description: "Mirror directory under {{ .Values.aospMirror.mountPath }}/{{ .Values.aospMirror.rootSubdir }} (Jenkins AOSP_MIRROR_DIR_NAME). Required when useLocalAospMirror is true."
+        value: {{ .Values.spec.aospMirrorDirName | default "none" | quote }}
+        description: "Mirror directory under {{ .Values.aospMirror.mountPath }}/{{ .Values.aospMirror.rootSubdir }} (Jenkins AOSP_MIRROR_DIR_NAME). Required when useLocalAospMirror is true; none means not set."
 {{- end }}
 {{- if $abfs }}
   templateDefaults:

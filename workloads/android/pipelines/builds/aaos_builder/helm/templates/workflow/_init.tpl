@@ -75,7 +75,7 @@ Dependencies: requires compute-vars output and clean completion.
 {{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
         if [ "${USE_LOCAL_AOSP_MIRROR}" = "true" ]; then
           case "${AOSP_MIRROR_DIR_NAME}" in
-            ""|*/*|.*) echo "ERROR: aospMirrorDirName must name a mirror directory when useLocalAospMirror is true." >&2; exit 1 ;;
+            ""|none|*/*|.*) echo "ERROR: aospMirrorDirName must name a mirror directory when useLocalAospMirror is true." >&2; exit 1 ;;
           esac
         fi
 {{- end }}

@@ -87,7 +87,7 @@ spec:
                     - name: useLocalAospMirror
                       value: {{ .Values.spec.useLocalAospMirror | default "false" | quote }}
                     - name: aospMirrorDirName
-                      value: {{ .Values.spec.aospMirrorDirName | quote }}
+                      value: {{ .Values.spec.aospMirrorDirName | default "none" | quote }}
 {{- end }}
           parameters:
             - src:
@@ -162,6 +162,6 @@ spec:
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.aospMirrorDirName
-                value: {{ .Values.spec.aospMirrorDirName | quote }}
+                value: {{ .Values.spec.aospMirrorDirName | default "none" | quote }}
               dest: spec.arguments.parameters.{{ add 13 (len $tailParams) }}.value
 {{- end }}
