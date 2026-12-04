@@ -212,7 +212,7 @@ spec:
         runAsUser: 0
         runAsGroup: 0
       container:
-        image: {{ .Values.busyboxImage | quote }}
+        image: {{ .Values.alpineImage | quote }}
         command: [/bin/sh, -c]
         args:
           - |

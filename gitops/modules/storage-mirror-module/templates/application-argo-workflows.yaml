@@ -38,7 +38,9 @@ spec:
         workflowNamespace: {{ include "storage-mirror-module.workflowsNS" . }}
         eventsNamespace: {{ include "storage-mirror-module.eventsNS" . }}
         projectID: {{ .Values.config.projectID | quote }}
-        syncImage: {{ .Values.config.containerImages.storageMirrorSync | quote }}
+        syncImage: {{ (.Values.config.containerImages | default dict).storageMirrorSync | required "config.containerImages.storageMirrorSync is required (MODULE_CONFIG)" | quote }}
+        {{- $alpine := .Values.config.alpine | default dict }}
+        alpineImage: "{{ $alpine.image | required "config.alpine.image is required (MODULE_CONFIG)" }}:{{ $alpine.tag | required "config.alpine.tag is required (MODULE_CONFIG)" }}"
         controllerUrl: "https://{{ include "storage-mirror-module.apiHost" . }}:8443"
         apiTokenSecretName: {{ .Values.api.tokenSecretName | quote }}
         apiTlsSecretName: {{ .Values.api.tlsSecretName | quote }}

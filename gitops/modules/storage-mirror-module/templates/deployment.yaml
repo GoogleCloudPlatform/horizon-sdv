@@ -41,7 +41,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: manager
-          image: {{ .Values.config.containerImages.storageMirrorModule | quote }}
+          image: {{ (.Values.config.containerImages | default dict).storageMirrorModule | required "config.containerImages.storageMirrorModule is required (MODULE_CONFIG)" | quote }}
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

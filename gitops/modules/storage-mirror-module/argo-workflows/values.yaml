@@ -57,4 +57,5 @@ activeDeadlineSeconds:
   delete: 21600
 ttlSecondsAfterSuccess: 86400
 ttlSecondsAfterFailure: 259200
-busyboxImage: busybox:1.36
+# Platform Alpine image (parent: config.alpine) for the volume-init permissions step.
+alpineImage: alpine:3.24
