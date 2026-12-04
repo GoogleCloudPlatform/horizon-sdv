@@ -705,11 +705,10 @@ Below table details the Keycloak to Grafana mapping with their access level gran
 | Keycloak Group                                 | Access Level                                                                   |
 |------------------------------------------------|--------------------------------------------------------------------------------|
 | `administrators`                               | Full admin access. Edit dashboard, and other settings admin permissions        |
-| `viewers`                                      | Viewers access. Only limited access, possible to view dashboards               |
 
 #### Steps to Assign a User to a Group
 >[!NOTE]
->Users not assigned to any group cannot log in to Grafana.
+>Users not in the `administrators` group cannot log in to Grafana.
 
 Follow the below steps to assign a user to required Keycloak group,
 
@@ -721,10 +720,10 @@ Follow the below steps to assign a user to required Keycloak group,
    - Use the search bar to locate the user.
    - Click on the username to open their details.
 3. Assign the Group
-   - **administrators** or **viewers**
+   - **administrators**
       - Click on the **Groups** tab.
       - Click on **Join Group** which opens a new pop-up window.
-      - Select the group `administrators` or `viewers`.
+      - Select the group `administrators`.
       - Click **Join**.   
          <img src="images/keycloak-grafana-groups-1.png" width="325" />
 4. Verify Group Assignment
