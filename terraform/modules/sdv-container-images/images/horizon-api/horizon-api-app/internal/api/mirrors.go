@@ -162,6 +162,13 @@ func (s *Server) handleMirrorProxy(w http.ResponseWriter, r *http.Request, p *au
 		http.Error(w, "storage-mirror module rejected the Horizon API token", http.StatusBadGateway)
 		return
 	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		// Upstream 5xx bodies carry internal errors (Kubernetes API messages); log them, return a generic body.
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		log.Printf("storage-mirror proxy: upstream HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
+		http.Error(w, "storage-mirror module error", http.StatusBadGateway)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 16<<20))
