@@ -215,6 +215,9 @@ func BuildMirror(req CreateRequest, namespace string) (*smv1.StorageMirror, erro
 		if req.Repo != nil {
 			rr = *req.Repo
 		}
+		if rr.ManifestURL != "" && !strings.HasPrefix(rr.ManifestURL, "https://") {
+			return nil, fmt.Errorf("repo.manifestUrl must start with https://")
+		}
 		m.Spec.Repo = &smv1.RepoSpec{ManifestURL: rr.ManifestURL, ManifestRef: rr.ManifestRef, ManifestFile: rr.ManifestFile, SyncJobs: rr.SyncJobs}
 	case "git":
 		if req.Git == nil || !strings.HasPrefix(req.Git.URL, "https://") {
@@ -236,6 +239,9 @@ func BuildMirror(req CreateRequest, namespace string) (*smv1.StorageMirror, erro
 	}
 	if strings.ContainsAny(req.Directory, "/\\") || req.Directory == "metadata.yaml" || strings.HasPrefix(req.Directory, ".") {
 		return nil, fmt.Errorf("invalid directory")
+	}
+	if err := validateSchedule(m.Spec.Schedule); err != nil {
+		return nil, err
 	}
 	m.Labels[smv1.LabelKind] = strings.ToLower(m.Spec.Kind)
 	return m, nil
@@ -261,6 +267,17 @@ func normaliseSchedule(v string) string {
 		return smv1.ScheduleNone
 	}
 	return v
+}
+
+// validateSchedule accepts Inherit, None or a cron expression (UTC) that fires.
+func validateSchedule(v string) error {
+	if v == smv1.ScheduleInherit || v == smv1.ScheduleNone {
+		return nil
+	}
+	if err := controller.ValidateSchedule(v, "UTC"); err != nil {
+		return fmt.Errorf("schedule: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
@@ -394,6 +411,9 @@ func ApplyPatch(m *smv1.StorageMirror, req PatchRequest) error {
 	}
 	if req.Schedule != nil {
 		m.Spec.Schedule = normaliseSchedule(*req.Schedule)
+		if err := validateSchedule(m.Spec.Schedule); err != nil {
+			return err
+		}
 	}
 	if req.Suspend != nil {
 		m.Spec.Suspend = *req.Suspend

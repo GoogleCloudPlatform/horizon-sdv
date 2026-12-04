@@ -139,6 +139,8 @@ spec:
                   manifestRef:
                     type: string
                   manifestUrl:
+                    description: ManifestURL is the manifest repository (https only).
+                    pattern: ^https://
                     type: string
                     x-kubernetes-validations:
                     - message: manifestUrl is immutable

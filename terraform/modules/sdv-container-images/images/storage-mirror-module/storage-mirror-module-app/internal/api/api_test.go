@@ -185,6 +185,10 @@ func TestBuildMirrorValidation(t *testing.T) {
 		{Name: "s", Kind: "git", Git: &GitRequest{URL: "https://example.com/s.git", CredentialsSecretName: "workflow-pipeline-git-creds"}},
 		{Name: "p", Kind: "git", Git: &GitRequest{URL: "https://example.com/p.git", CredentialsSecretName: "storage-mirror-git-"}},
 		{Name: "u", Kind: "git", Git: &GitRequest{URL: "https://example.com/u.git", CredentialsSecretName: "storage-mirror-git-Bad"}},
+		{Name: "m", Kind: "repo", Repo: &RepoRequest{ManifestURL: "git://example.com/manifest"}},
+		{Name: "f", Kind: "repo", Repo: &RepoRequest{ManifestURL: "file:///tmp/manifest"}},
+		{Name: "c", Kind: "repo", Schedule: "0 0 30 2 *"},
+		{Name: "x", Kind: "repo", Schedule: "every day"},
 	} {
 		if _, err := BuildMirror(body, "horizon"); err == nil {
 			t.Errorf("expected rejection of %+v", body)
@@ -193,6 +197,13 @@ func TestBuildMirrorValidation(t *testing.T) {
 	m, err := BuildMirror(CreateRequest{Name: "k", Kind: "git", Git: &GitRequest{URL: "https://example.com/k.git", CredentialsSecretName: "storage-mirror-git-k"}, LFS: "auto"}, "horizon")
 	if err != nil || m.Spec.Kind != smv1.KindGit || m.Spec.LFS != smv1.LFSAuto || m.Spec.Git.CredentialsSecretRef.Name != "storage-mirror-git-k" {
 		t.Fatalf("%v %+v", err, m)
+	}
+	if _, err := BuildMirror(CreateRequest{Name: "r", Kind: "repo", Repo: &RepoRequest{ManifestURL: "https://example.com/manifest"}, Schedule: "0 2 * * *"}, "horizon"); err != nil {
+		t.Fatalf("https manifest and a valid cron: %v", err)
+	}
+	never := "0 0 30 2 *"
+	if err := ApplyPatch(m, PatchRequest{Schedule: &never}); err == nil {
+		t.Fatal("PATCH accepted a schedule that never fires")
 	}
 }
 

@@ -118,6 +118,11 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 	st := *cfg.Status.DeepCopy()
 	st.ObservedGeneration = cfg.Generation
+	if err := ValidateSchedules(cfg.Spec.Schedules); err != nil {
+		cond(&st, "SchedulesValid", metav1.ConditionFalse, "InvalidSchedule", err.Error(), cfg.Generation)
+	} else {
+		cond(&st, "SchedulesValid", metav1.ConditionTrue, "Valid", "", cfg.Generation)
+	}
 
 	if cfg.Annotations[AnnotationVolumeDestroyed] == "true" {
 		st.Volume = smv1.VolumeStatus{Phase: "Destroyed"}

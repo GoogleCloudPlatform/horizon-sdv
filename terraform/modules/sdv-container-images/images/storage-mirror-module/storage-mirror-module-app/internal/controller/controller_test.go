@@ -16,6 +16,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -375,6 +376,32 @@ func TestDueAt(t *testing.T) {
 	if due, _ := DueAt(m, sel, now.Add(-time.Hour), now); !due.IsZero() {
 		t.Fatal("selector must filter")
 	}
+	// An expression that never fires returns no tick instead of looping (Next yields the zero time).
+	never := []smv1.ScheduleSpec{{Name: "feb30", Cron: "0 0 30 2 *"}}
+	m.Labels = nil
+	if due, err := DueAt(m, never, now.Add(-time.Hour), now); err != nil || !due.IsZero() {
+		t.Fatalf("never-firing cron: %v %v", due, err)
+	}
+}
+
+func TestValidateSchedule(t *testing.T) {
+	for _, tc := range []struct {
+		cron, tz string
+		ok       bool
+	}{
+		{"0 1 * * *", "", true},
+		{"@daily", "Europe/Berlin", true},
+		{"0 0 30 2 *", "", false},
+		{"not a cron", "", false},
+		{"0 1 * * *", "Mars/Olympus", false},
+	} {
+		if err := ValidateSchedule(tc.cron, tc.tz); (err == nil) != tc.ok {
+			t.Errorf("ValidateSchedule(%q, %q) = %v, want ok=%v", tc.cron, tc.tz, err, tc.ok)
+		}
+	}
+	if err := ValidateSchedules([]smv1.ScheduleSpec{{Name: "ok", Cron: "0 1 * * *"}, {Name: "feb30", Cron: "0 0 30 2 *"}}); err == nil || !strings.Contains(err.Error(), "feb30") {
+		t.Fatalf("ValidateSchedules: %v", err)
+	}
 }
 
 func TestImportCreatesRetainCRs(t *testing.T) {
@@ -424,6 +451,25 @@ func TestConfigReconcileTestNFSDriver(t *testing.T) {
 	}
 	if pv.Spec.NFS == nil || pv.Spec.NFS.Server != "nfs.e2e.svc" || pv.Spec.NFS.Path != "/exports" || !pv.Spec.NFS.ReadOnly || pv.Spec.CSI != nil {
 		t.Fatalf("pv %+v", pv.Spec.PersistentVolumeSource)
+	}
+}
+
+func TestConfigReconcileFlagsNeverFiringSchedule(t *testing.T) {
+	cfg := config()
+	cfg.Spec.Schedules = []smv1.ScheduleSpec{{Name: "feb30", Cron: "0 0 30 2 *"}}
+	c := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(cfg).
+		WithStatusSubresource(&smv1.StorageMirrorConfig{}).Build()
+	r := &ConfigReconciler{Client: c, Namespace: "horizon", WorkflowNamespace: "workflows", Dispatcher: &fakeDispatcher{},
+		TestNFS: &volume.TestNFS{Server: "nfs"}, Now: func() time.Time { return now }}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "horizon", Name: "default"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got smv1.StorageMirrorConfig
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: "default"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if cnd := meta.FindStatusCondition(got.Status.Conditions, "SchedulesValid"); cnd == nil || cnd.Status != metav1.ConditionFalse || !strings.Contains(cnd.Message, "never fires") {
+		t.Fatalf("SchedulesValid %+v", cnd)
 	}
 }
 

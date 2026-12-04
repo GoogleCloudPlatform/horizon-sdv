@@ -130,6 +130,10 @@ func DueAt(m *smv1.StorageMirror, schedules []smv1.ScheduleSpec, from, now time.
 			return fmt.Errorf("cron %q: %w", expr, err)
 		}
 		for t := sched.Next(from.In(loc)); !t.After(now); t = sched.Next(t) {
+			// Next returns the zero time for an expression with no match (for example 0 0 30 2 *).
+			if t.IsZero() {
+				break
+			}
 			if t.After(latest) {
 				latest = t
 			}
@@ -160,6 +164,37 @@ func DueAt(m *smv1.StorageMirror, schedules []smv1.ScheduleSpec, from, now time.
 		}
 	}
 	return latest, nil
+}
+
+// ValidateSchedule rejects a cron expression that does not parse or never fires (Next finds no tick within five
+// years, for example 0 0 30 2 *). An empty time zone means UTC.
+func ValidateSchedule(expr, tz string) error {
+	loc := time.UTC
+	if tz != "" {
+		l, err := time.LoadLocation(tz)
+		if err != nil {
+			return fmt.Errorf("time zone %q: %w", tz, err)
+		}
+		loc = l
+	}
+	sched, err := cronParser.Parse(expr)
+	if err != nil {
+		return fmt.Errorf("cron %q: %w", expr, err)
+	}
+	if sched.Next(time.Now().In(loc)).IsZero() {
+		return fmt.Errorf("cron %q never fires", expr)
+	}
+	return nil
+}
+
+// ValidateSchedules checks every StorageMirrorConfig schedule.
+func ValidateSchedules(schedules []smv1.ScheduleSpec) error {
+	for _, s := range schedules {
+		if err := ValidateSchedule(s.Cron, s.TimeZone); err != nil {
+			return fmt.Errorf("schedule %s: %w", s.Name, err)
+		}
+	}
+	return nil
 }
 
 func startedSince(m *smv1.StorageMirror, t time.Time) bool {
