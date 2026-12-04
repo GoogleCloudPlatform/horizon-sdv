@@ -49,7 +49,7 @@ Deploy through **Module Manager** child Application **`workloads-android`** (`gi
   - Re-run **`cf-instance-template-arm64`**.
 - See also [upgrade guide — ARM64 placement](../../../../../../docs/guides/upgrade_guide_4_0_0_to_4_1_0.md#section-2b---arm64-cuttlefish-placement) and **`docs/workloads/android/environment/cf_instance_template.md`**.
 
-The create templates expose workflow parameters such as **`updateSshAuthorizedKeys`**, **`forceImageBuild`**, and **Compatibility Test Suite (CTS)** Android URL fields (mapped to **`CTS_ANDROID_*_URL`** for the script). Non-empty URLs bake CTS under **`/opt/android-cts_<ver>/android-cts/`** on the image (see **`cf_host_initialise.sh`**); CTS/CVD test workflows expect that layout at runtime. Deleting a shared instance template is **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** (stage 3). The form asks for **`cuttlefishRevision`** and **`cuttlefishInstanceName`**. Machine type, OS, and the ARM64 region and zone come from the profile defaults so the derived name matches the create template. Bake fields are not parameters on the delete templates.
+The create templates expose workflow parameters such as **`forceImageBuild`** and **Compatibility Test Suite (CTS)** Android URL fields (mapped to **`CTS_ANDROID_*_URL`** for the script). SSH key refresh is **`cf-instance-template-x86-update-ssh-keys`** or **`cf-instance-template-arm64-update-ssh-keys`** (stage 2). Non-empty URLs bake CTS under **`/opt/android-cts_<ver>/android-cts/`** on the image (see **`cf_host_initialise.sh`**); CTS/CVD test workflows expect that layout at runtime. Deleting a shared instance template is **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** (stage 3). The form asks for **`cuttlefishRevision`** and **`cuttlefishInstanceName`**. Machine type, OS, and the ARM64 region and zone come from the profile defaults so the derived name matches the create template. Bake fields are not parameters on the delete templates.
 
 **Google Cloud Ops Agent** is installed on both profiles during **`cf_host_initialise.sh`** (journald receiver). Rebuild instance templates after changing Ops Agent config. **ARM64** ephemeral CVD/CTS workflows use **Cloud Logging** for live guest logs; **x86** defaults to serial port 2 ([cvd_argo_gce/README.md](../../../tests/cvd_argo_gce/README.md)).
 
@@ -104,13 +104,13 @@ Pipeline-applied **`ComputeInstanceTemplate`** **custom resources (CRs)** are la
 **Fixed at sync (Helm / GitOps / `horizon-workflow-cloud-env`):**
 
 - **Source control management (SCM)** method, pipeline git secret, repo URL / revision
-- **`spec.defaultRunStage`** on the create templates (stage 1 unless **`updateSshAuthorizedKeys`** is true). Delete templates always run stage 3.
+- **`spec.defaultRunStage`** on the create templates (stage 1). SSH-key templates always run stage 2. Delete templates always run stage 3.
 - **Primary GKE** (`config.region` / `config.zone`): `spec.cloudRegion` / `cloudZone` on the CF chart (Artifact Registry path); run-pod env **`CLOUD_REGION`** / **`CLOUD_ZONE`** from **`horizon-workflow-cloud-env`** (same as aaos-builder).
 - **ARM64 Cuttlefish** (`config.arm64.*` from Terraform `arm64_*`): workflow parameters **`subnet`**, **`region`**, **`zone`** are literal **`Values.arm64`** on the CF Helm source (`application-workloads-android.yaml` passes **`config.arm64`**, not **`config.region`**). ARM64 run pods also read **`ARM64_REGION`** / **`ARM64_ZONE`** from the same ConfigMap; the script sets **`REGION`** / **`ZONE`** from workflow parameters before Packer. Chain: Terraform → **`module-manager.yaml`** → **`MODULE_CONFIG`** → sync **`mod-workloads-android`**. Portal/webhook submits do not override placement (not in `webhookWorkflowParameters`).
 
 **Typical submit / webhook parameters:**
 
-- **`forceImageBuild`** and **`updateSshAuthorizedKeys`** on the create templates, and the rest listed in **`webhookWorkflowParameters`** (see `values.yaml`). Fields marked **`createOnly`** are not mapped on the delete sensors.
+- **`forceImageBuild`** on the create templates, and the rest listed in **`webhookWorkflowParameters`** (see `values.yaml`). Fields marked **`createOnly`** are not mapped on the delete sensors. **`forceImageBuild`** is also omitted from the SSH-key sensors.
 
 ## Local render
 

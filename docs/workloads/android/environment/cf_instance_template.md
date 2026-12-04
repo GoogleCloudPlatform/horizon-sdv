@@ -287,6 +287,8 @@ Republishes the instance template with an updated `jenkins-authorized-key` (and 
 
 Use this when rotating the Jenkins SSH key and you need new VMs created from the template to pick up the new key without rebuilding the Packer image.
 
+On **Argo Workflows** and the **Developer Portal**, stage 2 is its own template: **`cf-instance-template-x86-update-ssh-keys`** or **`cf-instance-template-arm64-update-ssh-keys`**. Those templates always refresh SSH keys. They keep the bake parameters, because republishing the template needs the same shape as create. They do not accept **`forceImageBuild`**. The create templates do not accept **`updateSshAuthorizedKeys`**. **`forceImageBuild`** stays on the create templates. **Jenkins** still uses **`UPDATE_SSH_AUTHORIZED_KEYS=true`** on the existing jobs.
+
 - `UPDATE_SSH_AUTHORIZED_KEYS`: set to `true`
 - `DELETE`: keep `false`
 - `ANDROID_CUTTLEFISH_REVISION` or `CUTTLEFISH_INSTANCE_NAME`: set to target template

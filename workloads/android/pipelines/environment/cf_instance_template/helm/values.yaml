@@ -51,10 +51,8 @@ webhookWorkflowParameters:
     createOnly: true
   - name: cuttlefishInstanceName
     bodyKey: cuttlefishInstanceName
-  - name: updateSshAuthorizedKeys
-    bodyKey: updateSshAuthorizedKeys
-    # Create templates only. Delete profiles run stage 3 and do not accept this parameter.
-    createOnly: true
+  # SSH key refresh is cf-instance-template-x86-update-ssh-keys and
+  # cf-instance-template-arm64-update-ssh-keys. Those templates always run stage 2.
   - name: machineType
     bodyKey: machineType
     createOnly: true
@@ -115,8 +113,9 @@ webhookWorkflowParameters:
   # subnet/region/zone: not webhook-mapped — use WorkflowTemplate defaults from GitOps arm64.* (Portal has no placement UI).
   - name: forceImageBuild
     bodyKey: forceImageBuild
-    # Create templates only. Delete profiles skip the builder-image check.
+    # Create templates only. Delete and SSH-key templates do not rebuild the builder image.
     createOnly: true
+    sshSkip: true
   - name: repoUsername
     bodyKey: repoUsername
     createOnly: true
@@ -208,6 +207,8 @@ spec:
 # derived instance-template name matches the profile that created it. The form asks for the revision
 # and instance name. Machine type, OS, and ARM64 region and zone come from these defaults, not from
 # submit parameters. They do not accept the bake parameters.
+# updateSshOnly profiles (cf-instance-template-*-update-ssh-keys) always run stage 2. They keep the bake
+# parameters because stage 2 republishes the instance template. forceImageBuild stays on the create templates.
 x86ProfileDefaults: &cfX86ProfileDefaults
   osVersion: debian-12-bookworm-v20260114
   osProject: debian-cloud
@@ -274,6 +275,14 @@ workflowProfiles:
     defaults: *cfX86ProfileDefaults
   - workflowTemplateName: cf-instance-template-arm64-delete
     deleteOnly: true
+    exposeNetworkSubnet: true
+    defaults: *cfArm64ProfileDefaults
+  - workflowTemplateName: cf-instance-template-x86-update-ssh-keys
+    updateSshOnly: true
+    exposeNetworkSubnet: false
+    defaults: *cfX86ProfileDefaults
+  - workflowTemplateName: cf-instance-template-arm64-update-ssh-keys
+    updateSshOnly: true
     exposeNetworkSubnet: true
     defaults: *cfArm64ProfileDefaults
 

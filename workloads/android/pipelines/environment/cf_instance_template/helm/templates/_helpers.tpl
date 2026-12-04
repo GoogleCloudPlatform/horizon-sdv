@@ -132,7 +132,7 @@ Context: dict "root" (.Values chart root), "profile" (workflowProfiles entry).
 {{- $root := .root -}}
 {{- $profile := .profile -}}
 {{- range $root.Values.webhookWorkflowParameters }}
-{{- if and (or (not .arm64Only) $profile.exposeNetworkSubnet) (or (not .createOnly) (not $profile.deleteOnly)) }}
+{{- if and (or (not .arm64Only) $profile.exposeNetworkSubnet) (or (not .createOnly) (not $profile.deleteOnly)) (or (not .sshSkip) (not $profile.updateSshOnly)) }}
                     - name: {{ .name | quote }}
                       value: ""
 {{- end }}
@@ -146,7 +146,7 @@ Sensor trigger mappings: body.<bodyKey> -> spec.arguments.parameters.#(name=="<n
 {{- $root := .root -}}
 {{- $profile := .profile -}}
 {{- range $root.Values.webhookWorkflowParameters }}
-{{- if and (or (not .arm64Only) $profile.exposeNetworkSubnet) (or (not .createOnly) (not $profile.deleteOnly)) }}
+{{- if and (or (not .arm64Only) $profile.exposeNetworkSubnet) (or (not .createOnly) (not $profile.deleteOnly)) (or (not .sshSkip) (not $profile.updateSshOnly)) }}
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.{{ .bodyKey }}

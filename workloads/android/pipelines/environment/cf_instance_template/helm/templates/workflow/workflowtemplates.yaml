@@ -12,9 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 create and delete profiles).
+# Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 create, SSH-key, and delete profiles).
 # deleteOnly profiles (cf-instance-template-*-delete) run stage 3 only. Their form is the revision,
 # the instance name. Machine type, OS, and ARM64 region and zone come from the profile defaults.
+# updateSshOnly profiles (cf-instance-template-*-update-ssh-keys) always run stage 2. They keep the bake
+# parameters because stage 2 republishes the instance template. forceImageBuild stays on the create templates.
 # Exposed in Developer Portal when workloads-android is enabled. Sensors: templates/workflow/sensors.yaml.
 # spec.onExit runs orphan-packer-disk-cleanup in a separate pod so unattached packer-* boot disks are
 # still best-effort deleted when the main run-cf-template pod is killed (eviction, kill -9, etc.).
@@ -39,6 +41,9 @@ metadata:
 {{- if $p.deleteOnly }}
     horizon-sdv.io/required-role: admin
     horizon-sdv.io/required-role-reason: "Deletes the shared Cuttlefish instance template."
+{{- else if $p.updateSshOnly }}
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Updates SSH keys on the shared Cuttlefish instance template."
 {{- else }}
     horizon-sdv.io/required-role: developer
     horizon-sdv.io/required-role-reason: "Creating a Cuttlefish instance template is routine."
@@ -89,9 +94,6 @@ spec:
       - name: cuttlefishPostCommand
         value: "grep -q rust.toolchain base/cvd/toolchain/rust.MODULE.bazel || printf '\\nrust = use_extension(\\042@rules_rust//rust:extensions.bzl\\042, \\042rust\\042)\\nrust.toolchain(edition = \\0422021\\042, versions = [\\0421.89.0\\042])\\n' >> base/cvd/toolchain/rust.MODULE.bazel"
         description: "Command to run in the android-cuttlefish repository to workaround issues etc, e.g. pin Rust version."
-      - name: updateSshAuthorizedKeys
-        value: "false"
-        description: "Set true for stage 2 (refresh template SSH metadata without Packer rebuild)."
       - name: machineType
         value: {{ $p.defaults.machineType | quote }}
         description: "GCE machine type (empty to use custom VM fields)."
@@ -165,10 +167,12 @@ spec:
         value: {{ $root.Values.arm64.zone | quote }}
         description: "GCE zone for ARM64 (GitOps Values.arm64 from Terraform config.arm64)."
 {{- end }}
-{{- if not $p.deleteOnly }}
+{{- if and (not $p.deleteOnly) (not $p.updateSshOnly) }}
       - name: forceImageBuild
         value: "false"
         description: "When true, always run aaos-builder-runtime-image before CF (aaos-builder parity)."
+{{- end }}
+{{- if not $p.deleteOnly }}
       - name: repoUsername
         value: ""
         description: "Private cuttlefish repo username (optional)."
@@ -177,7 +181,7 @@ spec:
         description: "Private cuttlefish repo password (optional)."
 {{- end }}
   templates:
-{{- if not $p.deleteOnly }}
+{{- if and (not $p.deleteOnly) (not $p.updateSshOnly) }}
 {{- include "cf-instance-template.template.check-cf-builder-image" $root | nindent 4 }}
 {{- end }}
 {{- include "cf-instance-template.template.fail-workflow" $root | nindent 4 }}
@@ -276,14 +280,11 @@ spec:
                 - name: horizonSubmittedFrom
                   value: '{{ "{{" }}workflow.parameters.horizonSubmittedFrom{{ "}}" }}'
 {{- end }}
-{{- if not $p.deleteOnly }}
-          # aaos-builder parity: check Artifact Registry tag, then templateRef build-defaults when missing.
-          # When UPDATE_SSH_AUTHORIZED_KEYS=true, run only stage 2 (SSH metadata); skip image check/build.
-          # deleteOnly profiles skip both and run stage 3 directly.
+{{- if and (not $p.deleteOnly) (not $p.updateSshOnly) }}
+          # Create templates check Artifact Registry, then templateRef build-defaults when the tag is missing
+          # or forceImageBuild is true. SSH-key templates and delete templates skip this.
           - name: check-cf-builder-image
             template: check-cf-builder-image
-            when: >-
-              '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}' != "true"
           - name: build-cf-builder-image
             templateRef:
               name: {{ $root.Values.spec.aaosBuilderImageWorkflowTemplateName | default "aaos-builder-runtime-image" | quote }}
@@ -291,12 +292,11 @@ spec:
             depends: >-
               (check-cf-builder-image.Succeeded || check-cf-builder-image.Skipped)
             when: >-
-              '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}' != "true" &&
               '{{ "{{" }}tasks.check-cf-builder-image.outputs.parameters.shouldBuild{{ "}}" }}' == "true"
 {{- end }}
           - name: run-cf-template
             template: run-cf-template
-{{- if $p.deleteOnly }}
+{{- if or $p.deleteOnly $p.updateSshOnly }}
 {{- if $umbrellaCreds }}
             depends: prepare-pipeline-git-creds.Succeeded
 {{- end }}
@@ -323,8 +323,6 @@ spec:
                   value: '{{ "{{" }}workflow.parameters.cuttlefishUrl{{ "}}" }}'
                 - name: cuttlefishPostCommand
                   value: '{{ "{{" }}workflow.parameters.cuttlefishPostCommand{{ "}}" }}'
-                - name: updateSshAuthorizedKeys
-                  value: '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}'
                 - name: machineType
                   value: '{{ "{{" }}workflow.parameters.machineType{{ "}}" }}'
                 - name: customVmType
@@ -398,7 +396,6 @@ spec:
 {{- if not $p.deleteOnly }}
           - name: cuttlefishUrl
           - name: cuttlefishPostCommand
-          - name: updateSshAuthorizedKeys
           - name: machineType
           - name: customVmType
           - name: customCpu
@@ -533,8 +530,10 @@ spec:
             value: '{{ "{{" }}inputs.parameters.repoUsername{{ "}}" }}'
           - name: REPO_PASSWORD
             value: '{{ "{{" }}inputs.parameters.repoPassword{{ "}}" }}'
+{{- if $p.updateSshOnly }}
           - name: UPDATE_SSH_AUTHORIZED_KEYS
-            value: '{{ "{{" }}inputs.parameters.updateSshAuthorizedKeys{{ "}}" }}'
+            value: "true"
+{{- end }}
 {{- end }}
 {{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: SUBNET
@@ -592,15 +591,11 @@ spec:
 {{- if $p.deleteOnly }}
             # This template is stage 3 only: delete the shared instance template for this revision.
             ST=3
+{{- else if $p.updateSshOnly }}
+            # cf-instance-template-*-update-ssh-keys always refreshes SSH metadata.
+            ST=2
 {{- else }}
-            _update_ssh_norm=$(printf '%s' "${UPDATE_SSH_AUTHORIZED_KEYS}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-            # Stage selection: 1 when UPDATE_SSH_AUTHORIZED_KEYS is false; 2 when true.
-            # Stage 3 is cf-instance-template-x86-delete / cf-instance-template-arm64-delete.
-            if [[ "${_update_ssh_norm}" == "true" ]]; then
-              ST=2
-            else
-              ST={{ $root.Values.spec.defaultRunStage | default "1" | quote }}
-            fi
+            ST={{ $root.Values.spec.defaultRunStage | default "1" | quote }}
 {{- end }}
             cd workloads/android/pipelines/environment/cf_instance_template
             exec ./cf_create_instance_template.sh "${ST}"
