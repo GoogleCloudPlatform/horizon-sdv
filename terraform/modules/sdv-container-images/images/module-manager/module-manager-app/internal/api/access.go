@@ -17,6 +17,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -78,15 +79,16 @@ func CheckRoleOrder(a *horizonauth.Authorizer) error {
 }
 
 // Auth verifies the caller's token on every endpoint and applies the endpoint's minimum role.
-// The token is required whether or not role checks are on.
+// The token is required whether or not role checks are on. Write endpoints are wrapped by audit.
 type Auth struct {
 	authorizer *horizonauth.Authorizer
 	verifier   atomic.Pointer[horizonauth.Verifier]
+	audit      *horizonauth.AuditLogger
 }
 
 // NewAuth returns an Auth that answers 503 until SetVerifier is called.
 func NewAuth(a *horizonauth.Authorizer) *Auth {
-	return &Auth{authorizer: a}
+	return &Auth{authorizer: a, audit: horizonauth.NewAuditLogger(a, os.Stdout)}
 }
 
 // SetVerifier starts accepting the tokens v verifies.
@@ -113,6 +115,7 @@ func (a *Auth) require(e access, next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		horizonauth.SetAuditPrincipal(w, p)
 		if f := a.authorizer.Check(p, e.RequiredRole, e.Reason); f != nil {
 			horizonauth.WriteForbidden(w, f)
 			return
