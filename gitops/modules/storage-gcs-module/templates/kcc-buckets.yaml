@@ -15,9 +15,11 @@
 # Project buckets {project}-aaos and {project}-openbsw, moved from Terraform (terraform/modules/base/main.tf
 # module.sdv_gcs / module.sdv_gcs_openbsw, now `removed` with destroy = false). Config Connector (roles/editor) acquires
 # the existing buckets by resourceID. deletion-policy abandon and Delete=false keep the buckets and their data when the
-# CR or the module goes away. IAM for these buckets stays in Terraform.
-{{- if and (include "storage-gcs-module.mainEnv" . | eq "true") .Values.config.projectBuckets.manage }}
-{{- range .Values.config.projectBuckets.names }}
+# CR or the module goes away. IAM for these buckets stays in Terraform. Public access prevention is enforced (Terraform
+# never set it, so acquiring the buckets changes them; see the upgrade guide).
+{{- $buckets := .Values.config.projectBuckets | default dict }}
+{{- if and (include "storage-gcs-module.mainEnv" . | eq "true") $buckets.manage }}
+{{- range $buckets.names }}
 ---
 apiVersion: storage.cnrm.cloud.google.com/v1beta1
 kind: StorageBucket
@@ -36,5 +38,6 @@ spec:
   resourceID: {{ $.Values.config.projectID }}-{{ . }}
   location: {{ required "config.storageLocation is required for the project buckets" $.Values.config.storageLocation | quote }}
   uniformBucketLevelAccess: true
+  publicAccessPrevention: enforced
 {{- end }}
 {{- end }}
