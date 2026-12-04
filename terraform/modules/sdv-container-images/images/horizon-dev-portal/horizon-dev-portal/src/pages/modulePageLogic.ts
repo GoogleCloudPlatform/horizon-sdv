@@ -261,7 +261,11 @@ const CF_INSTANCE_TEMPLATE_SUBMIT_WARNING =
 export function cfInstanceTemplateSubmitWarning(templateName: string): string | undefined {
   if (
     templateName === 'cf-instance-template-x86' ||
-    templateName === 'cf-instance-template-arm64'
+    templateName === 'cf-instance-template-arm64' ||
+    templateName === 'cf-instance-template-x86-delete' ||
+    templateName === 'cf-instance-template-arm64-delete' ||
+    templateName === 'cf-instance-template-x86-update-ssh-keys' ||
+    templateName === 'cf-instance-template-arm64-update-ssh-keys'
   ) {
     return CF_INSTANCE_TEMPLATE_SUBMIT_WARNING;
   }
