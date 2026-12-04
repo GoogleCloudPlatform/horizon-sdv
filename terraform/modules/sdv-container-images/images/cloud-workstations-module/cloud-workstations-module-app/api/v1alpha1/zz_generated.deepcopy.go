@@ -636,6 +636,11 @@ func (in *WorkstationConfigPostureStatus) DeepCopyInto(out *WorkstationConfigPos
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.Accelerators != nil {
+		in, out := &in.Accelerators, &out.Accelerators
+		*out = make([]AcceleratorConfig, len(*in))
+		copy(*out, *in)
+	}
 }
 
 func (in *WorkstationConfigPostureStatus) DeepCopy() *WorkstationConfigPostureStatus {
