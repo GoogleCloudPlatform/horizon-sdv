@@ -371,6 +371,16 @@ spec:
                       items:
                         type: object
                         x-kubernetes-preserve-unknown-fields: true
+                    accelerators:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          type:
+                            type: string
+                          count:
+                            type: integer
+                            format: int32
                 observedGeneration:
                   type: integer
                   format: int64

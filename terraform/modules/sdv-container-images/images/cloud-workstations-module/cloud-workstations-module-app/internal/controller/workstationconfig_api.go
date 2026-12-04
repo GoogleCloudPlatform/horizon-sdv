@@ -103,7 +103,8 @@ func (r *WorkstationConfigReconciler) releaseAccelerators(ctx context.Context, c
 	if live.GetReconciling() || len(live.GetHost().GetGceInstance().GetAccelerators()) == 0 {
 		return
 	}
-	if err := r.WS.PatchConfigPosture(ctx, name, live.GetEtag(), want); err != nil {
+	// Accelerators only: the rest of the posture still waits for Config Connector to be Ready.
+	if err := r.WS.PatchConfigAccelerators(ctx, name, live.GetEtag(), want.Accelerators); err != nil {
 		logger.Error(err, "release workstation config accelerators")
 		return
 	}
@@ -164,6 +165,9 @@ func postureStatusFromLive(live *pb.WorkstationConfig) *wsv1alpha1.WorkstationCo
 	}
 	for _, port := range live.GetAllowedPorts() {
 		out.AllowedPorts = append(out.AllowedPorts, wsv1alpha1.PortRange{First: port.GetFirst(), Last: port.GetLast()})
+	}
+	for _, accel := range live.GetHost().GetGceInstance().GetAccelerators() {
+		out.Accelerators = append(out.Accelerators, wsv1alpha1.AcceleratorConfig{Type: accel.GetType(), Count: accel.GetCount()})
 	}
 	for _, dir := range live.GetEphemeralDirectories() {
 		item := wsv1alpha1.EphemeralDirectory{MountPath: dir.GetMountPath()}

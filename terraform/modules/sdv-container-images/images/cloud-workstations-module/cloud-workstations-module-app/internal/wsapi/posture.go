@@ -124,6 +124,31 @@ func BuildPostureUpdate(name, etag string, desired Posture) (*pb.UpdateWorkstati
 	}, nil
 }
 
+// BuildAcceleratorUpdate builds an update that carries only the accelerators, so a caller that
+// must not touch ssh, ports or directories (Config Connector is not Ready) cannot overwrite them.
+func BuildAcceleratorUpdate(name, etag string, accelerators []wsv1alpha1.AcceleratorConfig) (*pb.UpdateWorkstationConfigRequest, error) {
+	mask := &fieldmaskpb.FieldMask{Paths: []string{MaskAccelerators}}
+	if err := ValidateUpdateMask(mask); err != nil {
+		return nil, err
+	}
+	accels := make([]*pb.WorkstationConfig_Host_GceInstance_Accelerator, 0, len(accelerators))
+	for _, a := range accelerators {
+		accels = append(accels, &pb.WorkstationConfig_Host_GceInstance_Accelerator{Type: a.Type, Count: a.Count})
+	}
+	return &pb.UpdateWorkstationConfigRequest{
+		WorkstationConfig: &pb.WorkstationConfig{
+			Name: name,
+			Etag: etag,
+			Host: &pb.WorkstationConfig_Host{
+				Config: &pb.WorkstationConfig_Host_GceInstance_{
+					GceInstance: &pb.WorkstationConfig_Host_GceInstance{Accelerators: accels},
+				},
+			},
+		},
+		UpdateMask: mask,
+	}, nil
+}
+
 // ValidateUpdateMask rejects any path outside the posture allowlist.
 func ValidateUpdateMask(mask *fieldmaskpb.FieldMask) error {
 	if mask == nil || len(mask.GetPaths()) == 0 {

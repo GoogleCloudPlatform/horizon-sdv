@@ -312,6 +312,10 @@ type WorkstationConfigPostureStatus struct {
 	// EphemeralDirectories are the live ephemeral mounts.
 	// +optional
 	EphemeralDirectories []EphemeralDirectory `json:"ephemeralDirectories,omitempty"`
+
+	// Accelerators are the live GPUs attached to the workstation VM.
+	// +optional
+	Accelerators []AcceleratorConfig `json:"accelerators,omitempty"`
 }
 
 // WorkstationConfigStatus defines the observed state of WorkstationConfig.

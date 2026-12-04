@@ -80,7 +80,7 @@
   "msg_error_network_license": "Erreur : Échec du réseau lors de la récupération de la licence.",
   "msg_loading_license": "Chargement de la licence pour...",
   "placeholder_search": "Rechercher des langues...",
-  "software_description": "Ce plan fournit un environnement de bureau GNOME conteneurisé haute performance pour Google Cloud Workstations, avec une gestion automatisée du cycle de vie et une surveillance immersive de l'état.",
+  "software_description": "Ce plan fournit un environnement de bureau KDE Plasma conteneurisé haute performance pour Google Cloud Workstations, avec une gestion automatisée du cycle de vie et une surveillance immersive de l'état.",
   "status_message": "Vous serez redirigé lorsque la connexion sera prête.",
   "status_message_manual": "Vous serez averti dès que la connexion sera prête.",
   "status_message_permanent_failure": "La station de travail n'a pas démarré dans le délai imparti. Veuillez contacter le support ou essayer de redémarrer la session.",

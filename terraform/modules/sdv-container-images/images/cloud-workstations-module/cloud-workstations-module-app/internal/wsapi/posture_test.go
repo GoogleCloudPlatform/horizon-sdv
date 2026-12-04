@@ -72,6 +72,25 @@ func TestBuildPostureUpdateRejectsKCCOwnedMask(t *testing.T) {
 	}
 }
 
+func TestBuildAcceleratorUpdateCarriesOnlyAccelerators(t *testing.T) {
+	for _, accels := range [][]wsv1alpha1.AcceleratorConfig{nil, {{Type: "nvidia-tesla-t4", Count: 1}}} {
+		req, err := BuildAcceleratorUpdate("projects/p/locations/l/workstationClusters/c/workstationConfigs/cfg", "etag-1", accels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := req.GetUpdateMask().GetPaths(); len(got) != 1 || got[0] != MaskAccelerators {
+			t.Fatalf("mask = %v", got)
+		}
+		cfg := req.GetWorkstationConfig()
+		if cfg.GetEtag() != "etag-1" || len(cfg.GetAllowedPorts()) != 0 || len(cfg.GetEphemeralDirectories()) != 0 || cfg.GetHost().GetGceInstance().GetDisableSsh() {
+			t.Fatalf("request carries non-accelerator fields: %+v", cfg)
+		}
+		if len(cfg.GetHost().GetGceInstance().GetAccelerators()) != len(accels) {
+			t.Fatalf("accelerators = %+v", cfg.GetHost().GetGceInstance().GetAccelerators())
+		}
+	}
+}
+
 func TestBuildPostureUpdatePopulatesOnlyPostureFields(t *testing.T) {
 	readOnly := false
 	disk := "pd-balanced"

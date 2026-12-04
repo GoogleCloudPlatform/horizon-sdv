@@ -80,7 +80,7 @@
   "msg_error_network_license": "error: network failure while fetching license",
   "msg_loading_license": "Loading license for...",
   "placeholder_search": "Search languages...",
-  "software_description": "This blueprint provides a high-performance, containerized GNOME desktop environment for Google Cloud Workstations, featuring automated lifecycle management and immersive status monitoring.",
+  "software_description": "This blueprint provides a high-performance, containerized KDE Plasma desktop environment for Google Cloud Workstations, featuring automated lifecycle management and immersive status monitoring.",
   "status_message": "You will be redirected when the connection is ready.",
   "status_message_manual": "You will be notified once the connection is ready.",
   "status_message_permanent_failure": "Startup is taking longer than expected. Continuing with exponential backoff...",

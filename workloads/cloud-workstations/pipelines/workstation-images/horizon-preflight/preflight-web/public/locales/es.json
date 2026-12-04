@@ -80,7 +80,7 @@
   "msg_error_network_license": "Error: Fallo de red al obtener la licencia.",
   "msg_loading_license": "Cargando licencia de...",
   "placeholder_search": "Buscar idiomas...",
-  "software_description": "Este plano proporciona un entorno de escritorio GNOME contenedorizado de alto rendimiento para Google Cloud Workstations, con gestión automatizada del ciclo de vida y monitoreo de estado inmersivo.",
+  "software_description": "Este plano proporciona un entorno de escritorio KDE Plasma contenedorizado de alto rendimiento para Google Cloud Workstations, con gestión automatizada del ciclo de vida y monitoreo de estado inmersivo.",
   "status_message": "Será redirigido cuando la conexión esté lista.",
   "status_message_manual": "Se le notificará una vez que la conexión esté lista.",
   "status_message_permanent_failure": "La estación de trabajo no se inició dentro del límite de tiempo máximo. Por favor, contacte con soporte o intente reiniciar la sesión.",

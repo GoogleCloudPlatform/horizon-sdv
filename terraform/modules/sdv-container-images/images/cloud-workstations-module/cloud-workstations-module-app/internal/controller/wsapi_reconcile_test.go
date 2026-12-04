@@ -44,6 +44,8 @@ type recordingAPI struct {
 	patchErr error
 	policies map[string]*iampb.Policy
 	last     wsapi.Posture
+
+	lastAccelerators []wsv1alpha1.AcceleratorConfig
 }
 
 func (f *recordingAPI) GetConfig(context.Context, string) (*pb.WorkstationConfig, error) {
@@ -76,6 +78,26 @@ func (f *recordingAPI) PatchConfigPosture(_ context.Context, name, etag string, 
 	f.cfg.AllowedPorts = updated.GetAllowedPorts()
 	f.cfg.EphemeralDirectories = updated.GetEphemeralDirectories()
 	f.cfg.Reconciling = false
+	return nil
+}
+
+func (f *recordingAPI) PatchConfigAccelerators(_ context.Context, name, etag string, accelerators []wsv1alpha1.AcceleratorConfig) error {
+	f.calls = append(f.calls, "PatchConfigAccelerators")
+	f.lastAccelerators = accelerators
+	if f.patchErr != nil {
+		return f.patchErr
+	}
+	req, err := wsapi.BuildAcceleratorUpdate(name, etag, accelerators)
+	if err != nil {
+		return err
+	}
+	if f.cfg == nil {
+		f.cfg = &pb.WorkstationConfig{}
+	}
+	if f.cfg.Host == nil || f.cfg.Host.GetGceInstance() == nil {
+		f.cfg.Host = &pb.WorkstationConfig_Host{Config: &pb.WorkstationConfig_Host_GceInstance_{GceInstance: &pb.WorkstationConfig_Host_GceInstance{}}}
+	}
+	f.cfg.Host.GetGceInstance().Accelerators = req.GetWorkstationConfig().GetHost().GetGceInstance().GetAccelerators()
 	return nil
 }
 
@@ -250,7 +272,7 @@ func TestWorkstationConfigReconcile_ReleasesGPUWhenKCCUpdateFails(t *testing.T) 
 		spec      []wsv1alpha1.AcceleratorConfig
 		wantCalls []string
 	}{
-		{name: "GPU off, live T4, KCC update failed", live: liveT4Config(), kcc: updateFailedConfigObject(configExternalRef), wantCalls: []string{"GetConfig", "PatchConfigPosture"}},
+		{name: "GPU off, live T4, KCC update failed", live: liveT4Config(), kcc: updateFailedConfigObject(configExternalRef), wantCalls: []string{"GetConfig", "PatchConfigAccelerators"}},
 		{name: "GPU off, no live GPU", live: openAPIConfig(), kcc: updateFailedConfigObject(configExternalRef), wantCalls: []string{"GetConfig"}},
 		{name: "GPU still wanted", live: liveT4Config(), kcc: updateFailedConfigObject(configExternalRef), spec: []wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}}},
 		{name: "KCC not ready for another reason", live: liveT4Config(), kcc: readyConfigObject(configExternalRef, false)},
@@ -266,9 +288,16 @@ func TestWorkstationConfigReconcile_ReleasesGPUWhenKCCUpdateFails(t *testing.T) 
 			if res.RequeueAfter != kccWaitInterval || updated.Status.Phase != "Pending" {
 				t.Fatalf("result = %+v, phase = %q", res, updated.Status.Phase)
 			}
-			if api.count("PatchConfigPosture") == 1 {
-				if len(api.last.Accelerators) != 0 || len(api.cfg.GetHost().GetGceInstance().GetAccelerators()) != 0 {
-					t.Fatalf("GPU not released: patched %+v, live %+v", api.last.Accelerators, api.cfg.GetHost().GetGceInstance().GetAccelerators())
+			if api.count("PatchConfigPosture") != 0 {
+				t.Fatalf("full posture patched while KCC is not Ready: %v", api.calls)
+			}
+			if api.count("PatchConfigAccelerators") == 1 {
+				if len(api.lastAccelerators) != 0 || len(api.cfg.GetHost().GetGceInstance().GetAccelerators()) != 0 {
+					t.Fatalf("GPU not released: patched %+v, live %+v", api.lastAccelerators, api.cfg.GetHost().GetGceInstance().GetAccelerators())
+				}
+				// ssh and ports of the live config must be untouched.
+				if got := api.cfg.GetHost().GetGceInstance().GetDisableSsh(); got != tc.live.GetHost().GetGceInstance().GetDisableSsh() {
+					t.Fatalf("disableSsh changed to %v", got)
 				}
 			}
 		})
@@ -289,6 +318,9 @@ func TestWorkstationConfigReconcile_AddsGPU(t *testing.T) {
 	_, updated := reconcileConfig(t, r)
 	if api.count("PatchConfigPosture") != 1 || !metaConditionTrue(updated.Status.Conditions, ConditionPostureApplied) {
 		t.Fatalf("GPU read-back did not match: calls %v, conditions %+v", api.calls, updated.Status.Conditions)
+	}
+	if updated.Status.Posture == nil || !reflect.DeepEqual(updated.Status.Posture.Accelerators, []wsv1alpha1.AcceleratorConfig{{Type: "nvidia-tesla-t4", Count: 1}}) {
+		t.Fatalf("status.posture.accelerators = %+v", updated.Status.Posture)
 	}
 }
 

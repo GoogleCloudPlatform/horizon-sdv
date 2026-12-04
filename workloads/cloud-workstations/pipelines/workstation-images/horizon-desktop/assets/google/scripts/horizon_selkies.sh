@@ -36,7 +36,8 @@ main() {
   # registers with the loader. Without it Selkies would crash-loop on h264enc.
   local encoder="jpeg"
   if [[ -e /dev/nvidia0 ]]; then
-    if /sbin/ldconfig -p | grep -q 'libnvidia-encode\.so\.1'; then
+    # Not a pipe: grep -q exits early and ldconfig would get SIGPIPE under pipefail.
+    if grep -q 'libnvidia-encode\.so\.1' < <(/sbin/ldconfig -p); then
       encoder="h264enc"
     else
       log "warning: NVIDIA GPU present but libnvidia-encode.so.1 is not loadable; using jpeg."
