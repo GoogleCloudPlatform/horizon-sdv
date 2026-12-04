@@ -339,12 +339,19 @@ func TestRepoManifestURLMustBeHTTPS(t *testing.T) {
 }
 
 func TestChildProcessesAllowOnlyHTTPS(t *testing.T) {
-	a := &Agent{Cfg: Config{Kind: "repo"}}
+	r := &Agent{Cfg: Config{Kind: "repo"}}
+	if err := r.setupCredentials(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.env, "GIT_ALLOW_PROTOCOL=https:file") {
+		t.Fatalf("repo env %v", r.env)
+	}
+	a := &Agent{Cfg: Config{Kind: "git", GitURL: "https://git.example.com/r.git"}}
 	if err := a.setupCredentials(); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(a.env, "GIT_ALLOW_PROTOCOL=https") {
-		t.Fatalf("env %v", a.env)
+		t.Fatalf("git env %v", a.env)
 	}
 	t.Setenv("SM_CONTROLLER_TOKEN", "secret-token")
 	// The alias runs env(1) as a child of git, with the environment gitQuiet gives git.
