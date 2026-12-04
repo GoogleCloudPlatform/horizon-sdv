@@ -61,5 +61,15 @@ terraform {
       # HORIZON_VERSION_TF_EXTERNAL
       version = "2.4.2"
     }
+    random = {
+      source = "hashicorp/random"
+      # HORIZON_VERSION_TF_RANDOM
+      version = "3.9.1"
+    }
+    null = {
+      source = "hashicorp/null"
+      # HORIZON_VERSION_TF_NULL
+      version = "3.3.2"
+    }
   }
 }
