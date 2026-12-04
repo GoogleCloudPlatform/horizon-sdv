@@ -321,7 +321,7 @@ variable "sdv_cluster_maintenance_exclusions" {
 }
 
 variable "sdv_enable_network_policies" {
-  description = "Enable network policies for all workloads. When disabled, all network policies will be removed. Default is enabled."
+  description = "Enable network policies for all workloads. When disabled, they are removed, except policies that close an access gap, such as the one that limits the Module Manager API to the Developer Portal. Default is enabled."
   type        = bool
   default     = true
 }

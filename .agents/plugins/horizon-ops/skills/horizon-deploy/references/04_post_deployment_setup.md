@@ -122,9 +122,9 @@ Keycloak provides central IAM and SSO for all applications.
 > [!IMPORTANT]
 > **Why group assignment is mandatory and not automatic by default**:
 > By security design (Principle of Least Privilege), Keycloak provisions users (including `horizon-admin` and initial Google SSO users) with standard realm authentication, but does **not** grant cluster-wide admin/write rights across connected apps by default. Without explicit group membership:
-> - **Argo CD** assigns `role:readonly` (causing `permission denied: applications, sync`).
+> - **Argo CD** grants no role (`policy.default` is empty), so the user can sign in but sees no applications and every action is denied.
 > - **Jenkins** assigns view-only access.
-> - **Grafana** refuses login unless the user is in `administrators` (Admin) or `viewers` (Viewer). `developers` alone is not enough (`gitops/templates/grafana.yaml`: `role_attribute_strict: true`).
+> - **Grafana** refuses login unless the user is in `administrators` (Admin). `developers` and `viewers` are refused (`gitops/templates/grafana.yaml`: `role_attribute_strict: true`).
 >
 > Therefore, joining `administrators` is a required post-deployment step for any platform administrator.
 
@@ -138,7 +138,6 @@ Keycloak provides central IAM and SSO for all applications.
 | **Argo CD** | `administrators` | `role: admin` (Full GitOps cluster admin) |
 | **Headlamp** | `administrators` | `role: cluster-admin` (Full Kubernetes UI control) |
 | **Grafana** | `administrators` | Admin (Edit dashboards and datasources) |
-| | `viewers` | Viewer (Read-only monitoring) |
 | **MCP Registry** | `administrators` | Admin (Full UI & API to add/edit MCP servers & agents) |
 | | `viewers` | Viewer (View & execute MCP tools/agents) |
 
