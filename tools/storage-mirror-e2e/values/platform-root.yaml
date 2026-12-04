@@ -12,17 +12,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Minimal values to render the platform root chart (gitops/) for its NetworkPolicies only (run.sh platform_policies).
+# Values to render the platform root chart (gitops/) as Terraform sdv-gke-apps would: run.sh takes the platform
+# NetworkPolicies from it (platform_policies) and the module config from the module-manager Application
+# (render.py module-config), so the module sees the same MODULE_CONFIG keys as on GKE.
 spec: {source: {repoURL: https://x, targetRevision: main}}
 config:
   domain: d.example
-  projectID: proj
+  projectID: e2e-project
   region: europe-west1
-  zone: europe-west1-d
+  zone: e2e-zone
+  namespacePrefix: ""
+  isSubEnvironment: false
+  environmentName: e2e
   enableNetworkPolicies: true
+  storageLocation: europe-west1
+  storageMirror:
+    network: e2e-network
+  # kind node subnet (kubelet probe source IPs).
+  probeSourceCIDRs: ["172.18.0.0/16"]
   postjobs: {mtkconnect: i, mtkconnectkey: i, keycloak: i, keycloakmtkconnect: i, keycloakjenkins: i, keycloakargocd: i, keycloakheadlamp: i, keycloakgerrit: i, keycloakgrafana: i, keycloakMcpGatewayRegistry: i, keycloakArgoWorkflows: i, keycloakhorizonapi: i, grafana: i, gerrit: i}
   apps: {kccWebhookCertMonitor: i, horizonPortal: i, horizondevelopmentportal: i, gerritMcpServer: i, moduleManager: i, horizonApi: i}
-  containerImages: {kccWebhookCertMonitor: i, horizondevelopmentportal: i, gerritMcpServer: i, moduleManager: i, storageGcsModule: i, cloudWorkstationsModule: i, horizonApi: i}
-  nginx: {image: nginx, tag: "1"}
+  containerImages: {kccWebhookCertMonitor: i, horizondevelopmentportal: i, gerritMcpServer: i, moduleManager: i, storageGcsModule: i, cloudWorkstationsModule: i, horizonApi: i, storageMirrorModule: "storage-mirror-module-app:e2e", storageMirrorSync: "storage-mirror-sync:e2e"}
+  nginx: {image: nginx, tag: "1.31.2-alpine3.23"}
+  alpine: {image: alpine, tag: "3.24"}
   workloads: {android: {url: u, branch: b}}
 scm: {authMethod: app, type: github, repoUrl: https://x, branch: main, username: u, repoOwner: o, repoName: r}

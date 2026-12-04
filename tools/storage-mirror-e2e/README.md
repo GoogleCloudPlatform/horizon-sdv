@@ -62,6 +62,11 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 
 `render.py` applies test-only patches to the `helm template` output; nothing in the charts is test-specific.
 
+- The module `config` is not set by hand: the platform root chart (`gitops/`) is rendered with
+  `values/platform-root.yaml` (the keys Terraform `sdv-gke-apps` sets), and the `config` block of the rendered
+  `module-manager` Application (`gitops/templates/module-manager.yaml`, the MODULE_CONFIG Module Manager merges into
+  modules) is passed to the module chart. `render.py module-config` fails if `storageMirror.network`, the two
+  `containerImages.storageMirror*` images, `alpine` or `nginx` do not reach it.
 - The controller gets `TEST_NFS_SERVER` / `TEST_NFS_PATH`. With them it skips the Config Connector
   `FilestoreInstance` and creates the same static PVs and claims with an `nfs:` source
   (`internal/volume.PersistentVolumeTestNFS`). The variable is never set by the module chart.

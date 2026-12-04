@@ -75,11 +75,15 @@ preflight() {
   fi
 }
 
-# render NFS_IP: helm template of the module chart and its child chart, then the test-only patches.
+# render NFS_IP: helm template of the platform root chart (for MODULE_CONFIG and the NetworkPolicies), the module
+# chart with that MODULE_CONFIG and its child chart, then the test-only patches.
 render() {
   local nfs_ip=$1
   log "rendering charts (NFS server ${nfs_ip})"
-  "${HELM}" template storage-mirror "${MODULE_CHART}" -f "${HERE}/values/storage-mirror.yaml" >"${RENDER}/module-raw.yaml"
+  "${HELM}" template platform "${REPO_ROOT}/gitops" -f "${HERE}/values/platform-root.yaml" >"${RENDER}/platform-raw.yaml"
+  python3 "${HERE}/render.py" module-config "${RENDER}/platform-raw.yaml" "${RENDER}/module-config.yaml"
+  "${HELM}" template storage-mirror "${MODULE_CHART}" -f "${HERE}/values/storage-mirror.yaml" -f "${RENDER}/module-config.yaml" \
+    >"${RENDER}/module-raw.yaml"
   python3 "${HERE}/render.py" child-values "${RENDER}/module-raw.yaml" "${RENDER}/child-values.yaml"
   "${HELM}" template storage-mirror-argo-workflows "${MODULE_CHART}/argo-workflows" -f "${RENDER}/child-values.yaml" >"${RENDER}/workflows-raw.yaml"
   python3 "${HERE}/render.py" module "${RENDER}/module-raw.yaml" "${RENDER}/module.yaml" --nfs-server "${nfs_ip}"
@@ -183,17 +187,16 @@ install_argo() {
 }
 
 # platform_policies applies the platform's own NetworkPolicies for the namespaces the module uses, rendered from the
-# root chart, plus manifests/harness-policies.yaml for the kind differences.
+# root chart (render), plus manifests/harness-policies.yaml for the kind differences.
 PLATFORM_POLICY_NAMESPACES="horizon workflows argo-events jenkins"
 platform_policies() {
   log "applying platform NetworkPolicies (${PLATFORM_POLICY_NAMESPACES})"
-  "${HELM}" template platform "${REPO_ROOT}/gitops" -f "${HERE}/values/platform-root.yaml" \
-    | python3 -c "import sys,yaml
+  python3 -c "import sys,yaml
 keep = set('${PLATFORM_POLICY_NAMESPACES}'.split())
 docs = [d for d in yaml.safe_load_all(sys.stdin) if d and d.get('kind') == 'NetworkPolicy' and d['metadata'].get('namespace') in keep]
 for d in docs:
     d['metadata'].pop('annotations', None)
-yaml.safe_dump_all(docs, sys.stdout, sort_keys=False)" >"${RENDER}/platform-policies.yaml"
+yaml.safe_dump_all(docs, sys.stdout, sort_keys=False)" <"${RENDER}/platform-raw.yaml" >"${RENDER}/platform-policies.yaml"
   k apply -f "${RENDER}/platform-policies.yaml"
   k apply -f "${HERE}/manifests/harness-policies.yaml"
 }
