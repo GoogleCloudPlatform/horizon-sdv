@@ -13,20 +13,9 @@
 # limitations under the License.
 
 # Values for gitops/modules/storage-mirror-module and its argo-workflows child chart in the kind harness.
+# No config here: like Module Manager, run.sh passes the config block of the rendered module-manager Application
+# (values/platform-root.yaml through gitops/templates/module-manager.yaml; render.py module-config).
 moduleName: storage-mirror
-config:
-  namespacePrefix: ""
-  projectID: e2e-project
-  zone: e2e-zone
-  isSubEnvironment: false
-  # kindnet does not enforce NetworkPolicy; rendering them still exercises the templates.
-  enableNetworkPolicies: true
-  probeSourceCIDRs: ["172.18.0.0/16"]
-  storageMirror:
-    network: e2e-network
-  containerImages:
-    storageMirrorModule: storage-mirror-module-app:e2e
-    storageMirrorSync: storage-mirror-sync:e2e
 mirror:
   volume:
     capacityGb: 1024

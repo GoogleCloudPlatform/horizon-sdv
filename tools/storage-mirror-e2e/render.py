@@ -22,7 +22,10 @@ Test-only changes, nothing here is used by the platform:
     (images are loaded with `kind load`);
   * WorkflowTemplate containers: GIT_SSL_NO_VERIFY=true (the e2e Gitea uses a self-signed certificate).
 
-usage: render.py module|workflows IN.yaml OUT.yaml [--nfs-server IP]
+module-config extracts the MODULE_CONFIG Module Manager would merge into the module (the config block of the
+rendered module-manager Application) and fails if a key the module needs is missing or empty.
+
+usage: render.py module|workflows|child-values|module-config IN.yaml OUT.yaml [--nfs-server IP]
 """
 
 import argparse
@@ -69,9 +72,36 @@ def child_values(docs):
     sys.exit("child Application not found in the module chart output")
 
 
+# MODULE_CONFIG keys the storage-mirror chart reads that Terraform sets only on the root Application.
+MODULE_CONFIG_REQUIRED = [
+    ("storageMirror", "network"),
+    ("containerImages", "storageMirrorModule"),
+    ("containerImages", "storageMirrorSync"),
+    ("alpine", "image"),
+    ("alpine", "tag"),
+    ("nginx", "image"),
+    ("nginx", "tag"),
+]
+
+
+def module_config(docs):
+    """The config block gitops/templates/module-manager.yaml hands to Module Manager (MODULE_CONFIG)."""
+    for d in docs:
+        if d.get("kind") == "Application" and d["metadata"]["name"].endswith("module-manager"):
+            cfg = yaml.safe_load(d["spec"]["source"]["helm"]["values"])["config"]
+            for path in MODULE_CONFIG_REQUIRED:
+                v = cfg
+                for k in path:
+                    v = (v or {}).get(k)
+                if not v:
+                    sys.exit(f"MODULE_CONFIG {'.'.join(path)} is missing or empty in the module-manager Application")
+            return {"config": cfg}
+    sys.exit("module-manager Application not found in the platform chart output")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("chart", choices=["module", "workflows", "child-values"])
+    ap.add_argument("chart", choices=["module", "workflows", "child-values", "module-config"])
     ap.add_argument("src")
     ap.add_argument("dst")
     ap.add_argument("--nfs-server", default="")
@@ -82,6 +112,11 @@ def main():
         with open(a.dst, "w") as f:
             f.write(child_values(docs))
         print(f"{a.dst}: child chart values")
+        return
+    if a.chart == "module-config":
+        with open(a.dst, "w") as f:
+            yaml.safe_dump(module_config(docs), f, sort_keys=False)
+        print(f"{a.dst}: MODULE_CONFIG from the module-manager Application")
         return
     docs = patch_module(docs, a.nfs_server) if a.chart == "module" else patch_workflows(docs)
     with open(a.dst, "w") as f:
