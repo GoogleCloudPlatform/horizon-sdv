@@ -149,3 +149,15 @@ func TestOpenAPIDocumentsMirrorPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestMirrorProxyHidesUpstreamServerErrors(t *testing.T) {
+	t.Parallel()
+	s := mirrorServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"etcdserver: internal detail"}`, http.StatusInternalServerError)
+	}), true, "")
+	rec := httptest.NewRecorder()
+	s.handleMirrorProxy(rec, httptest.NewRequest("GET", "/v1/storage-mirror/volume", nil), &auth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/volume"))
+	if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "etcdserver") {
+		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+	}
+}
