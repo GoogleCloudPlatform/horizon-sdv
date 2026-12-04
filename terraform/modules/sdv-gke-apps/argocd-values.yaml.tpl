@@ -135,7 +135,7 @@ configs:
         end
       end
       return hs
-  # policy.csv + scopes: keep identical to keycloak-post-argocd/configure.sh (POLICY_CSV + rbac-cm patch).
+  # policy.csv + policy.default + scopes: keep identical to keycloak-post-argocd/configure.sh (POLICY_CSV + rbac-cm patch).
   # Why here: argo-helm resets argocd-rbac-cm on upgrade if omitted. scopes '[roles]' matches Keycloak JWT roles claim; `list` lines satisfy Argo CD 3.x UI list APIs.
   rbac:
     policy.default: ""

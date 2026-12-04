@@ -98,6 +98,10 @@ spec:
             name_attribute_path: name
             email_attribute_path: email
             role_attribute_strict: true
+        # Mirror role_attribute_path via env so upgrades apply on existing clusters
+        # despite RespectIgnoreDifferences=true ignoring .data["grafana.ini"].
+        env:
+          GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(roles[*], 'administrators') && 'Admin'"
         assertNoLeakedSecrets: false
   destination:
     server: https://kubernetes.default.svc
