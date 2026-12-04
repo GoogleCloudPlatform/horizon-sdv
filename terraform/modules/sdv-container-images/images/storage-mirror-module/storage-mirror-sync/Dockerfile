@@ -30,6 +30,7 @@ FROM --platform=linux/amd64 debian:12-slim
 
 # repo needs python3; gnupg verifies the repo launcher signature (same key as the Jenkins mirror image).
 RUN apt-get update -y && \
+    apt-get upgrade -y && \
     apt-get install -y --no-install-recommends ca-certificates curl git git-lfs gnupg python3 && \
     export REPO=$(mktemp /tmp/repo.XXXXXXXXX) && \
     curl -fsSL -o ${REPO} https://storage.googleapis.com/git-repo-downloads/repo && \

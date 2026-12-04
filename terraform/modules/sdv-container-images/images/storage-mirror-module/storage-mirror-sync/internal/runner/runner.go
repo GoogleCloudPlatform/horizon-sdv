@@ -62,6 +62,18 @@ var userinfoRe = regexp.MustCompile(`(https?://)[^/@\s:]+(:[^/@\s]*)?@`)
 // Mask removes credentials from URLs in text.
 func Mask(s string) string { return userinfoRe.ReplaceAllString(s, "${1}***@") }
 
+// ChildEnv is the environment of a child process: the agent's own without SM_CONTROLLER_* (controller URL, CA file
+// and token are for the agent only), plus extra.
+func ChildEnv(extra ...string) []string {
+	var env []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "SM_CONTROLLER_") {
+			env = append(env, e)
+		}
+	}
+	return append(env, extra...)
+}
+
 // Run executes name with args.
 func Run(ctx context.Context, opts Options, name string, args ...string) (Result, error) {
 	if opts.Grace == 0 {
@@ -79,7 +91,7 @@ func Run(ctx context.Context, opts Options, name string, args ...string) (Result
 	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir = opts.Dir
-	cmd.Env = append(os.Environ(), opts.Env...)
+	cmd.Env = ChildEnv(opts.Env...)
 	fmt.Fprintf(out, "+ %s %s\n", name, Mask(strings.Join(args, " ")))
 
 	var reader io.Reader

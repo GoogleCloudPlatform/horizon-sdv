@@ -22,6 +22,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -47,7 +48,13 @@ func main() {
 		RunID:            cfg.RunID,
 		Mirror:           cfg.Mirror,
 		ArgoProgressFile: cfg.ArgoProgressFile,
-		HTTP:             report.NewHTTPClient(cfg.ControllerCAFile),
+	}
+	if hc, err := report.NewHTTPClient(cfg.ControllerCAFile); err != nil {
+		// Progress and catalog reports are best effort: the run goes on, without talking to the controller.
+		log.Printf("warning: %v; progress and catalog reports to the controller are disabled for this run", err)
+		rep.ControllerURL = ""
+	} else {
+		rep.HTTP = hc
 	}
 	if cfg.Directory != "" && mirror.ValidateDirectory(cfg.Directory) == nil {
 		rep.SnapshotFile = filepath.Join(cfg.Root(), ".storage-mirror", "progress", cfg.Directory+".json")

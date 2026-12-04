@@ -196,6 +196,9 @@ func (c *Config) ApplyDefaults(entry map[string]string) error {
 		if c.ManifestURL == "" || c.ManifestRef == "" {
 			return fmt.Errorf("repo mirror needs manifestUrl and manifestRef")
 		}
+		if !strings.HasPrefix(c.ManifestURL, "https://") && !(c.allowLocalURLs && strings.HasPrefix(c.ManifestURL, "file://")) {
+			return fmt.Errorf("repo mirror needs an https:// manifestUrl")
+		}
 	case "git":
 		if len(c.GitBranches) == 0 {
 			c.GitBranches = c.DefaultGitBranches
