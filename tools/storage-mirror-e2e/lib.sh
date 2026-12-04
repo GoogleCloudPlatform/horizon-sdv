@@ -55,6 +55,7 @@ wait_for() {
 
 RESULTS=()
 pass() { RESULTS+=("PASS  $*"); log "PASS: $*"; }
+# shellcheck disable=SC2034  # FAILED is read by run.sh after it sources this file
 fail() { RESULTS+=("FAIL  $*"); log "FAIL: $*"; FAILED=1; }
 skip() { RESULTS+=("SKIP  $*"); log "SKIP: $*"; }
 check() {

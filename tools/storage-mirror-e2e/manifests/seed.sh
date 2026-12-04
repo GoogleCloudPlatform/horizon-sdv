@@ -23,7 +23,8 @@ set -euo pipefail
 BASE="https://${GITEA_USER}:${GITEA_PASSWORD}@gitea.e2e.svc.cluster.local:3000/${GITEA_USER}"
 PUBLIC="https://gitea.e2e.svc.cluster.local:3000/${GITEA_USER}"
 export GIT_SSL_NO_VERIFY=true GIT_TERMINAL_PROMPT=0
-export HOME="$(mktemp -d)"
+HOME="$(mktemp -d)"
+export HOME
 git config --global user.email e2e@example.com
 git config --global user.name e2e
 git config --global init.defaultBranch main
