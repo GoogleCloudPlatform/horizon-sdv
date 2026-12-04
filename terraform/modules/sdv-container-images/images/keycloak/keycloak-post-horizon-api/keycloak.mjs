@@ -54,7 +54,7 @@ const HORIZON_API_CLIENT_SCOPE = 'horizon-api';
 
 // Clients whose tokens are meant for Horizon API. Tokens issued to any other client
 // do not get the horizon-api audience or the resource_access.horizon-api.roles claim.
-const horizonApiTokenClients = ['horizon-api', 'horizon-dev-portal', 'horizon-api-ci'];
+const horizonApiAudienceClients = ['horizon-api', 'horizon-dev-portal', 'horizon-api-ci'];
 
 // The realm "roles" scope flattens every client's roles into one "roles" claim (see
 // keycloak-post/keycloak.mjs). Other clients also define an admin role there, so
@@ -380,7 +380,7 @@ async function ensureHorizonApiClientScope() {
 }
 
 async function attachHorizonApiClientScope(scope) {
-  for (const clientId of horizonApiTokenClients) {
+  for (const clientId of horizonApiAudienceClients) {
     const client = await findClient(clientId);
     const defaults = await keycloakAdmin.clients.listDefaultClientScopes({ id: client.id });
     if (defaults.some((s) => s.id === scope.id)) {
