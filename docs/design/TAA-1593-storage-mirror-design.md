@@ -1143,6 +1143,21 @@ Bucket CR details:
   2. `StorageMirrorConfig` must be named `default`.
   3. On `StorageMirror` in `horizon`: `spec.git.url` must start with `https://`, and `spec.directory` must not contain
      `/` or `..`.
+  4. Pods in `{prefix}workflows` with `serviceAccountName == 'storage-mirror-sync'` may mount only Secrets named
+     `storage-mirror-git-*` and the API CA Secret. The credentials Secret name is a workflow parameter, so this is what
+     stops a run posted directly to the webhook from mounting another Secret. The templates pick the credentials step
+     on a boolean parameter `useGitCredentials` that the controller sets, not on the Secret name.
+- **Direct webhook posts (accepted risk, decided 2026-12-04).** The Sensors listen on the shared, unauthenticated
+  webhook EventSource. Pods that NetworkPolicy lets reach it (`{prefix}argo-events`, `{prefix}horizon-api`, the
+  controller; every pod when NetworkPolicies are off) can start the storage-mirror templates, including a purge,
+  without the admin role. A Sensor filter cannot check a secret at runtime, and a module-owned EventSource with
+  `authSecret` would be a new platform pattern, so the first release accepts and documents this. Follow-up: the
+  controller creates the Workflows itself and the Sensors go.
+- **Sync agent hardening.** `repo` and `git` children do not inherit `SM_CONTROLLER_*` (controller token, URL, CA path)
+  and may use only `https` (`GIT_ALLOW_PROTOCOL`; repo mirrors also `file`, which the `repo` launcher needs for its
+  local `clone.bundle`). Manifest URLs must start with `https://`, like git URLs. The agent trusts only the module CA
+  for controller reports; if the CA file is missing it logs a warning and sends no reports for that run, because
+  progress is best effort and failing a multi-hour sync on it would be worse.
 - **NetworkPolicy:**
   - Controller ingress: `:8080` from the node CIDRs (`config.probeSourceCIDRs`); `:8443` from `{prefix}horizon-api`
     and from `{prefix}workflows` pods labelled `horizon-sdv.io/storage-mirror-api-client: "true"`.
@@ -1173,7 +1188,9 @@ under directory `X` is used in Jenkins with `AOSP_MIRROR_DIR_NAME=X`.
 ### 14.2 Argo `aaos_builder` Helm chart (new)
 
 - `values.yaml`: `aospMirror: { enabled: false, claimName: storage-mirror-ro, mountPath: /mnt/mirror-filestore-pvc,
-  rootSubdir: horizon-mirrors }`, plus `spec.useLocalAospMirror: "false"` and `spec.aospMirrorDirName: ""`.
+  rootSubdir: horizon-mirrors }`, plus `spec.useLocalAospMirror: "false"` and `spec.aospMirrorDirName: "none"` (a "not set" sentinel: a non-empty
+  default keeps the parameter optional for Horizon API submits, the init step rejects `none` when the mirror is used,
+  and no environment-specific directory is guessed).
 - `workflowtemplates.yaml`: **append** the parameters `useLocalAospMirror` and `aospMirrorDirName` after `aiReviewRuntime`
   (positional `sensors.yaml` constraint, `:115-117`), and add the matching sensor mappings at the new indexes. When
   `aospMirror.enabled`, add the volume `aosp-mirror` (`persistentVolumeClaim.claimName: storage-mirror-ro, readOnly:
