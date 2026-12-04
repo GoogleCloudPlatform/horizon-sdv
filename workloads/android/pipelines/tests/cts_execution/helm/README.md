@@ -30,7 +30,7 @@ Shared with CVD Launcher:
 |-----------|--------|
 | **`instanceTemplateName`** | GCE template name in GCP; run **`cf-instance-template-x86`** or **`-arm64`** first. |
 | **`cuttlefishDownloadUrl`** | Folder with `cvd-host_package.tar.gz` and image zip (required for full run). |
-| **`androidVersion`** | Selects **`/opt/android-cts_<ver>`** via runtime symlink (default `15`); CTS harness must be baked on the instance template (CF publish). |
+| **`androidVersion`** | Selects **`/opt/android-cts_<ver>`** via runtime symlink (default `17`); CTS harness must be baked on the instance template (CF publish). |
 | **`ctsTestplan`**, **`ctsModule`**, **`ctsRetryStrategy`**, **`ctsTimeout`** | Tradefed invocation (Jenkins parity). |
 | **`numInstances`** | Cuttlefish instances (= **`SHARD_COUNT`** on guest). |
 | **`mtkConnectEnable`** | When `true`, MTK before CTS (needs workflows MTK secret). |
@@ -92,8 +92,8 @@ helm template cts-test workloads/android/pipelines/tests/cts_execution/helm \
 argo submit --from workflowtemplate/cts-execution-on-gce -n <prefix>workflows \
   -p instanceTemplateName=instance-template-cuttlefish-vm-main \
   -p cuttlefishDownloadUrl='gs://<bucket>/path/to/cvd-artifacts/' \
-  -p androidVersion=15 \
-  -p ctsTestplan=cts-system-virtual \
+  -p androidVersion=17 \
+  -p ctsTestplan=cts-virtual-device-stable \
   -p enableGeminiAiAssistant=false
 ```
 
