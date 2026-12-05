@@ -23,6 +23,64 @@
 #   - DATABASE is used consistently; the Jenkins job listed schedules against
 #     the supplied name but described them against one derived from the last
 #     backup it happened to find
+#
+# abfs-spanner-backup-schedule lists schedules (DETAILS only).
+# abfs-spanner-backup-schedule-manage creates, updates or deletes one schedule.
+
+{{- define "abfs-spanner.backupSchedulePreamble" -}}
+# Values typed into the Portal can carry stray spaces: a pasted
+# " 172800" reached gcloud as " 172800s" and UPDATE failed.
+trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+ACTION="$(trim "${ACTION}")"
+# Accept 'delete' or 'Delete' as DELETE.
+ACTION="${ACTION^^}"
+SCHEDULE_ID="$(trim "${SCHEDULE_ID}")"
+CRON="$(trim "${CRON}")"
+RETENTION_DURATION="$(trim "${RETENTION_DURATION}")"
+CONFIRM="$(trim "${CONFIRM}")"
+
+# Run gcloud and stop on failure with what was being done and gcloud's
+# own error, so a permission error is not reported as a missing
+# instance and nothing after it assumes success. stdout is passed
+# through for the callers that read it.
+GCLOUD_ERR="$(mktemp)"
+gcloud_or_fail() {
+  local what="$1" rc=0
+  shift
+  gcloud "$@" 2>"${GCLOUD_ERR}" || rc=$?
+  if (( rc != 0 )); then
+    echo "ERROR: cannot ${what} (gcloud exit ${rc}):" >&2
+    cat "${GCLOUD_ERR}" >&2
+    exit "${rc}"
+  fi
+  cat "${GCLOUD_ERR}" >&2
+}
+
+gcloud_or_fail "set project ${PROJECT_ID}" config set project "${PROJECT_ID}" --quiet
+
+# The instance and database must exist before anything is scheduled
+# against them; abfs-data-module creates both.
+gcloud_or_fail "read Spanner instance ${SPANNER_INSTANCE} in ${PROJECT_ID} (if NOT_FOUND, enable abfs-data first)" \
+  spanner instances describe "${SPANNER_INSTANCE}" >/dev/null
+gcloud_or_fail "read database ${DATABASE} in instance ${SPANNER_INSTANCE}" \
+  spanner databases describe "${DATABASE}" --instance="${SPANNER_INSTANCE}" >/dev/null
+
+require_schedule_id() {
+  if [[ -z "${SCHEDULE_ID}" ]]; then
+    echo "ERROR: backupScheduleId is required for ${ACTION}" >&2
+    exit 1
+  fi
+}
+
+# The 's' suffix is added below; '3d' or '78s' would reach gcloud
+# as '3ds' or '78ss'.
+require_retention_seconds() {
+  if [[ ! "${RETENTION_DURATION}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: retentionDuration must be a number of seconds, got '${RETENTION_DURATION}'" >&2
+    exit 1
+  fi
+}
+{{- end }}
 
 {{- if .Values.mainEnv }}
 apiVersion: argoproj.io/v1alpha1
@@ -36,17 +94,108 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    workflows.argoproj.io/description: "List Cloud Spanner backup schedules for the ABFS database. Creating, updating or deleting a schedule is abfs-spanner-backup-schedule-manage."
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Lists backup schedules for the shared ABFS Spanner database."
+spec:
+  entrypoint: backup-schedule
+  serviceAccountName: {{ .Values.jobServiceAccountName }}
+  arguments:
+    parameters:
+      - name: backupScheduleId
+        value: ""
+        description: "Schedule identifier. Leave empty to list every schedule; set it to describe one schedule."
+  templates:
+    - name: backup-schedule
+      inputs:
+        parameters:
+          - name: backupScheduleId
+            value: "{{ "{{workflow.parameters.backupScheduleId}}" }}"
+      container:
+        image: {{ required "cloudSdkImage is set by the abfs-data-module Application" .Values.cloudSdkImage | quote }}
+        imagePullPolicy: IfNotPresent
+        env:
+          - name: PROJECT_ID
+            value: {{ .Values.projectID | quote }}
+          - name: SPANNER_INSTANCE
+            value: {{ .Values.spanner.instanceId | quote }}
+          - name: DATABASE
+            value: {{ .Values.spanner.databaseId | quote }}
+          - name: ACTION
+            value: DETAILS
+          - name: SCHEDULE_ID
+            value: "{{ "{{inputs.parameters.backupScheduleId}}" }}"
+          - name: CRON
+            value: ""
+          - name: RETENTION_DURATION
+            value: ""
+          - name: CONFIRM
+            value: ""
+        command: [bash, -euo, pipefail, -c]
+        args:
+          - |
+            set -euo pipefail
+{{ include "abfs-spanner.backupSchedulePreamble" . | nindent 12 }}
+            case "${ACTION}" in
+              DETAILS)
+                if [[ -n "${SCHEDULE_ID}" ]]; then
+                  schedules="${SCHEDULE_ID}"
+                else
+                  schedules="$(gcloud_or_fail "list backup schedules on ${SPANNER_INSTANCE}/${DATABASE}" \
+                    spanner backup-schedules list \
+                    --instance="${SPANNER_INSTANCE}" --database="${DATABASE}" \
+                    --format='value(name)')"
+                fi
+                if [[ -z "${schedules}" ]]; then
+                  echo "No backup schedules on ${SPANNER_INSTANCE}/${DATABASE}"
+                  exit 0
+                fi
+                while IFS= read -r schedule; do
+                  [[ -z "${schedule}" ]] && continue
+                  # Describe outside echo: inside "$(...)" a failed describe (an
+                  # unknown ID) was swallowed and DETAILS still succeeded.
+                  details="$(gcloud_or_fail "read backup schedule ${schedule} on ${SPANNER_INSTANCE}/${DATABASE}" \
+                    spanner backup-schedules describe "${schedule}" \
+                    --instance="${SPANNER_INSTANCE}" --database="${DATABASE}" \
+                    --format='value(spec.cronSpec.text,retentionDuration)')"
+                  IFS=$'\t' read -r schedule_cron schedule_retention <<< "${details}"
+                  echo "Backup schedule: ${schedule}"
+                  echo "  cron:      ${schedule_cron}"
+                  echo "  retention: ${schedule_retention}"
+                done <<< "${schedules}"
+                ;;
+
+              *)
+                echo "ERROR: abfs-spanner-backup-schedule only lists schedules. Use abfs-spanner-backup-schedule-manage to create, update or delete one." >&2
+                exit 1
+                ;;
+            esac
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: abfs-spanner-backup-schedule-manage
+  namespace: {{ .Values.workflowNamespace }}
+  labels:
+    app.kubernetes.io/name: abfs-spanner-backup-schedule-manage
+    horizon-sdv.io/module: abfs-data
+    horizon-sdv.io/expose: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+    workflows.argoproj.io/description: "Create, update or delete a Cloud Spanner backup schedule for the ABFS database. Listing schedules is abfs-spanner-backup-schedule."
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Changes backups of the shared ABFS Spanner database."
 spec:
   entrypoint: backup-schedule
   serviceAccountName: {{ .Values.jobServiceAccountName }}
   arguments:
     parameters:
       - name: backupScheduleAction
-        value: DETAILS
-        description: "DETAILS, CREATE, UPDATE or DELETE."
+        value: ""
+        description: "CREATE, UPDATE or DELETE."
       - name: backupScheduleId
         value: ""
-        description: "Schedule identifier. Leave empty for DETAILS to list every schedule; required otherwise."
+        description: "Schedule identifier. Required."
       - name: cron
         value: "0 23 * * *"
         description: "Backup schedule in crontab format. CREATE and UPDATE only. Default is daily at 23:00."
@@ -55,7 +204,7 @@ spec:
         description: "Retention in seconds. CREATE and UPDATE only. Default is 7 days."
       - name: confirm
         value: "no"
-        description: "Type yes to delete the backup schedule. Ignored by DETAILS, CREATE and UPDATE."
+        description: "Type yes to delete the backup schedule. Ignored by CREATE and UPDATE."
   templates:
     - name: backup-schedule
       inputs:
@@ -94,89 +243,8 @@ spec:
         args:
           - |
             set -euo pipefail
-
-            # Values typed into the Portal can carry stray spaces: a pasted
-            # " 172800" reached gcloud as " 172800s" and UPDATE failed.
-            trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
-            ACTION="$(trim "${ACTION}")"
-            # Accept 'delete' or 'Delete' as DELETE.
-            ACTION="${ACTION^^}"
-            SCHEDULE_ID="$(trim "${SCHEDULE_ID}")"
-            CRON="$(trim "${CRON}")"
-            RETENTION_DURATION="$(trim "${RETENTION_DURATION}")"
-            CONFIRM="$(trim "${CONFIRM}")"
-
-            # Run gcloud and stop on failure with what was being done and gcloud's
-            # own error, so a permission error is not reported as a missing
-            # instance and nothing after it assumes success. stdout is passed
-            # through for the callers that read it.
-            GCLOUD_ERR="$(mktemp)"
-            gcloud_or_fail() {
-              local what="$1" rc=0
-              shift
-              gcloud "$@" 2>"${GCLOUD_ERR}" || rc=$?
-              if (( rc != 0 )); then
-                echo "ERROR: cannot ${what} (gcloud exit ${rc}):" >&2
-                cat "${GCLOUD_ERR}" >&2
-                exit "${rc}"
-              fi
-              cat "${GCLOUD_ERR}" >&2
-            }
-
-            gcloud_or_fail "set project ${PROJECT_ID}" config set project "${PROJECT_ID}" --quiet
-
-            # The instance and database must exist before anything is scheduled
-            # against them; abfs-data-module creates both.
-            gcloud_or_fail "read Spanner instance ${SPANNER_INSTANCE} in ${PROJECT_ID} (if NOT_FOUND, enable abfs-data first)" \
-              spanner instances describe "${SPANNER_INSTANCE}" >/dev/null
-            gcloud_or_fail "read database ${DATABASE} in instance ${SPANNER_INSTANCE}" \
-              spanner databases describe "${DATABASE}" --instance="${SPANNER_INSTANCE}" >/dev/null
-
-            require_schedule_id() {
-              if [[ -z "${SCHEDULE_ID}" ]]; then
-                echo "ERROR: backupScheduleId is required for ${ACTION}" >&2
-                exit 1
-              fi
-            }
-
-            # The 's' suffix is added below; '3d' or '78s' would reach gcloud
-            # as '3ds' or '78ss'.
-            require_retention_seconds() {
-              if [[ ! "${RETENTION_DURATION}" =~ ^[0-9]+$ ]]; then
-                echo "ERROR: retentionDuration must be a number of seconds, got '${RETENTION_DURATION}'" >&2
-                exit 1
-              fi
-            }
-
+{{ include "abfs-spanner.backupSchedulePreamble" . | nindent 12 }}
             case "${ACTION}" in
-              DETAILS)
-                if [[ -n "${SCHEDULE_ID}" ]]; then
-                  schedules="${SCHEDULE_ID}"
-                else
-                  schedules="$(gcloud_or_fail "list backup schedules on ${SPANNER_INSTANCE}/${DATABASE}" \
-                    spanner backup-schedules list \
-                    --instance="${SPANNER_INSTANCE}" --database="${DATABASE}" \
-                    --format='value(name)')"
-                fi
-                if [[ -z "${schedules}" ]]; then
-                  echo "No backup schedules on ${SPANNER_INSTANCE}/${DATABASE}"
-                  exit 0
-                fi
-                while IFS= read -r schedule; do
-                  [[ -z "${schedule}" ]] && continue
-                  # Describe outside echo: inside "$(...)" a failed describe (an
-                  # unknown ID) was swallowed and DETAILS still succeeded.
-                  details="$(gcloud_or_fail "read backup schedule ${schedule} on ${SPANNER_INSTANCE}/${DATABASE}" \
-                    spanner backup-schedules describe "${schedule}" \
-                    --instance="${SPANNER_INSTANCE}" --database="${DATABASE}" \
-                    --format='value(spec.cronSpec.text,retentionDuration)')"
-                  IFS=$'\t' read -r schedule_cron schedule_retention <<< "${details}"
-                  echo "Backup schedule: ${schedule}"
-                  echo "  cron:      ${schedule_cron}"
-                  echo "  retention: ${schedule_retention}"
-                done <<< "${schedules}"
-                ;;
-
               CREATE)
                 require_schedule_id
                 require_retention_seconds
@@ -219,7 +287,7 @@ spec:
                 ;;
 
               *)
-                echo "ERROR: unsupported backupScheduleAction '${ACTION}' (DETAILS, CREATE, UPDATE, DELETE)" >&2
+                echo "ERROR: unsupported backupScheduleAction '${ACTION}' (CREATE, UPDATE, DELETE). Use abfs-spanner-backup-schedule to list schedules." >&2
                 exit 1
                 ;;
             esac

@@ -29,6 +29,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Changes or deletes a workstation configuration shared by all users."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
@@ -111,6 +113,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Changes or deletes a workstation configuration shared by all users."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
@@ -197,6 +201,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Changes or deletes a workstation configuration shared by all users."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
@@ -278,6 +284,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Read-only."
 spec:
   entrypoint: get-config
   serviceAccountName: workflow-executor
@@ -319,6 +327,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Read-only."
 spec:
   entrypoint: list-configs
   serviceAccountName: workflow-executor
@@ -365,6 +375,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Read-only."
 spec:
   entrypoint: list-workstations-by-config
   serviceAccountName: workflow-executor

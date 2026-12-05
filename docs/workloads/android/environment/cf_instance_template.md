@@ -188,7 +188,7 @@ The **`cf-instance-template`** chart therefore gates CCC behind Helm value **`kc
 
 The hook uses a long **`argocd.argoproj.io/hook-timeout`** so slow KCC deletes are less likely to abort mid-uninstall. No manual **`kubectl`** is required when uninstall goes through this path.
 
-**Developer Portal / Module Manager:** After the child **`workloads-android`** Argo **`Application`** CR is gone, Module Manager also deletes **all** `ComputeInstanceTemplate` CRs in **`{namespacePrefix}workflows`** and waits for **`ConfigConnectorContext`** to be absent if one remains (covers stuck uninstalls, leftover CCC from older releases, and paths where PreDelete never ran). **Packer** zonal **`packer-*`** disks are **not** part of that teardown—see [Module disable vs Packer disks](#module-disable-vs-packer-disks-not-removed-by-disable). **Global disk images** in GCP are also **not** removed by disable alone; optionally run the CF pipeline **delete** path (**`DELETE=true`** / **`delete=true`**) while **`workloads-android`** is still **enabled** if you want those images removed before disable (same subsection).
+**Developer Portal / Module Manager:** After the child **`workloads-android`** Argo **`Application`** CR is gone, Module Manager also deletes **all** `ComputeInstanceTemplate` CRs in **`{namespacePrefix}workflows`** and waits for **`ConfigConnectorContext`** to be absent if one remains (covers stuck uninstalls, leftover CCC from older releases, and paths where PreDelete never ran). **Packer** zonal **`packer-*`** disks are **not** part of that teardown—see [Module disable vs Packer disks](#module-disable-vs-packer-disks-not-removed-by-disable). **Global disk images** in GCP are also **not** removed by disable alone; optionally run **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** (Jenkins: **`DELETE=true`**) while **`workloads-android`** is still **enabled** if you want those images removed before disable (same subsection).
 
 **Prefixed child Application (`{prefix}workloads-android`):** GitOps sets **`spec.syncPolicy.automated.selfHeal: false`** (with **`prune: true`**) so Argo does not start a **repair sync** while the Application is still **Deleting** under **`resources-finalizer.argocd.argoproj.io`**—a common wedge after **disable → enable → pipeline → disable** when empty **`automated: {}`** let version-dependent defaults treat drift during prune as “fix me,” surfacing as **Deleting → Sync** and stuck. Module Manager still clears **`automated`** entirely before deleting the child; parent **`mod-*`** Applications use the same explicit flags when created.
 
@@ -211,8 +211,8 @@ The hook uses a long **`argocd.argoproj.io/hook-timeout`** so slow KCC deletes a
 | Channel | What to set | Then |
 |---------|-------------|------|
 | **Jenkins** | **`DELETE=true`** (and **`ANDROID_CUTTLEFISH_REVISION`** / **`CUTTLEFISH_INSTANCE_NAME`** matching the template to remove; **`UPDATE_SSH_AUTHORIZED_KEYS=false`**) | **Build** and wait for success. |
-| **Argo Workflows** | Submit **`cf-instance-template-x86`** or **`cf-instance-template-arm64`** with **`delete=true`** and matching parameters | Wait for **Succeeded**. |
-| **Portal** | Submit the same CF workflow with **delete** turned **on** | Wait for completion. |
+| **Argo Workflows** | Submit **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** with the revision and instance name that were used to create the template | Wait for **Succeeded**. |
+| **Portal** | Submit **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** | Wait for completion. |
 
 Run **x86** and **arm64** (and any custom **`CUTTLEFISH_INSTANCE_NAME`**) jobs separately if you published multiple images. After these runs, **Disable workloads-android** in Portal only needs to remove chart objects (and **CCC** when it was installed)—not leftover global images you already purged. If you **skip** this step, expect global images (and **`packer-*`** zonal disks below) to remain until cleaned by other means.
 
@@ -273,16 +273,21 @@ Optional name for a **custom** instance template (development / testing). Must m
 
 Deletes the instance template, its **global disk image**, and related VMs. Stage **`3`** removes the KCC **`ComputeInstanceTemplate`** **custom resource (CR)** first, then the image (**REST** + metadata token when possible, **`gcloud`** fallback), then instances.
 
+On **Argo Workflows** and the **Developer Portal**, stage 3 is its own template: **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`**. The form asks for the revision and instance name. Machine type, OS, and the ARM64 region and zone are the profile defaults, so the derived instance-template name matches the create template. The create templates **`cf-instance-template-x86`** and **`cf-instance-template-arm64`** do not accept **`delete`**. **Jenkins** still uses the **`DELETE`** parameter on the existing jobs.
+
 | Scenario | Set these | Then |
 |----------|-----------|------|
-| Standard template (auto-derived name) | **`ANDROID_CUTTLEFISH_REVISION`** = version to remove, **`DELETE`** = true | **Build** |
-| Custom name (see **`CUTTLEFISH_INSTANCE_NAME`**) | **`CUTTLEFISH_INSTANCE_NAME`** = same value as at create, **`DELETE`** = true | **Build** |
+| Standard template (auto-derived name), Jenkins | **`ANDROID_CUTTLEFISH_REVISION`** = version to remove, **`DELETE`** = true | **Build** |
+| Custom name (see **`CUTTLEFISH_INSTANCE_NAME`**), Jenkins | **`CUTTLEFISH_INSTANCE_NAME`** = same value as at create, **`DELETE`** = true | **Build** |
+| Argo or Portal | Submit **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** with the same revision and instance name as create | Wait for **Succeeded** |
 
 ### `UPDATE_SSH_AUTHORIZED_KEYS`
 
 Republishes the instance template with an updated `jenkins-authorized-key` (and related fields) using the public key derived from `SSH_PRIVATE_KEY_NAME`. The implementation **recreates** the instance template; it does **not** run Packer.
 
 Use this when rotating the Jenkins SSH key and you need new VMs created from the template to pick up the new key without rebuilding the Packer image.
+
+On **Argo Workflows** and the **Developer Portal**, stage 2 is its own template: **`cf-instance-template-x86-update-ssh-keys`** or **`cf-instance-template-arm64-update-ssh-keys`**. Those templates always refresh SSH keys. They keep the bake parameters, because republishing the template needs the same shape as create. They do not accept **`forceImageBuild`**. The create templates do not accept **`updateSshAuthorizedKeys`**. **`forceImageBuild`** stays on the create templates. **Jenkins** still uses **`UPDATE_SSH_AUTHORIZED_KEYS=true`** on the existing jobs.
 
 - `UPDATE_SSH_AUTHORIZED_KEYS`: set to `true`
 - `DELETE`: keep `false`

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Argo Events Sensor for the abfs-spanner-backup-schedule WorkflowTemplate.
+# Argo Events Sensors for the ABFS Spanner backup-schedule WorkflowTemplates.
 #
 # Flow: Developer Portal or Horizon API POST → EventSource "webhook" /
 # workflow-dispatch → this Sensor → submit Workflow in workflows namespace.
@@ -22,6 +22,10 @@
 # on body.workflowTemplateName. Submit-source / submitter are stamped from the
 # webhook body onto Workflow metadata (label / annotation), as the license
 # Sensors do.
+#
+# abfs-spanner-backup-schedule lists schedules. Creating, updating or deleting
+# a schedule is abfs-spanner-backup-schedule-manage, which has its own Sensor.
+# The list filter is anchored, so it does not also match the manage template.
 
 {{- if .Values.mainEnv }}
 apiVersion: argoproj.io/v1alpha1
@@ -64,6 +68,68 @@ spec:
               spec:
                 workflowTemplateRef:
                   name: abfs-spanner-backup-schedule
+                arguments:
+                  parameters:
+                    - name: backupScheduleId
+          parameters:
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedBy
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedFrom
+              dest: metadata.labels.horizon-sdv\.io/submitted-from
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.backupScheduleId
+              dest: spec.arguments.parameters.0.value
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: webhook-abfs-spanner-backup-schedule-manage
+  namespace: {{ .Values.eventsNamespace }}
+  labels:
+    horizon-sdv.io/module: abfs-data
+  annotations:
+    argocd.argoproj.io/sync-wave: "8"
+spec:
+  eventBusName: default
+  template:
+    serviceAccountName: sensor-submit-workflow
+  dependencies:
+    - name: webhook-dep
+      eventSourceName: webhook
+      eventName: workflow-dispatch
+      filters:
+        data:
+          - path: body.workflowTemplateName
+            type: string
+            value:
+              - "^abfs-spanner-backup-schedule-manage$"
+  triggers:
+    - template:
+        name: submit-abfs-spanner-backup-schedule-manage
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: abfs-spanner-backup-schedule-manage-
+                namespace: {{ .Values.workflowNamespace }}
+                labels:
+                  horizon-sdv.io/module: abfs-data
+              spec:
+                workflowTemplateRef:
+                  name: abfs-spanner-backup-schedule-manage
                 arguments:
                   parameters:
                     - name: backupScheduleAction

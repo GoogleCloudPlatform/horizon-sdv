@@ -13,8 +13,10 @@
 # limitations under the License.
 #
 # Description:
-# Argo WorkflowTemplate for building AAOS docker images. Exposed in the Horizon Developer Portal under module workloads-android (horizon-sdv.io/expose=true). Also used internally by aaos-builder via templateRef and by Argo Events sensor webhook-aaos-builder-runtime-image.
-# Argo Events: Sensor webhook-aaos-builder-runtime-image (workflow/sensors.yaml).
+# Argo WorkflowTemplates for the AAOS builder image. Exposed in the Horizon Developer Portal under module workloads-android (horizon-sdv.io/expose=true).
+# aaos-builder-runtime-image builds the image. aaos-builder-runtime-image-delete removes one tag.
+# The build template is also used by aaos-builder via templateRef.
+# Argo Events: Sensor webhook-aaos-builder-runtime-image and webhook-aaos-builder-runtime-image-delete (workflow/sensors.yaml).
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -26,6 +28,8 @@ metadata:
     horizon-sdv.io/module: workloads-android
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Builds the AAOS builder image."
 spec:
   entrypoint: build
   # Align with Argo controller artifactRepository.archiveLogs (GCS); same as aaos-builder WorkflowTemplate.
@@ -83,3 +87,66 @@ spec:
         description: "Google Antigravity SDK version to install."
   templates:
 {{- include "aaos-builder-runtime-image.templates" . | nindent 2 }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: {{ printf "%s-delete" .Values.workflowTemplateName | quote }}
+  namespace: {{ include "aaos-builder-runtime-image.workflowNamespace" . | quote }}
+  labels:
+    app.kubernetes.io/name: aaos-builder-runtime-image-delete
+    horizon-sdv.io/expose: "true"
+    horizon-sdv.io/module: workloads-android
+  annotations:
+    argocd.argoproj.io/sync-wave: "8"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Deletes the shared AAOS builder image."
+spec:
+  entrypoint: delete
+  archiveLogs: true
+{{- if .Values.aaosBuilderRuntimeImageConcurrencyMutexName }}
+  synchronization:
+    mutex:
+      name: {{ .Values.aaosBuilderRuntimeImageConcurrencyMutexName | quote }}
+{{- end }}
+  serviceAccountName: {{ include "aaos-builder-runtime-image.workflowServiceAccountName" . | quote }}
+{{- if .Values.workflowTtlSecondsAfterCompletion }}
+  ttlStrategy:
+    secondsAfterCompletion: {{ .Values.workflowTtlSecondsAfterCompletion }}
+{{- end }}
+{{- if .Values.podGcStrategy }}
+  podGC:
+    strategy: {{ .Values.podGcStrategy | quote }}
+{{- end }}
+  arguments:
+    parameters:
+      - name: horizonSubmittedFrom
+        value: ""
+        description: "Where the submit call originated (Horizon); mirrored on workflow label horizon-sdv.io/submitted-from."
+      - name: imageTag
+        value: {{ .Values.spec.imageTag | quote }}
+        description: "Tag to delete. The registry path is the chart default, the same path the build pushes."
+  templates:
+    - name: delete
+      container:
+        image: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+        imagePullPolicy: IfNotPresent
+        command: [bash, -euo, pipefail, -c]
+        env:
+          - name: CLOUD_PROJECT
+            value: {{ .Values.spec.cloudProject | quote }}
+          - name: CLOUD_REGION
+            value: {{ .Values.spec.cloudRegion | quote }}
+          - name: IMAGE_PATH
+            value: {{ .Values.spec.dockerArtifactPathName | quote }}
+          - name: IMAGE_TAG
+            value: '{{ "{{" }}workflow.parameters.imageTag{{ "}}" }}'
+        args:
+          - |
+            if [ -z "${IMAGE_TAG}" ]; then
+              echo "imageTag is required" >&2
+              exit 1
+            fi
+            IMAGE="${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${IMAGE_PATH}:${IMAGE_TAG}"
+            echo "Deleting ${IMAGE}"
+            gcloud --project="${CLOUD_PROJECT}" artifacts docker images delete "${IMAGE}" --quiet --delete-tags

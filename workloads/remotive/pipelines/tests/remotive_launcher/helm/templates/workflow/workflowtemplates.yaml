@@ -31,6 +31,8 @@ metadata:
     horizon-sdv.io/module: remotive-topology
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Test run on an ephemeral VM."
 spec:
   entrypoint: main
   archiveLogs: true

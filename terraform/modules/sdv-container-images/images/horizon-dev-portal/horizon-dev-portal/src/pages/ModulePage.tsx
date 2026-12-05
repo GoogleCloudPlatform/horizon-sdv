@@ -880,6 +880,125 @@ function workflowParamInputProps(
   };
 }
 
+/** Choices for a workflow parameter that declares an enum. */
+function dropdownOptions(p: { enum?: string[] }): string[] {
+  return (p.enum ?? []).map((value) => value.trim()).filter((value) => value !== '');
+}
+
+/** `Name (branch)` is one dropdown value. `Name` is both the menu label and the stored row. */
+function dropdownChoice(choice: string): { name: string; detail: string } | null {
+  const match = choice.match(/^([A-Za-z][A-Za-z0-9_-]*) \(([^)]+)\)$/);
+  if (!match) {
+    return null;
+  }
+  return { name: match[1], detail: match[2] };
+}
+
+function dropdownLabel(choice: string): string {
+  return dropdownChoice(choice)?.name ?? choice;
+}
+
+function isCustomChoice(choice: string): boolean {
+  return dropdownLabel(choice) === 'AndroidCustom';
+}
+
+const PREDEFINED_TEMPLATE_MARKER = '# predefined-template';
+
+function replaceYamlScalar(text: string, key: string, next: string): string {
+  return text.replace(
+    new RegExp(`^(\\s*(?:-\\s*)?${key}:\\s*)(?:"[^"]*"|'[^']*'|\\S+)`, 'm'),
+    `$1${next}`
+  );
+}
+
+/** Returns only the help sentence before # predefined-template in workflow parameter description.*/
+function visibleParamDescription(description?: string): string | undefined {
+  const text = description?.split(PREDEFINED_TEMPLATE_MARKER)[0]?.trim();
+  return text || undefined;
+}
+
+/** Predefined repo block rendered into the workflow parameter from uploader values. */
+function predefinedTemplate(description?: string): string {
+  const at = description?.indexOf(PREDEFINED_TEMPLATE_MARKER) ?? -1;
+  if (at < 0) {
+    return '';
+  }
+  return description!.slice(at + PREDEFINED_TEMPLATE_MARKER.length).trim();
+}
+
+/** Fill `name` and `branch` in the predefined template. url, file, and fetch-ref-spec stay as rendered. */
+function configForChoice(template: string, choice: string): string {
+  const parsed = dropdownChoice(choice);
+  if (!parsed) {
+    return template;
+  }
+  return replaceYamlScalar(
+    replaceYamlScalar(template, 'name', parsed.name),
+    'branch',
+    parsed.detail
+  );
+}
+
+function workflowParamHelperText(p: { description?: string }): string | undefined {
+  const desc = visibleParamDescription(p.description);
+  return desc && desc.length <= 72 ? desc : undefined;
+}
+
+/** A parameter value that already contains newlines is a YAML document. */
+function isYamlWorkflowParam(value: string): boolean {
+  return value.includes('\n');
+}
+
+const CF_INSTANCE_TEMPLATE_SUBMIT_WARNING =
+  'WARNING Never run parallel with Jenkins Instance Template creation jobs';
+
+function cfInstanceTemplateSubmitWarning(templateName: string): string | undefined {
+  if (
+    templateName === 'cf-instance-template-x86' ||
+    templateName === 'cf-instance-template-arm64' ||
+    templateName === 'cf-instance-template-x86-delete' ||
+    templateName === 'cf-instance-template-arm64-delete' ||
+    templateName === 'cf-instance-template-x86-update-ssh-keys' ||
+    templateName === 'cf-instance-template-arm64-update-ssh-keys'
+  ) {
+    return CF_INSTANCE_TEMPLATE_SUBMIT_WARNING;
+  }
+  return undefined;
+}
+
+type WorkflowFormParam = { name: string; default?: string; description?: string; enum?: string[] };
+
+/**
+ * Value submitted for one workflow parameter. A predefined uploader row shows a read-only
+ * Configuration built from the description template; that block must be the submitted value
+ * so the Argo workflow page shows the selected row rather than the custom default.
+ */
+function submittedWorkflowParamValue(
+  p: WorkflowFormParam,
+  params: Record<string, string>,
+  parameters: WorkflowFormParam[],
+): { value: string; readOnly: boolean } {
+  const stored = params[p.name] ?? '';
+  if (dropdownOptions(p).length > 0) {
+    return { value: stored, readOnly: false };
+  }
+  const choiceParam = parameters.find((item) =>
+    dropdownOptions(item).some((option) => isCustomChoice(option)),
+  );
+  const choiceOptions = choiceParam ? dropdownOptions(choiceParam) : [];
+  const chosenRaw = choiceParam ? (params[choiceParam.name] ?? '') : '';
+  const chosen = choiceOptions.includes(chosenRaw) ? chosenRaw : (choiceOptions[0] ?? '');
+  const readOnly =
+    choiceOptions.some((option) => isCustomChoice(option)) &&
+    !isCustomChoice(chosen) &&
+    (p.default ?? stored).includes('\n');
+  if (!readOnly) {
+    return { value: stored, readOnly: false };
+  }
+  const filled = configForChoice(predefinedTemplate(p.description), chosen);
+  return { value: filled || (p.default ?? stored), readOnly: true };
+}
+
 function SubmitDialog({
   entry,
   moduleName,
