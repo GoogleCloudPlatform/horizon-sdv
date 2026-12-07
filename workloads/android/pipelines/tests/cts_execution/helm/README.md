@@ -66,7 +66,7 @@ Success-path steps require **`geminiAnalyseOnSuccess`** (Helm default **`spec.ge
 
 ## GitOps & IAM
 
-Same pattern as **`cvd-launcher`**: extra source on workloads-android Application, **`workflow-executor-elevated`** by default, MTK Secret **`workflow-mtk-connect-apikey`** / keys **`username`**/**`password`** (see **`cvd-launcher`** README). **`run-cts-ephemeral-gce`** uses Path B (KCC + GCS); see **`cvd-launcher`** README **Ephemeral GCE** section.
+Same pattern as **`cvd-launcher`**: extra source on workloads-android Application, **`workflow-executor-elevated`** by default, and the **mtk-connect** module for testbenches (no admin API key mount; see **`cvd-launcher`** README). **`run-cts-ephemeral-gce`** uses Path B (KCC + GCS); see **`cvd-launcher`** README **Ephemeral GCE** section.
 
 ## GCS staging (Argo vs Jenkins)
 

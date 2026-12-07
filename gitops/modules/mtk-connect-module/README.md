@@ -105,6 +105,9 @@ kind: MTKConnectTestbench
 metadata:
   name: bench-a
   namespace: workflows
+  annotations:
+    # Must match the authenticated Kubernetes user (kubectl auth whoami).
+    mtkconnect.horizon-sdv.io/owner: system:serviceaccount:workflows:workflow-executor
   labels:
     horizon-sdv.io/submitted-from: developer-portal
 spec:
@@ -184,7 +187,7 @@ Jenkins (`mtkConnect.groovy`, used by `cvdPipeline.groovy`, `dev_instance_build`
 - `stop()` (and `post { always }` through `deleteTestbench()`) stops the agent and deletes the testbench on success, failure and abort. A build killed before that leaves the testbench for at most `spec.maxLifetime` (12h).
 - `jenkins-sa` has a Role in `<prefix>jenkins` for testbenches, devices, `get` on Secrets and `get` on that one ConfigMap. It has no access to `<prefix>workflows`. `get` on Secrets cannot be pinned to `<testbench>-agent`, because the name is only known when the build runs; the Android jobs do not use the admin key. `MTK_CONNECT_ENABLE` false skips MTK in CTS, `dev_instance_build` and `dev_instance_test` (the last one has the parameter, default true), and the job passes without it. They no longer bind `jenkins-mtk-connect-apikey`. OpenBSW jobs still do.
 
-The exposed workflow `mtk-connect-testbench-submit` remains for the portal and the Horizon CLI. Its Sensor sets `horizon-sdv.io/submitted-from` and `horizon-sdv.io/submitted-by` on the Workflow, like the other modules. When the testbench already exists, create and delete are refused unless `submittedBy` created it (annotation `horizon-sdv.io/submitted-by` on the testbench) or is in its `access.users`. A delete of a testbench that does not exist succeeds and does nothing. The Horizon API fills `submittedBy` and a caller may send another value, so this is a filter like the one in the Cloud Workstations user workflows. It does not replace RBAC.
+The exposed workflow `mtk-connect-testbench-submit` remains for the portal and the Horizon CLI. Its Sensor sets `horizon-sdv.io/submitted-from` and `horizon-sdv.io/submitted-by` on the Workflow, like the other modules, and fills the `submittedBy` parameter from `horizonSubmittedBy` (the Horizon-authenticated identity), not from a caller-supplied `submittedBy` field. Create writes `mtkconnect.horizon-sdv.io/owner` to the authenticated Kubernetes ServiceAccount (`kubectl auth whoami`); the ValidatingAdmissionPolicy `<prefix>mtk-connect-testbench-owner` allows create and delete only for that owner (or the module controller). When the testbench already exists, the workflow also refuses create and delete unless that Horizon identity matches annotation `horizon-sdv.io/submitted-by` or `access.users` — a same-SA filter like the Cloud Workstations user workflows, not a substitute for admission. A delete of a testbench that does not exist succeeds and does nothing.
 
 ## What the module owns
 

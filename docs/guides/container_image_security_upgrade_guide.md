@@ -132,8 +132,8 @@ A real remediation batch flagged multiple images. Classifying each as Type A or 
 
 | Kind | Mechanism | Images (example) |
 |------|-----------|------------------|
-| **A - bump only (self-heal)** | bump `build_version` / `deploy_version` | `gerrit-post`, `gerrit-mcp-server-app`, `mtk-connect-post`, `grafana-post`, `keycloak-post-jenkins`, `keycloak-post-argocd`, `keycloak-post-grafana`, `keycloak-post-headlamp`, `keycloak-post-mcp-gateway-registry`, `keycloak-post-mtk-connect` |
-| **B - code change** | Dockerfile / base bump + version bump | `keycloak-post` (add `apk update && apk upgrade`), `keycloak-post-gerrit` (pull `openssh-client` from Alpine [edge](https://dl-cdn.alpinelinux.org/alpine/edge/main) for `>= 10.3`), `mtk-connect-post-key` (base -> `python:3.13-slim-bookworm`); nginx sidecars via `versions.yaml` `tools.nginx.tag` (e.g. `1.28.1` -> `1.31.2-alpine3.23`) |
+| **A - bump only (self-heal)** | bump `build_version` / `deploy_version` | `gerrit-post`, `gerrit-mcp-server-app`, `grafana-post`, `keycloak-post-jenkins`, `keycloak-post-argocd`, `keycloak-post-grafana`, `keycloak-post-headlamp`, `keycloak-post-mcp-gateway-registry` |
+| **B - code change** | Dockerfile / base bump + version bump | `keycloak-post` (add `apk update && apk upgrade`), `keycloak-post-gerrit` (pull `openssh-client` from Alpine [edge](https://dl-cdn.alpinelinux.org/alpine/edge/main) for `>= 10.3`); nginx sidecars via `versions.yaml` `tools.nginx.tag` (e.g. `1.28.1` -> `1.31.2-alpine3.23`) |
 
 > [!NOTE]
 > The split above is specific to this batch. **Derive your own:** for each flagged image, check whether a fresh rebuild already lands the required version. If yes, it is Type A; if not, it is Type B.
@@ -212,7 +212,6 @@ The upstream change already carries the bumped versions for the Type B images. A
 
 Type B specifics worth validating after rollout (from the example batch):
 - `keycloak-post-gerrit`: `openssh` comes from the Alpine **edge** branch (which also bumps **musl** image-wide) - sanity-check SSH and the Node runtime.
-- `mtk-connect-post-key`: now on **Python 3.13** - sanity-check the job/script runs.
 - nginx sidecars (token-injector, module-overview): pin via `tools.nginx.tag` in `versions.yaml` (see [Nginx version: single source of truth](#nginx-single-source-of-truth)).
 
 
@@ -336,7 +335,6 @@ Every flagged package should have moved from its old version to the patched one.
 | Alpine `vim` | older | `>= 9.2.0321-r0` |
 | Debian `libssl3` / `openssl` | older `~deb12u*` | latest `~deb12u*` |
 | **keycloak-post-gerrit** `openssh` | `10.2_p1-r0` | `10.3_p1-r0` |
-| **mtk-connect-post-key** Python | `3.12.x` | `3.13.x` |
 
 <a id="section-4e---live-spot-check"></a>
 
@@ -350,9 +348,8 @@ Probing `:$NEW_TAG` proves the **registry image** is patched. To prove the **run
 
 By default this checks:
 - **gerrit-mcp-server** Deployment (namespace `gerrit`) — Type A; Debian openssl packages
-- **mtk-connect-api-key-config** CronJob (namespace `mtk-connect`) — Type B; forced one-off run on Python 3.13 image
 
-`--horizon-ns` is accepted by the script and is not used.
+`--horizon-ns` is accepted by the script and is not used. Pass `--skip-cronjob` (default path no longer runs the retired platform `mtk-connect-api-key-config` CronJob).
 
 When validating an nginx base bump, also confirm Docker Hub consumers that share `config.nginx` (not covered by the probe script's Artifact Registry list):
 
@@ -363,7 +360,7 @@ kubectl get deploy -A -l app.kubernetes.io/name=module-overview \
 # then: kubectl -n <ns> exec deploy/<overview> -- nginx -v
 ```
 
-Override with `--gerrit-ns`, `--mtk-connect-ns`, `--mtk-cronjob`, or pass `--skip-cronjob` to skip the CronJob step.
+Override with `--gerrit-ns`.
 
 > [!NOTE]
 > Argo CD post-job **sync hooks** (e.g. `keycloak-post-*`) run during sync and are auto-deleted on success; the parent app being `Synced/Healthy` confirms they completed at the new tag.
@@ -374,7 +371,7 @@ Override with `--gerrit-ns`, `--mtk-connect-ns`, `--mtk-cronjob`, or pass `--ski
 ./tools/scripts/container-images/container-image-version-bump-test.sh cleanup
 ```
 
-+**What this proves:** the images in the registry contain patched packages for the flagged images at the tag you probed, Argo CD rolled them out, and long-running workloads plus the `mtk-connect-post-key` CronJob are running the expected tag. Post-job sync hooks are confirmed by Argo CD `Synced/Healthy` plus a `probe` at the new tag.
+**What this proves:** the images in the registry contain patched packages for the flagged images at the tag you probed, Argo CD rolled them out, and long-running workloads are running the expected tag. Post-job sync hooks are confirmed by Argo CD `Synced/Healthy` plus a `probe` at the new tag.
 
 ---
 

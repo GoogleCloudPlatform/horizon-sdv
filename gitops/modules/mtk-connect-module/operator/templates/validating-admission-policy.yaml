@@ -64,9 +64,11 @@ spec:
 ---
 # Testbench ownership:
 # - CREATE must bind the stored owner annotation to the authenticated Kubernetes user.
-# - UPDATE cannot transfer ownership.
-# - DELETE is allowed only for the stored owner or the module controller.
+# - UPDATE cannot transfer ownership; an object with no owner yet may be updated (finalizers,
+#   migration of testbenches created before this policy).
+# - DELETE is allowed only for the stored owner.
 #
+# Platform maintenance accounts are exempt so disable/drain, namespace teardown and GC still work.
 # submittedBy/spec fields are deliberately not used for authorization.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -76,6 +78,13 @@ metadata:
     argocd.argoproj.io/sync-wave: "0"
 spec:
   failurePolicy: Fail
+  matchConditions:
+    - name: not-platform-maintenance
+      expression: >-
+        request.userInfo.username != 'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
+        && request.userInfo.username != 'system:serviceaccount:module-manager:module-manager'
+        && request.userInfo.username != 'system:serviceaccount:kube-system:namespace-controller'
+        && request.userInfo.username != 'system:serviceaccount:kube-system:generic-garbage-collector'
   matchConstraints:
     resourceRules:
       - apiGroups: ["mtkconnect.horizon-sdv.io"]
@@ -97,10 +106,10 @@ spec:
 
     - expression: >-
         request.operation != 'UPDATE' ||
-        (
-          has(oldObject.metadata.annotations) &&
+        !(has(oldObject.metadata.annotations)
+          && 'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations)
+        || (
           has(object.metadata.annotations) &&
-          'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations &&
           'mtkconnect.horizon-sdv.io/owner' in object.metadata.annotations &&
           object.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ==
             oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner']
@@ -113,16 +122,11 @@ spec:
         (
           has(oldObject.metadata.annotations) &&
           'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations &&
-          (
-            request.userInfo.username ==
-              oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ||
-            request.userInfo.username ==
-              'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
-          )
+          request.userInfo.username ==
+            oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner']
         )
       message: >-
-        Only the stored owner or the MTK Connect module controller
-        service account may delete this testbench.
+        Only the stored owner may delete this testbench.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

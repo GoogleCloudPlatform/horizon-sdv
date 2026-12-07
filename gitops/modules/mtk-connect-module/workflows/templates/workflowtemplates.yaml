@@ -93,11 +93,15 @@ spec:
           case "${USER}" in
             *[!A-Za-z0-9@._+-]*) echo "submittedBy has characters MTK Connect does not accept" >&2; exit 1 ;;
           esac
-          # An existing testbench is changed or deleted only for its owner: the user recorded when it was
-          # created (annotation horizon-sdv.io/submitted-by) or a user in spec.access.users. The comparison
-          # ignores case. The Horizon API fills submittedBy with the signed-in user, and a caller may send a
-          # different value. So this keeps one user's testbench out of another user's request, the same way
-          # the Cloud Workstations user workflows do; it is a filter and does not replace RBAC.
+          # Kubernetes admission binds create/delete to mtkconnect.horizon-sdv.io/owner == the
+          # authenticated ServiceAccount (kubectl whoami). That is the authorization boundary.
+          # submittedBy is only a same-SA filter: the Sensor fills it from horizonSubmittedBy
+          # (Horizon-authenticated identity), never from a caller-supplied submittedBy field.
+          OWNER="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
+          if [ -z "${OWNER}" ]; then
+            echo "could not determine authenticated Kubernetes identity" >&2
+            exit 1
+          fi
           existing="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${NAME}" -n "${NS}" --ignore-not-found -o name)"
           if [ -n "${existing}" ]; then
             if [ -z "${USER}" ]; then
@@ -158,13 +162,14 @@ spec:
             echo "metadata:"
             echo "  name: ${NAME}"
             echo "  namespace: ${NS}"
-            echo "  labels:"
-            echo "    horizon-sdv.io/submitted-from: ${FROM}"
+            echo "  annotations:"
+            printf '    mtkconnect.horizon-sdv.io/owner: "%s"\n' "${OWNER}"
             if [ -n "${USER}" ]; then
-              # The owner check above reads this when the testbench is deleted.
-              echo "  annotations:"
+              # Same-SA filter for delete/create of an existing testbench (not admission).
               printf '    horizon-sdv.io/submitted-by: "%s"\n' "${USER}"
             fi
+            echo "  labels:"
+            echo "    horizon-sdv.io/submitted-from: ${FROM}"
             echo "spec:"
             echo "  displayName: ${NAME}"
             echo "  access:"
@@ -249,7 +254,7 @@ spec:
         description: "Local port of the MTK Connect tunnel client for ADB (1024 to 65535)."
       - name: submittedBy
         value: ""
-        description: "User the testbench belongs to. Left empty, Horizon fills in the signed-in user."
+        description: "Horizon-authenticated user (from horizonSubmittedBy). Used for access.users and the same-SA filter; admission uses the Kubernetes ServiceAccount owner annotation."
       - name: deviceCount
         value: "1"
         description: "Number of ADB devices on the testbench (1 to 8)."

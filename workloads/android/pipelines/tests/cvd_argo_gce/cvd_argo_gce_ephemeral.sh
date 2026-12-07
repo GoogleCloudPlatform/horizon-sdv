@@ -255,10 +255,6 @@ spec:
       value: "${CVD_ARGO_VM_NAME}"
     - key: cvd-argo-app-serial-dev
       value: "${CVD_ARGO_APP_SERIAL_DEV}"
-    - key: mtk-connect-username-b64
-      value: "$(printf '%s' "${MTK_CONNECT_USERNAME:-}" | base64 | tr -d '\n')"
-    - key: mtk-connect-password-b64
-      value: "$(printf '%s' "${MTK_CONNECT_PASSWORD:-}" | base64 | tr -d '\n')"
     - key: mtk-connect-registration
       value: "${MTK_CONNECT_REGISTRATION:-}"
     - key: mtk-connect-agent-credentials-b64
@@ -661,6 +657,8 @@ function cvd_argo_download_guest_outputs() {
     rm -rf "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}/cvd-argo-out"
     mkdir -p "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}"
     tar xzf /tmp/cvd-argo-artifacts.tgz -C "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}"
+    # Ensure the archived output artifact is readable in later workflow steps.
+    chmod -R a+rX "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}" || true
   fi
   if _cvd_argo_gcs_object_exists "${CVD_ARGO_OUTPUT_URI}/cvd-argo.marker"; then
     gcloud storage cp "${CVD_ARGO_OUTPUT_URI}/cvd-argo.marker" /tmp/cvd-argo.marker || true
@@ -685,46 +683,14 @@ function write_mtk_connect_stage_failed_meta() {
 }
 
 # -----------------------------------------------------------------------------
-# mtk_pod_offline_delete_if_needed
-# -----------------------------------------------------------------------------
-# Delete offline MTK testbench from the workflow pod when guest remote stage failed.
-
-# shellcheck disable=SC2329
-function mtk_pod_offline_delete_if_needed() {
-  [[ -f /tmp/cvd-argo.marker ]] || return 0
-  # shellcheck disable=SC1091
-  source /tmp/cvd-argo.marker
-  if [[ "${MTK_RAN:-false}" != "true" ]] || [[ "${REMOTE_RC}" == "0" ]]; then
-    return 0
-  fi
-  if ! printenv MTK_CONNECT_USERNAME >/dev/null 2>&1 || ! printenv MTK_CONNECT_PASSWORD >/dev/null 2>&1; then
-    return 0
-  fi
-  echo "[cvd-argo] MTK offline testbench cleanup (remote stage failed)" >&2
-  pushd "${WORKSPACE}/workloads/common/mtk-connect" >/dev/null || return 0
-  sudo \
-    MTK_CONNECT_TUNNEL_PORT="${MTK_CONNECT_TUNNEL_PORT:-8555}" \
-    MTK_CONNECT_DOMAIN="${HORIZON_DOMAIN:?}" \
-    MTK_CONNECT_USERNAME="${MTK_CONNECT_USERNAME}" \
-    MTK_CONNECT_PASSWORD="${MTK_CONNECT_PASSWORD}" \
-    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-    MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES=true \
-    MTK_CONNECT_CONTAINER_ONLY=true \
-    timeout 15m bash ./mtk_connect.sh --delete || true
-  popd >/dev/null || true
-}
-
-# -----------------------------------------------------------------------------
 # cleanup_vm
 # -----------------------------------------------------------------------------
-# EXIT trap: MTK offline cleanup then delete the ephemeral ComputeInstance CR.
+# EXIT trap: delete the module testbench (if any) then the ephemeral ComputeInstance CR.
 
 # shellcheck disable=SC2329
 function cleanup_vm() {
   if [[ -f /tmp/mtk-module-testbench ]]; then
     mtk_module_delete || true
-  else
-    mtk_pod_offline_delete_if_needed || true
   fi
   cvd_argo_delete_kcc_instance
 }
@@ -759,7 +725,6 @@ function mtk_module_precheck() {
   if [[ "${CVD_ARGO_MODE}" == "cts" ]]; then
     echo "[cvd-argo] MTK Connect module is off; skipping MTK" >&2
     export MTK_CONNECT_ENABLE=false
-    unset MTK_CONNECT_USERNAME MTK_CONNECT_PASSWORD || true
     return 0
   fi
   echo "[cvd-argo] MTK Connect module is not enabled" >&2
@@ -907,7 +872,6 @@ data=doc["data"]
 raw={k: base64.b64decode(data[k]).decode() for k in ("username","password","registration","token")}
 sys.stdout.write(base64.b64encode(json.dumps(raw).encode()).decode())
 ')"
-  unset MTK_CONNECT_USERNAME MTK_CONNECT_PASSWORD || true
   export MTK_CONNECT_REGISTRATION="${reg}"
   export MTK_CONNECT_AGENT_CREDENTIALS_B64="${b64}"
 }

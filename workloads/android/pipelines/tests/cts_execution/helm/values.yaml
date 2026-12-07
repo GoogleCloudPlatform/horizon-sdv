@@ -45,9 +45,6 @@ spec:
   pipelineRepoSecret: workflow-pipeline-git-creds
   serviceAccountName: workflow-executor
   useElevatedWorkflowIam: true
-  mtkConnectSecretName: "workflow-mtk-connect-apikey"
-  mtkConnectUsernameKey: "username"
-  mtkConnectPasswordKey: "password"
   nodeSelector:
     workloadLabel: android
   tolerations:

@@ -159,6 +159,10 @@ function gather_artifacts() {
   cp -f /tmp/cvd-argo.marker "${bundle_dir}/cvd-argo.marker" 2>/dev/null || true
   shopt -u nullglob
 
+  # Argo loads this tarball into later pods as root with modes preserved; uid 1000
+  # must still be able to read every file when syncing to staging.
+  chmod -R a+rX "${bundle_dir}" || true
+
   tar czf "${artifact_tgz}" -C /tmp cvd-argo-out || return 1
   _trace "[cvd-argo-remote] gather_artifacts ok"
 }
@@ -169,29 +173,18 @@ function gather_artifacts() {
 # Optional remote device farm tunnel; /tmp/cvd-argo.marker records state for teardown.
 
 # -----------------------------------------------------------------------------
-# _mtk_testbench_user
-# -----------------------------------------------------------------------------
-# Return MTK testbench owner: everyone (public) or BUILD_USER_ID.
-
-function _mtk_testbench_user() {
-  if [[ "${MTK_CONNECT_PUBLIC:-false}" == "true" ]]; then
-    echo everyone
-  else
-    echo "${BUILD_USER_ID:-jenkins}"
-  fi
-}
-
-# -----------------------------------------------------------------------------
 # run_mtk_start
 # -----------------------------------------------------------------------------
-# Start MTK Connect tunnel; record success or failure in /tmp/cvd-argo.marker.
+# Start the MTK Connect host agent for a module testbench registration.
 
 function run_mtk_start() {
   if [[ -n "${MTK_CONNECT_REGISTRATION:-}" && -n "${MTK_CONNECT_AGENT_CREDENTIALS_B64:-}" ]]; then
     local dir st svc cfg agent_js regname auth stale
-    umask 077
+    # Restrict only the credential file. A process-wide umask 077 here would leave
+    # Tradefed / gather_artifacts creating mode-600 trees that later Argo steps
+    # (uid 1000) cannot read after the artifact loader extracts them as root.
     dir="$(mktemp -d)"
-    printf '%s' "${MTK_CONNECT_AGENT_CREDENTIALS_B64}" | base64 -d >"${dir}/credentials.json"
+    ( umask 077; printf '%s' "${MTK_CONNECT_AGENT_CREDENTIALS_B64}" | base64 -d >"${dir}/credentials.json" )
     MTK_RAN=true
     cat >/tmp/cvd-argo.marker <<'EOF'
 export MTK_RAN=true
@@ -388,44 +381,7 @@ EOF
     fi
     return 0
   fi
-  if [[ -z "${MTK_CONNECT_USERNAME:-}" ]] || [[ -z "${MTK_CONNECT_PASSWORD:-}" ]]; then
-    echo "[cvd-argo-remote] MTK credentials not set; skipping MTK Connect"
-    return 0
-  fi
-  local _mtk_user
-  _mtk_user="$(_mtk_testbench_user)"
-  _trace "[cvd-argo-remote] MTK Connect --start: MTK_CONNECT_PUBLIC=${MTK_CONNECT_PUBLIC:-false} BUILD_USER_ID=${BUILD_USER_ID:-<unset>} → MTK_CONNECT_TESTBENCH_USER=${_mtk_user} TESTBENCH=${JOB_NAME}-${BUILD_NUMBER}"
-  MTK_RAN=true
-  cat >/tmp/cvd-argo.marker <<'EOF'
-export MTK_RAN=true
-export MTK_CONNECT_STAGE_FAILED=false
-:
-EOF
-  pushd "${WORKSPACE}/workloads/common/mtk-connect" >/dev/null
-  set +e
-  sudo \
-    MTK_CONNECT_TUNNEL_PORT="${MTK_CONNECT_TUNNEL_PORT:-8555}" \
-    MTK_CONNECT_DOMAIN="${HORIZON_DOMAIN:?}" \
-    MTK_CONNECT_USERNAME="${MTK_CONNECT_USERNAME}" \
-    MTK_CONNECT_PASSWORD="${MTK_CONNECT_PASSWORD}" \
-    MTK_CONNECTED_DEVICES="${NUM_INSTANCES:?}" \
-    MTK_CONNECT_TEST_ARTIFACT="${CUTTLEFISH_DOWNLOAD_URL:?}" \
-    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-    MTK_CONNECT_TESTBENCH_USER="${_mtk_user}" \
-    timeout 15m bash ./mtk_connect.sh --start
-  local st=$?
-  # Do not let popd failure mark MTK as failed: mtk_connect may alter cwd/stack; summary can succeed then teardown=1.
-  popd >/dev/null || true
-  if [[ "${st}" -ne 0 ]]; then
-    MTK_FAILED=true
-    cat >/tmp/cvd-argo.marker <<'EOF'
-export MTK_RAN=true
-export MTK_CONNECT_STAGE_FAILED=true
-:
-EOF
-    echo "[cvd-argo-remote] MTK Connect --start failed (${st})" >&2
-    return "${st}"
-  fi
+  echo "[cvd-argo-remote] MTK Connect registration credentials not set; skipping MTK Connect"
   return 0
 }
 
@@ -436,22 +392,7 @@ EOF
 
 function run_mtk_stop() {
   [[ "${MTK_RAN}" == "true" ]] || return 0
-  if [[ -n "${MTK_CONNECT_REGISTRATION:-}" ]]; then
-    sudo -n systemctl stop mtk-connect-agent.service || true
-    return 0
-  fi
-  pushd "${WORKSPACE}/workloads/common/mtk-connect" >/dev/null || return 0
-  set +e
-  sudo \
-    MTK_CONNECT_TUNNEL_PORT="${MTK_CONNECT_TUNNEL_PORT:-8555}" \
-    MTK_CONNECT_DOMAIN="${HORIZON_DOMAIN:-}" \
-    MTK_CONNECT_USERNAME="${MTK_CONNECT_USERNAME:-}" \
-    MTK_CONNECT_PASSWORD="${MTK_CONNECT_PASSWORD:-}" \
-    MTK_CONNECTED_DEVICES="${NUM_INSTANCES:-1}" \
-    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-    timeout 10m bash ./mtk_connect.sh --stop || true
-  set -e
-  popd >/dev/null || true
+  sudo -n systemctl stop mtk-connect-agent.service || true
 }
 
 # -----------------------------------------------------------------------------

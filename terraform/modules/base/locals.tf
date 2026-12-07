@@ -71,16 +71,6 @@ locals {
       build_version  = "1.0.4"
       deploy_version = "1.0.4"
     }
-    "mtk-connect-post" = {
-      directory      = "mtk-connect"
-      build_version  = "1.0.5"
-      deploy_version = "1.0.5"
-    }
-    "mtk-connect-post-key" = {
-      directory      = "mtk-connect"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
-    }
     "grafana-post" = {
       directory      = "grafana"
       build_version  = "1.0.3"
@@ -116,11 +106,6 @@ locals {
       build_version  = "1.0.3"
       deploy_version = "1.0.3"
     }
-    "keycloak-post-mtk-connect" = {
-      directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
-    }
     "keycloak-post-grafana" = {
       directory      = "keycloak"
       build_version  = "1.0.2"
@@ -147,8 +132,8 @@ locals {
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.8"
-      deploy_version = "0.3.8"
+      build_version  = "0.3.9"
+      deploy_version = "0.3.9"
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"
@@ -157,8 +142,8 @@ locals {
     }
     "horizon-api-app" = {
       directory      = "horizon-api"
-      build_version  = "1.1.2"
-      deploy_version = "1.1.2"
+      build_version  = "1.1.3"
+      deploy_version = "1.1.3"
     }
     "kcc-webhook-cert-monitor" = {
       directory      = "kcc-webhook-cert-monitor"

@@ -48,7 +48,7 @@ The order matters: **platform sync first, then enable the module.** Between the 
 | The MTK Connect admin key (`mtk-connect-apikey`, `workflow-mtk-connect-apikey`, Jenkins credential `jenkins-mtk-connect-apikey`) is created and renewed by the module's controller. The API-key CronJob of the platform chart is pruned. | [Section #4](#section-4---enable-the-mtk-connect-module). OpenBSW and Remotive jobs use that key, so they need the module enabled. |
 | `workloads-android` has a soft dependency on `mtk-connect`. Android CVD Launcher, CTS Execution and the dev-instance jobs create an `MTKConnectTestbench` and no longer use the admin key. | With the module disabled, CVD Launcher fails at its first MTK step and CTS runs without MTK. See the [module README](../../gitops/modules/mtk-connect-module/README.md#android-workflows-and-jenkins). |
 | The Android Jenkins job `Delete MTK Connect Testbench` is removed. The module's controller deletes an agent it created (registration `hz-*`) that has no testbench. | None. The OpenBSW job of the same name is unchanged. |
-| Image changes: new image `mtk-connect-module-app`; `module-manager-app` `0.3.7` to `0.3.8`; the Developer Portal image is rebuilt. | [Section #2](#section-2---update-the-repository-and-run-the-deployment-script) and [Section #5](#section-5---restart-the-developer-portal). The versions are in `terraform/modules/base/locals.tf`. |
+| Image changes: new image `mtk-connect-module-app`; `module-manager-app` `0.3.8` to `0.3.9`; `horizon-api-app` rebuild; the Developer Portal image is rebuilt. The platform images `mtk-connect-post`, `mtk-connect-post-key` and `keycloak-post-mtk-connect` are no longer built. | [Section #2](#section-2---update-the-repository-and-run-the-deployment-script) and [Section #5](#section-5---restart-the-developer-portal). The versions are in `terraform/modules/base/locals.tf`. |
 | There are no new `terraform.tfvars` keys. | None. |
 
 ---
@@ -109,7 +109,7 @@ From `tools/scripts/deployment`, run a plan first. `--apply` does not ask for co
 ./container-deploy.sh --plan   # or ./deploy.sh --plan
 ```
 
-Expected in the plan: the new image `mtk-connect-module-app`, `module-manager-app` `0.3.8`, and a rebuild of `horizon-dev-portal`. Compare the image versions with `terraform/modules/base/locals.tf` on `<BRANCH_NAME>`. Stop if the plan replaces the cluster.
+Expected in the plan: the new image `mtk-connect-module-app`, `module-manager-app` `0.3.9`, `horizon-api-app` at its new tag, and a rebuild of `horizon-dev-portal`. Compare the image versions with `terraform/modules/base/locals.tf` on `<BRANCH_NAME>`. Stop if the plan replaces the cluster.
 
 Apply with the same mode you used for the plan:
 
@@ -156,6 +156,8 @@ Do not continue while a PersistentVolume still has the policy `Delete`.
 
 ## Section #4 - Enable the mtk-connect Module
 
+The `MTKConnectInstance`, `MTKConnectTestbench` and `MTKConnectDevice` CRDs are cluster-wide and are installed by the main environment only. **Enable the module in the main environment first.** A sub-environment applies the integration Application without installing the CRDs; enable it there only after the main environment has synced them.
+
 In the Developer Portal open **Administration → Modules** and enable **mtk-connect**.
 
 The children adopt the running objects by name: storage the PVCs (and it creates the StorageClass with `Retain`), server the Deployments, ConfigMap and Services, gateway the route, the policies and the NetworkPolicies. The controller keeps the existing `mtk-connect-apikey` while MTK Connect accepts it, so the admin key, users, agents and testbenches in MongoDB are kept.
@@ -183,7 +185,7 @@ Skip this section when `components.horizoncore` changed: the new tag rolls the p
 2. `MTKConnectInstance` `default` in `<PREFIX>mtk-connect` is `Ready`.
 3. `https://<SUB_DOMAIN>.<HORIZON_DOMAIN>/mtk-connect` loads, existing users can sign in, and the agents and testbenches from before the upgrade are listed.
 4. The two PVCs are bound to the PersistentVolumes you recorded in [Prerequisites](#prerequisites).
-5. The Developer Portal landing page shows the MTK Connect card, and the `module-manager` pod runs the image `module-manager-app:0.3.8`.
+5. The Developer Portal landing page shows the MTK Connect card, and the `module-manager` pod runs the image `module-manager-app:0.3.9`.
 6. An Android CVD Launcher run with MTK Connect creates a testbench, the devices are reachable in MTK Connect, and the testbench is gone when the run ends.
 
 ```bash

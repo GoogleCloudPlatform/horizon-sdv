@@ -276,8 +276,7 @@ ALPINE_VERSION=""
 # Node post-job images.
 NODE_VERSION=""
 
-# pip release from versions.yaml (tools.pip.version). Terraform passes the same value
-# as the PIP_VERSION build-arg (local.pip_version in locals.tf), only to mtk-connect-post-key.
+# pip release from versions.yaml (tools.pip.version).
 PIP_VERSION=""
 
 read_horizon_core_version() {
@@ -704,14 +703,10 @@ build_image() {
   # Node image tag only for the Node post-job images. Same set as the NODE_VERSION
   # merge in terraform/modules/base/main.tf. Other images do not declare ARG NODE_VERSION.
   case "$name" in
-    keycloak-post|keycloak-post-argocd|keycloak-post-argo-workflows|keycloak-post-gerrit|keycloak-post-grafana|keycloak-post-headlamp|keycloak-post-horizon-api|keycloak-post-jenkins|keycloak-post-mcp-gateway-registry|keycloak-post-mtk-connect)
+    keycloak-post|keycloak-post-argocd|keycloak-post-argo-workflows|keycloak-post-gerrit|keycloak-post-grafana|keycloak-post-headlamp|keycloak-post-horizon-api|keycloak-post-jenkins|keycloak-post-mcp-gateway-registry)
       build_args_raw+=",NODE_VERSION=${NODE_VERSION}"
       ;;
   esac
-  # pip release only for mtk-connect-post-key. Same condition as the PIP_VERSION merge in base/main.tf.
-  if [[ "$name" == "mtk-connect-post-key" ]]; then
-    build_args_raw+=",PIP_VERSION=${PIP_VERSION}"
-  fi
 
   # The portal embeds the horizon CLI; stamp it with the Horizon version, as Terraform does
   # (terraform/modules/base/main.tf passes HORIZON_CLI_VERSION = local.horizon_core_version).

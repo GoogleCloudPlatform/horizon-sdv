@@ -476,21 +476,6 @@ spec:
             value: {{ $root.Values.spec.geminiLocationGlobal | default "true" | quote }}
           - name: SOFT_FEATURE_ENABLED_MTK_CONNECT
             value: {{ $mtkOn | quote }}
-{{- $mtkSecretName := $root.Values.spec.mtkConnectSecretName | default "workflow-mtk-connect-apikey" }}
-{{- if and $mtkSecretName $mtkOn }}
-          - name: MTK_CONNECT_USERNAME
-            valueFrom:
-              secretKeyRef:
-                name: {{ $mtkSecretName | quote }}
-                key: {{ $root.Values.spec.mtkConnectUsernameKey | default "username" | quote }}
-                optional: true
-          - name: MTK_CONNECT_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: {{ $mtkSecretName | quote }}
-                key: {{ $root.Values.spec.mtkConnectPasswordKey | default "password" | quote }}
-                optional: true
-{{- end }}
         envFrom:
 {{- if $root.Values.cloudEnvConfigMapName }}
           - configMapRef:

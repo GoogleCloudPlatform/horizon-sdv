@@ -111,6 +111,7 @@ function _gemini_copy_vm_bundle() {
     return 0
   fi
 
+  chmod -R a+rX "${CVD_ARGO_BUNDLE_DIR}" 2>/dev/null || true
   cp -r "${CVD_ARGO_BUNDLE_DIR}/." "${GEMINI_TEST_RESULTS_DIR}/" || true
   rm -rf "${GEMINI_TEST_RESULTS_DIR}/.meta"
   find "${GEMINI_TEST_RESULTS_DIR}" -name 'cvd-argo.marker' -delete 2>/dev/null || true

@@ -230,12 +230,10 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *auth.Pr
 			}
 		}
 	}
+	// submittedBy is the authenticated caller (portal header, else JWT subject). A body
+	// parameter must not override it: workflows that filter on submittedBy would otherwise
+	// let a caller act as another user.
 	horizonSubmittedBy := workflow.ParseSubmittedByHeader(r)
-	if req.Parameters != nil {
-		if v := strings.TrimSpace(req.Parameters[workflow.SubmitParamSubmittedBy]); v != "" {
-			horizonSubmittedBy = v
-		}
-	}
 	if horizonSubmittedBy == "" {
 		horizonSubmittedBy = strings.TrimSpace(p.Subject)
 	}
@@ -313,7 +311,7 @@ func validateParams(ent catalog.Entry, got map[string]string) error {
 		if p.Default != "" {
 			continue
 		}
-		// Resolved from X-Horizon-Submitted-From / X-Horizon-Submitted-By unless body override is non-empty.
+		// submittedFrom may come from the body; submittedBy is always the authenticated caller.
 		if p.Name == workflow.SubmitParamSubmittedFrom || p.Name == workflow.SubmitParamSubmittedBy {
 			continue
 		}

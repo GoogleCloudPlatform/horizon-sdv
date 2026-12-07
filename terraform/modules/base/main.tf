@@ -228,9 +228,7 @@ module "sdv_container_images" {
           "keycloak-post-horizon-api",
           "keycloak-post-jenkins",
           "keycloak-post-mcp-gateway-registry",
-          "keycloak-post-mtk-connect",
         ], name) ? { NODE_VERSION = local.nodejs_version } : {},
-        name == "mtk-connect-post-key" ? { PIP_VERSION = local.pip_version } : {},
         try(image.build_args, {}),
         name == "horizon-dev-portal" ? { HORIZON_CLI_VERSION = local.horizon_core_version } : {}
       )

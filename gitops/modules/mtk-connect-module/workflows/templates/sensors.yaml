@@ -92,9 +92,11 @@ spec:
                 dataKey: body.tunnelPort
                 value: "8555"
               dest: spec.arguments.parameters.4.value
+            # Ownership / access uses the Horizon-authenticated identity (header or JWT
+            # subject), not a caller-supplied submittedBy field on the webhook body.
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.submittedBy
+                dataKey: body.horizonSubmittedBy
               dest: spec.arguments.parameters.5.value
             - src:
                 dependencyName: webhook-dep

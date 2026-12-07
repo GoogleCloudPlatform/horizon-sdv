@@ -38,8 +38,8 @@ set -euo pipefail
 NS_PROBE="cve-probe"
 
 # Flagged images for the example CVE batch (edit per your CVE batch — see security upgrade guide).
-ALPINE_IMAGES="keycloak-post keycloak-post-gerrit keycloak-post-jenkins keycloak-post-argocd keycloak-post-grafana keycloak-post-headlamp keycloak-post-mcp-gateway-registry keycloak-post-mtk-connect grafana-post"
-DEBIAN_IMAGES="gerrit-post gerrit-mcp-server-app mtk-connect-post mtk-connect-post-key"
+ALPINE_IMAGES="keycloak-post keycloak-post-gerrit keycloak-post-jenkins keycloak-post-argocd keycloak-post-grafana keycloak-post-headlamp keycloak-post-mcp-gateway-registry grafana-post"
+DEBIAN_IMAGES="gerrit-post gerrit-mcp-server-app"
 
 APROBE='apk list -I 2>/dev/null | grep -Eio "^(openssl|libssl3|libcrypto3|curl|vim|openssh-client|openssh-keygen|expat|libexpat|libpng|nginx)-[^ ]*" | sort -u; echo --bin--; openssl version 2>/dev/null'
 DPROBE='dpkg -l 2>/dev/null | grep -Ei "openssl|libssl|python3" | tr -s " "; echo --bin--; openssl version 2>/dev/null; python3 --version 2>&1'
@@ -58,7 +58,7 @@ GERRIT_NS="${GERRIT_NS:-gerrit}"
 HORIZON_NS="${HORIZON_NS:-horizon}"
 MTK_CONNECT_NS="${MTK_CONNECT_NS:-mtk-connect}"
 MTK_CONNECT_CRONJOB="${MTK_CONNECT_CRONJOB:-mtk-connect-api-key-config}"
-SKIP_CRONJOB=false
+SKIP_CRONJOB=true
 COMMAND=""
 
 # ---------------------------------------------------------------------------

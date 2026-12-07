@@ -52,7 +52,10 @@ _staging_wrap="$(mktemp -d /tmp/cvd-argo-storage-wrap.XXXXXX)"
 trap 'rm -rf "${_staging_wrap}"' EXIT
 
 mkdir -p "${_staging_wrap}/test-results"
-cp -a "${src}/." "${_staging_wrap}/test-results/"
+# Guest CTS trees can arrive as mode 600 (and Argo may extract the artifact as root).
+# Make them readable for this step, then copy without preserving owner/mode.
+chmod -R a+rX "${src}" 2>/dev/null || true
+cp -r "${src}/." "${_staging_wrap}/test-results/"
 # Omit .meta (driver MTK stage flags under CVD_ARGO_LOCAL_ARTIFACT_ROOT/.meta); not for publication with test artifacts.
 rm -rf "${_staging_wrap}/test-results/.meta"
 find "${_staging_wrap}/test-results" -name 'cvd-argo.marker' -delete 2>/dev/null || true

@@ -199,6 +199,11 @@ def start(Map args = [:]) {
         umask 077
         API=mtkconnect.horizon-sdv.io
         ns="$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)"
+        owner="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
+        if [ -z "${owner}" ]; then
+          echo "could not determine authenticated Kubernetes identity" >&2
+          exit 1
+        fi
 
         {
           echo "apiVersion: ${API}/v1alpha1"
@@ -207,7 +212,7 @@ def start(Map args = [:]) {
           echo "  name: ${MTK_NAME}"
           echo "  namespace: ${ns}"
           echo "  annotations:"
-          echo "    mtkconnect.horizon-sdv.io/owner: system:serviceaccount:jenkins:jenkins-sa"
+          echo "    mtkconnect.horizon-sdv.io/owner: \"${owner}\""
           echo "    mtkconnect.horizon-sdv.io/submittedBy: ${MTK_USER}"
           echo "  labels:"
           echo "    horizon-sdv.io/submitted-from: custom"
