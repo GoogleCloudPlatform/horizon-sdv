@@ -15,5 +15,5 @@
 apiVersion: v2
 name: abfs-data-uploader-config
 description: Uploader manifest table ConfigMap for ABFS (owned by abfs-data)
-version: 0.1.0
+version: 0.1.1
 type: application

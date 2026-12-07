@@ -15,5 +15,5 @@
 apiVersion: v2
 name: abfs-data-license-sa
 description: ABFS data resources — license SA, Secret, Spanner, GCS (KCC) + UniqueID undelete
-version: 0.1.0
+version: 0.1.1
 type: application
