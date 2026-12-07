@@ -136,6 +136,117 @@ variable "sdv_keycloak_horizon_admin_password" {
   }
 }
 
+variable "sdv_keycloak_create_default_users" {
+  description = "Create one Keycloak user per Horizon role (admin, developer, viewer) in the horizon realm of the main environment and every sub-environment, each with a temporary password. Default is disabled."
+  type        = bool
+  default     = false
+
+  validation {
+    condition = !var.sdv_keycloak_create_default_users || length(distinct([
+      lower(var.sdv_keycloak_default_admin_username),
+      lower(var.sdv_keycloak_default_developer_username),
+      lower(var.sdv_keycloak_default_viewer_username),
+    ])) == 3
+    error_message = "The default admin, developer and viewer usernames must be different."
+  }
+}
+
+variable "sdv_keycloak_default_admin_username" {
+  description = "Username of the default admin user, a member of the administrators group. Used when sdv_keycloak_create_default_users is true."
+  type        = string
+  default     = "horizon-default-admin"
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9._-]+$", var.sdv_keycloak_default_admin_username)) && lower(var.sdv_keycloak_default_admin_username) != "horizon-admin"
+    error_message = "Username must use only letters, digits, '.', '_' and '-', and must not be horizon-admin."
+  }
+}
+
+variable "sdv_keycloak_default_admin_password" {
+  description = "Temporary password of the default admin user, changed at first sign-in. Used when sdv_keycloak_create_default_users is true."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition = !var.sdv_keycloak_create_default_users || (
+      var.sdv_keycloak_default_admin_password != "Change_Me_123" &&
+      length(var.sdv_keycloak_default_admin_password) >= 12 &&
+      length(regexall("[a-z]", var.sdv_keycloak_default_admin_password)) > 0 &&
+      length(regexall("[A-Z]", var.sdv_keycloak_default_admin_password)) > 0 &&
+      length(regexall("[0-9]", var.sdv_keycloak_default_admin_password)) > 0 &&
+      length(regexall("[^a-zA-Z0-9]", var.sdv_keycloak_default_admin_password)) > 0
+    )
+    error_message = local.password_policy_error
+  }
+}
+
+variable "sdv_keycloak_default_developer_username" {
+  description = "Username of the default developer user, a member of the developers group. Used when sdv_keycloak_create_default_users is true."
+  type        = string
+  default     = "horizon-default-developer"
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9._-]+$", var.sdv_keycloak_default_developer_username)) && lower(var.sdv_keycloak_default_developer_username) != "horizon-admin"
+    error_message = "Username must use only letters, digits, '.', '_' and '-', and must not be horizon-admin."
+  }
+}
+
+variable "sdv_keycloak_default_developer_password" {
+  description = "Temporary password of the default developer user, changed at first sign-in. Used when sdv_keycloak_create_default_users is true."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition = !var.sdv_keycloak_create_default_users || (
+      var.sdv_keycloak_default_developer_password != "Change_Me_123" &&
+      length(var.sdv_keycloak_default_developer_password) >= 12 &&
+      length(regexall("[a-z]", var.sdv_keycloak_default_developer_password)) > 0 &&
+      length(regexall("[A-Z]", var.sdv_keycloak_default_developer_password)) > 0 &&
+      length(regexall("[0-9]", var.sdv_keycloak_default_developer_password)) > 0 &&
+      length(regexall("[^a-zA-Z0-9]", var.sdv_keycloak_default_developer_password)) > 0
+    )
+    error_message = local.password_policy_error
+  }
+}
+
+variable "sdv_keycloak_default_viewer_username" {
+  description = "Username of the default viewer user, a member of the viewers group only. Used when sdv_keycloak_create_default_users is true."
+  type        = string
+  default     = "horizon-default-viewer"
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9._-]+$", var.sdv_keycloak_default_viewer_username)) && lower(var.sdv_keycloak_default_viewer_username) != "horizon-admin"
+    error_message = "Username must use only letters, digits, '.', '_' and '-', and must not be horizon-admin."
+  }
+}
+
+variable "sdv_keycloak_default_viewer_password" {
+  description = "Temporary password of the default viewer user, changed at first sign-in. Used when sdv_keycloak_create_default_users is true."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition = !var.sdv_keycloak_create_default_users || (
+      var.sdv_keycloak_default_viewer_password != "Change_Me_123" &&
+      length(var.sdv_keycloak_default_viewer_password) >= 12 &&
+      length(regexall("[a-z]", var.sdv_keycloak_default_viewer_password)) > 0 &&
+      length(regexall("[A-Z]", var.sdv_keycloak_default_viewer_password)) > 0 &&
+      length(regexall("[0-9]", var.sdv_keycloak_default_viewer_password)) > 0 &&
+      length(regexall("[^a-zA-Z0-9]", var.sdv_keycloak_default_viewer_password)) > 0
+    )
+    error_message = local.password_policy_error
+  }
+}
+
+variable "sdv_enable_role_checks" {
+  description = "Enforce Horizon API and Module Manager role checks for the main environment and every sub-environment. When disabled, every signed-in user can make every call; the token and audience checks stay on. Default is enabled. The next major Horizon release removes the option to disable them."
+  type        = bool
+  default     = true
+}
+
 variable "sdv_env_name" {
   description = "Environment name (used as the sub-domain for the platform)"
   type        = string
@@ -322,11 +433,6 @@ variable "sdv_cluster_maintenance_exclusions" {
 
 variable "sdv_enable_network_policies" {
   description = "Enable network policies for all workloads. When disabled, they are removed, except policies that close an access gap, such as the one that limits the Module Manager API to the Developer Portal. Default is enabled."
-  type        = bool
-  default     = true
-}
-variable "sdv_enable_role_checks" {
-  description = "Enforce Horizon API and Module Manager role checks for the main environment and every sub-environment. When disabled, every signed-in user can make every call; the token and audience checks stay on. Default is enabled. The next major Horizon release removes the option to disable them."
   type        = bool
   default     = true
 }

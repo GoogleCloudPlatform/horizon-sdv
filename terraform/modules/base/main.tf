@@ -376,6 +376,9 @@ module "sdv_gke_apps" {
   # Horizon API and Module Manager role checks
   enable_role_checks = var.sdv_enable_role_checks
 
+  # Default Keycloak users, one per Horizon role
+  keycloak_create_default_users = var.sdv_keycloak_create_default_users
+
   use_static_dns_a_records = var.sdv_dns_use_static_a_records
 
   images = {

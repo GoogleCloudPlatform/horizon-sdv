@@ -21,6 +21,9 @@ config:
   # Horizon API always checks the token signature and audience, whatever this is set to.
   # Overridden by Terraform via root GitOps (sdv_enable_role_checks).
   roleChecks: true
+  # Create one Keycloak user per Horizon role from the keycloak-default-users-b64 secret.
+  # Overridden by Terraform via root GitOps (sdv_keycloak_create_default_users).
+  keycloakDefaultUsers: false
   isSubEnvironment: false
   namespacePrefix: ""
   projectID: ""
