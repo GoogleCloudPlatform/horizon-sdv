@@ -1270,7 +1270,8 @@ function pickLogArtifactForNode(
   return undefined;
 }
 
-/** Browser URL for a gs:// object. storage.cloud.google.com prompts for Google sign-in. */
+// gs:// becomes https://storage.cloud.google.com/; each path segment is encoded so #, ?, and % stay in the name.
+// Only gs:// and http(s) are returned. Anything else hides the GCS button.
 function gcsBrowserUrl(gcsUri: string): string | undefined {
   if (gcsUri.startsWith('gs://')) {
     const path = gcsUri.slice('gs://'.length).split('/').map(encodeURIComponent).join('/');
