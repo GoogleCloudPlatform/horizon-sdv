@@ -418,6 +418,52 @@ EOT
 
   # --- SUB ENVIRONMENT CONFIG END ---
 
+  # Default Keycloak users, one per Horizon role, read by the keycloak-post-horizon-api job of
+  # the main environment and every sub-environment. Keycloak stores usernames in lower case.
+  keycloak_default_users_b64 = base64encode(jsonencode({
+    admin = {
+      username = lower(var.sdv_keycloak_default_admin_username)
+      password = var.sdv_keycloak_default_admin_password
+    }
+    developer = {
+      username = lower(var.sdv_keycloak_default_developer_username)
+      password = var.sdv_keycloak_default_developer_password
+    }
+    viewer = {
+      username = lower(var.sdv_keycloak_default_viewer_username)
+      password = var.sdv_keycloak_default_viewer_password
+    }
+  }))
+
+  keycloak_default_users_secrets = !var.sdv_keycloak_create_default_users ? {} : merge(
+    {
+      s_keycloak_default_users = {
+        secret_id   = "keycloak-default-users-b64"
+        value       = local.keycloak_default_users_b64
+        apply_value = true
+        gke_access = [
+          {
+            ns = "keycloak"
+            sa = "keycloak-sa"
+          }
+        ]
+      }
+    },
+    {
+      for env in keys(var.sdv_sub_env_configs) : "s_${env}_keycloak_default_users" => {
+        secret_id   = "${env}-keycloak-default-users-b64"
+        value       = local.keycloak_default_users_b64
+        apply_value = true
+        gke_access = [
+          {
+            ns = "${env}-keycloak"
+            sa = "keycloak-sa"
+          }
+        ]
+      }
+    }
+  )
+
   sdv_gcp_common_secrets_map = {
     s4 = {
       secret_id   = "keycloak-idp-client-secret"

@@ -36,7 +36,7 @@ spec:
           project: {{ .Values.config.namespacePrefix }}horizon-sdv
         gitopsRootAppName: {{ .Values.config.namespacePrefix }}horizon-sdv
         oidcIssuerUrl: "https://{{ .Values.config.domain }}/auth/realms/horizon"
-        roleChecks: {{ .Values.config.roleChecks | default false }}
+        roleChecks: {{ .Values.config.roleChecks }}
         repo:
           url: {{ .Values.spec.source.repoURL | quote }}
           revision: {{ .Values.spec.source.targetRevision | quote }}

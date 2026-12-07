@@ -50,6 +50,15 @@ const serviceAccountClientRoles = {
   'horizon-api-ci': ['developer'],
 };
 
+// Default users, one per Horizon role, from KEYCLOAK_DEFAULT_USERS (set only when Terraform
+// sdv_keycloak_create_default_users is true). The viewer joins viewers only, so it has no
+// horizon-api client role.
+const defaultUserGroups = {
+  admin: 'administrators',
+  developer: 'developers',
+  viewer: 'viewers',
+};
+
 const HORIZON_API_CLIENT_SCOPE = 'horizon-api';
 
 // Clients whose tokens are meant for Horizon API. Tokens issued to any other client
@@ -350,6 +359,62 @@ async function grantServiceAccountClientRoles() {
   }
 }
 
+function defaultUsers() {
+  const raw = process.env.KEYCLOAK_DEFAULT_USERS;
+  if (!raw) {
+    return [];
+  }
+  const parsed = JSON.parse(raw);
+  return Object.entries(defaultUserGroups).map(([role, groupName]) => {
+    const { username, password } = parsed[role] || {};
+    if (!username || !password) {
+      throw new Error(`default ${role} user needs a username and a password`);
+    }
+    return { role, groupName, username, password };
+  });
+}
+
+// Creates missing users in their group with a temporary password. An existing user is left as it
+// is: its password is never reset and its groups are never changed, so an admin can demote a
+// default user, and a username that already belongs to someone grants that account nothing.
+// The user, its group and its password are created in one request, because a user left without
+// them by a failed run would count as existing on the next run and never be completed.
+async function ensureDefaultUsers() {
+  const users = defaultUsers();
+  if (users.length === 0) {
+    console.info('default users not enabled');
+    return;
+  }
+  const allGroups = await keycloakAdmin.groups.find();
+
+  for (const { role, groupName, username, password } of users) {
+    const group = allGroups.find((g) => g.name === groupName);
+    if (!group) {
+      throw new Error(`group ${groupName} not found; default ${role} user ${username} not created`);
+    }
+
+    const existing = (await keycloakAdmin.users.find({ username, exact: true }))[0];
+    if (existing) {
+      console.info('default %s user %s already exists, left unchanged', role, username);
+      continue;
+    }
+    await keycloakAdmin.users.create({
+      username,
+      enabled: true,
+      emailVerified: true,
+      groups: [group.path],
+      credentials: [{ temporary: true, type: 'password', value: password }],
+      requiredActions: ['UPDATE_PASSWORD'],
+    });
+    console.info(
+      'created default %s user %s in group %s with a temporary password',
+      role,
+      username,
+      groupName,
+    );
+  }
+}
+
 async function ensureHorizonApiClientScope() {
   const desired = horizonApiClientScope();
   let scope = await keycloakAdmin.clientScopes.findOneByName({ name: desired.name });
@@ -409,6 +474,7 @@ async function configureKeycloak() {
   await grantServiceAccountClientRoles();
   const scope = await ensureHorizonApiClientScope();
   await attachHorizonApiClientScope(scope);
+  await ensureDefaultUsers();
   console.info('Horizon API Keycloak post-job finished.');
 }
 
