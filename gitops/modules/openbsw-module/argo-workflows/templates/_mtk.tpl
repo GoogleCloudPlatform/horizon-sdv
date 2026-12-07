@@ -175,7 +175,6 @@ Usage: include "openbsw.mtk.deleteTemplate" (dict "root" . "name" <template> "te
         export MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES=true MTK_CONNECT_CONTAINER_ONLY=true
         sudo --preserve-env=MTK_CONNECT_DOMAIN,MTK_CONNECT_USERNAME,MTK_CONNECT_PASSWORD,MTK_CONNECT_TESTBENCH,MTK_CONNECT_DEVICE_PREFIX,MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES,MTK_CONNECT_CONTAINER_ONLY \
           timeout 15m bash ./mtk_connect.sh --delete
-        echo "An online testbench is left in place: stop the workflow that owns it first."
 {{- end -}}
 
 {{/*
