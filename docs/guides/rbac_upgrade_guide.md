@@ -56,7 +56,7 @@ The changes in [Section #2](#section-2---changes-that-apply-on-upgrade) close se
 
 Once a release with RBAC is deployed, users get the access of their role. Prepare the following first. The Keycloak groups already exist before RBAC, so do this before you run the deployment script.
 
-**Users in no group lose write access.** A signed-in user in neither `developers` nor `administrators` is a viewer: they can no longer submit, abort or delete workflows, or change modules and portal settings. Add every user who submits or aborts workflows to `developers`, and every user who manages modules or portal settings to `administrators`, as in [Deployment Guide - Section #3k](../deployment_guide.md#steps-to-assign-a-user-to-a-group).
+**Users in no group lose write access.** A signed-in user in neither `developers` nor `administrators` is a viewer: they can no longer submit, abort or delete workflows, or change modules and portal settings. Add every user who submits or aborts workflows to `developers`, and every user who manages modules or portal settings to `administrators`, as in [Deployment Guide - Section #3k](../deployment_guide.md#section-3k---developer-portal-and-horizon-api-access-via-keycloak-groups).
 
 **Admin-only templates return `403` for `horizon-api-ci`.** The service account has the `developer` client role. The following templates require `admin`, so a pipeline that submits them with `horizon-api-ci` is refused unless the service account is granted `admin` ([Deployment Guide - Service Accounts](../deployment_guide.md#service-accounts)). The client role exists only after the upgrade, so grant it right after the deployment, and grant it only where a pipeline genuinely needs it.
 

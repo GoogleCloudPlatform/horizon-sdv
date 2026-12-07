@@ -813,7 +813,7 @@ Set `sdv_keycloak_create_default_users = true` with the usernames and temporary 
 | `horizon-default-developer` | `developers` |
 | `horizon-default-viewer` | `viewers` |
 
-Users set a new password at first sign-in. An existing user is only added to its group, never reset, and setting the flag back to `false` deletes no one. The default admin cannot use the Keycloak console, which needs `realm_admin` ([Section #4c](#section-4c---keycloak)).
+Users set a new password at first sign-in. Sign in the first time with **Sign in with SSO (Keycloak)** in the Developer Portal or with `horizon auth login --device`; the portal's username and password form does not accept a temporary password. An existing user is left unchanged: its password is never reset and its groups are never changed. Setting the flag back to `false` deletes no one. The default admin cannot use the Keycloak console, which needs `realm_admin` ([Section #4c](#section-4c---keycloak)).
 
 #### Role Checks
 >[!WARNING]

@@ -377,6 +377,8 @@ function defaultUsers() {
 // Creates missing users in their group with a temporary password. An existing user is left as it
 // is: its password is never reset and its groups are never changed, so an admin can demote a
 // default user, and a username that already belongs to someone grants that account nothing.
+// The user, its group and its password are created in one request, because a user left without
+// them by a failed run would count as existing on the next run and never be completed.
 async function ensureDefaultUsers() {
   const users = defaultUsers();
   if (users.length === 0) {
@@ -396,16 +398,13 @@ async function ensureDefaultUsers() {
       console.info('default %s user %s already exists, left unchanged', role, username);
       continue;
     }
-    const user = await keycloakAdmin.users.create({
+    await keycloakAdmin.users.create({
       username,
       enabled: true,
       emailVerified: true,
-      requiredActions: [],
-    });
-    await keycloakAdmin.users.addToGroup({ id: user.id, groupId: group.id });
-    await keycloakAdmin.users.resetPassword({
-      id: user.id,
-      credential: { temporary: true, type: 'password', value: password },
+      groups: [group.path],
+      credentials: [{ temporary: true, type: 'password', value: password }],
+      requiredActions: ['UPDATE_PASSWORD'],
     });
     console.info(
       'created default %s user %s in group %s with a temporary password',

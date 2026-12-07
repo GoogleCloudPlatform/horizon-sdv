@@ -144,8 +144,9 @@ sdv_keycloak_horizon_admin_password = "Change_Me_123"
 # Default Keycloak users, one per Horizon role
 # Set to true to create an admin user (administrators group), a developer user (developers
 # group) and a viewer user (viewers group) in the horizon realm of the main environment and
-# every sub-environment. Each password is temporary and must be changed at first sign-in. The
-# passwords follow the same rules as sdv_keycloak_horizon_admin_password.
+# every sub-environment. Each password is temporary and must be changed at first sign-in, through
+# SSO (Keycloak) rather than the Developer Portal password form. The passwords follow the same
+# rules as sdv_keycloak_horizon_admin_password.
 # Any other horizon realm user who is not in administrators or developers is a viewer.
 # Default: false
 sdv_keycloak_create_default_users       = false
