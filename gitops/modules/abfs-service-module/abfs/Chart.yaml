@@ -17,7 +17,7 @@
 apiVersion: v2
 name: abfs
 description: ABFS GKE workloads and KCC resources Chart
-version: 0.1.0
+version: 0.1.1
 type: application
 dependencies:
   - name: abfs-casfs-installer
