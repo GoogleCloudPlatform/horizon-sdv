@@ -30,6 +30,16 @@ Use these when moving between documented releases on an existing environment (no
 | 4.3.0 | 5.0.0 | [upgrade_guide_4_3_0_to_5_0_0.md](upgrade_guide_4_3_0_to_5_0_0.md) |
 | existing | provider pins | [upgrade_guide_terraform_provider_pins.md](upgrade_guide_terraform_provider_pins.md) |
 
+<a id="feature-upgrade-guides"></a>
+
+### Feature upgrade guides
+
+Use these when you upgrade to the first release that includes the feature, together with that release's upgrade guide.
+
+| Feature | Guide |
+|---------|-------|
+| Role-based access control (RBAC): roles, role checks and default users per role | [rbac_upgrade_guide.md](rbac_upgrade_guide.md) |
+
 <a id="component-migrations"></a>
 
 ## Component migrations
