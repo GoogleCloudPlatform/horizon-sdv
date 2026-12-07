@@ -28,7 +28,8 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
       - name: pipeline-repo
         path: /workspace
         optional: true
-  # Same cross-namespace rule as the build step: one aaos_pod per node.
+  # Cross-namespace aaos_pod rule, excluding this workflow so the review pod
+  # can join the build pod that still holds the ReadWriteOnce cache.
   podSpecPatch: |
 {{- include "aaos-builder.podAffinitySameWorkflow" . | nindent 4 }}
       podAntiAffinity:
@@ -37,6 +38,10 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
               matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+                - key: workflows.argoproj.io/workflow
+                  operator: NotIn
+                  values:
+                    - {{ "{{workflow.name}}" }}
             namespaceSelector: {}
             topologyKey: kubernetes.io/hostname
   container:
