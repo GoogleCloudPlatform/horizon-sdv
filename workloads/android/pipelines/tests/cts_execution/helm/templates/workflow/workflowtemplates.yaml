@@ -540,7 +540,7 @@ spec:
           - name: SOFT_FEATURE_ENABLED_MTK_CONNECT
             value: {{ $mtkOn | quote }}
 {{- $mtkSecretName := $root.Values.spec.mtkConnectSecretName | default "workflow-mtk-connect-apikey" }}
-{{- if and $mtkSecretName (not $mtkOn) }}
+{{- if and $mtkSecretName $mtkOn }}
           - name: MTK_CONNECT_USERNAME
             valueFrom:
               secretKeyRef:

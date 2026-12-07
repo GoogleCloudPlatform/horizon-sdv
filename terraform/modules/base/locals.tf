@@ -58,18 +58,8 @@ locals {
     }
     "mtk-connect-module-app" = {
       directory      = "mtk-connect-module"
-      build_version  = "0.3.7"
-      deploy_version = "0.3.7"
-    }
-    "mtk-connect-agent" = {
-      directory      = "mtk-connect-module"
-      build_version  = "0.2.0"
-      deploy_version = "0.2.0"
-    }
-    "mtk-connect-module-app" = {
-      directory      = "mtk-connect-module"
-      build_version  = "0.3.5"
-      deploy_version = "0.3.5"
+      build_version  = "0.3.8"
+      deploy_version = "0.3.8"
     }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
@@ -83,13 +73,13 @@ locals {
     }
     "mtk-connect-post" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.4"
-      deploy_version = "1.0.4"
+      build_version  = "1.0.5"
+      deploy_version = "1.0.5"
     }
     "mtk-connect-post-key" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     "grafana-post" = {
       directory      = "grafana"
