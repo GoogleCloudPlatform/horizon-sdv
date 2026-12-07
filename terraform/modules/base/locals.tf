@@ -128,8 +128,8 @@ locals {
     }
     "keycloak-post-horizon-api" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = "1.0.3"
+      deploy_version = "1.0.3"
     }
     # Developer portal (Vite + Go proxy). context_path is set so sdv-container-images trigger hashing skips node_modules/dist (same as former external client tree).
     # Image tag (build_version / deploy_version) follows components.horizoncore from the repo-root versions.yaml; do not edit here.

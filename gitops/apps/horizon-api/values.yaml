@@ -35,8 +35,8 @@ oidcClientId: "horizon-api"
 # Horizon roles, lowest first. Each includes the roles before it; the first is implicit for
 # every signed-in user. A new role is a Keycloak client role, a group mapping and an entry here.
 roleOrder: "viewer,developer,admin"
-# Enforce endpoint minimum roles. Off: every signed-in user keeps today's access.
-roleChecks: false
+# Enforce endpoint minimum roles. Off: every signed-in user can make every call.
+roleChecks: true
 
 # Argo Events webhook POST target (required by the app).
 eventsWebhookUrl: ""

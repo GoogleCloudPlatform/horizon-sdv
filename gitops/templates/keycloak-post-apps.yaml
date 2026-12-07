@@ -421,6 +421,13 @@ spec:
                 secretKeyRef:
                   name: keycloak-initial-creds
                   key: password
+{{- if .Values.config.keycloakDefaultUsers }}
+            - name: KEYCLOAK_DEFAULT_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-default-users
+                  key: users
+{{- end }}
           image: {{ .Values.config.postjobs.keycloakhorizonapi }}
           imagePullPolicy: Always
       restartPolicy: Never

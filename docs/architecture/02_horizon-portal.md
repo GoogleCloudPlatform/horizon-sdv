@@ -19,6 +19,7 @@ limitations under the License. -->
 - [Developer Portal](#developer-portal)
   - [Description](#description)
   - [Sign in](#sign-in)
+  - [Roles and access](#roles-and-access)
   - [Browsing](#browsing)
   - [Administration](#administration)
     - [Modules](#modules)
@@ -62,16 +63,24 @@ Opening the portal without a session takes you to the sign-in page. **Sign in wi
 
 The session lasts for the browser tab and is refreshed automatically while you use the portal. If it can no longer be refreshed, the portal returns you to the sign-in page. The app bar shows your username, a light/dark theme toggle (remembered in this browser) and a sign-out button.
 
+### Roles and access
+
+Your role is **Viewer**, **Developer** or **Admin**, from your Keycloak group. Each role includes everything the role below it can do. The groups, what each role allows and the role checks setting are in [Section #3l - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups).
+
+The role chip next to your username opens **Your access**: your name, the role order with your role marked, and a matrix of what each role can do, from `GET /v1/me` on Horizon API. If role checks are off on the platform, the panel says so, and every signed-in user can do everything. The role rules on this page apply while role checks are on.
+
+The portal hides nothing. A control your role cannot use stays visible, is disabled with a lock icon, and its tooltip gives the role it needs and the reason. Cards that need a higher role, such as Admin applications, Admin-only workflow templates and the module cards under **Administration → Modules**, show the role as a badge in the top-right corner. Horizon API and Module Manager enforce the same rules, so the portal only reflects what they allow. If a call is still refused, for example because your role changed during the session, the portal shows the reason from the `403` response.
+
 ### Browsing
 
 The sidebar always shows these entries:
 
 - **Welcome**: introduction to Horizon, the portal, modules and platform delivery, with shortcuts to **Administration → Modules**, **Administration → Settings** and **Tools**, and links to Documentation and the GitHub repository.
 - **Landing page**: cards for the platform applications, each opening in a new tab:
-  - Developer: Gerrit, Jenkins, MTK Connect, MCP Gateway Registry
-  - Admin: Keycloak, Argo CD, Headlamp, Grafana, Argo Workflows
+  - Developer: Gerrit, Jenkins, MTK Connect, MCP Gateway Registry, Argo Workflows
+  - Admin: Keycloak, Argo CD, Headlamp, Grafana
 
-  All cards open a path on your Horizon domain, except MCP Gateway Registry, which opens the `mcp.<your-horizon-domain>` subdomain.
+  With role checks on, the Admin cards open only for admins, and the Argo Workflows card for developers and admins. Each of these applications also refuses other users itself, whether role checks are on or off, so opening its URL directly does not get around the lock. All cards open a path on your Horizon domain, except MCP Gateway Registry, which opens the `mcp.<your-horizon-domain>` subdomain.
 - **Tools**: the Horizon CLI download and the Horizon API reference. See [Tools](#tools).
 - **Administration**: module management and portal settings. See [Administration](#administration).
 - **Documentation**: guides bundled with this deployment. See [Documentation](#documentation).
@@ -80,7 +89,7 @@ Below these, the sidebar lists one entry per enabled module, once the module is 
 
 ### Administration
 
-Administration has two tabs: **Modules** and **Settings**.
+Administration has two tabs: **Modules** and **Settings**. Everyone can open them. Changing a module or the **Workflows visibility** setting needs Admin; other users see the page as view only.
 
 #### Modules
 
@@ -126,6 +135,8 @@ Opening a module from the sidebar shows up to five tabs. The selected tab is par
 - Multi-line values open in a YAML editor.
 - **Submitted by** is filled from your username and is not shown.
 
+Submitting needs Developer, and Admin for a template marked Admin-only. A viewer cannot open the form. A developer can open the form of an Admin-only template and read it, but **Submit** is locked.
+
 The portal submits the run as `developer-portal`. If no response arrives within 45 seconds, the form shows a timeout error. On success, the page switches to **Running Workflows**.
 
 #### Running Workflows and History
@@ -138,8 +149,8 @@ Finished runs are removed from the cluster after 1 day if they succeeded and aft
 
 The run dialog shows the template, run name, who submitted it and from where, and an **Open in Argo Workflows** link. Argo Workflows as a whole opens from its card on the Landing page. For a walk-through with the `sample` module, see [Workflows via Developer Portal](05_creating-modules.md#workflows-via-developer-portal). The link is disabled once the run has been removed from the cluster. You can resize the dialog from its bottom-right corner; the size is remembered in this browser.
 
-- **Abort** is shown while the run is in progress. After you confirm, the run stops gracefully, so it can take a moment to finish, and usually ends as *Aborted*.
-- **Delete** is shown once the run has finished, from either **Running Workflows** or **History**. After you confirm, the run and its artifacts are permanently removed. This can take a few minutes; the run shows *Deletion in progress* meanwhile.
+- **Abort** is shown while the run is in progress. After you confirm, the run stops gracefully, so it can take a moment to finish, and usually ends as *Aborted*. A developer can abort only runs they started; the tooltip names who started any other run. Admins can abort any run, including one with no recorded owner.
+- **Delete** is shown once the run has finished, from either **Running Workflows** or **History**. After you confirm, the run and its artifacts are permanently removed. This can take a few minutes; the run shows *Deletion in progress* meanwhile. Deleting needs Admin, also for runs you started.
 
 #### Logs and artifacts
 
