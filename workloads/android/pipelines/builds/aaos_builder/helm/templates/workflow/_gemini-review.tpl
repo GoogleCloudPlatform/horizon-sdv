@@ -20,13 +20,30 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
 
 {{- define "aaos-builder.template.gemini-review" -}}
 - name: gemini-review
+  metadata:
+    labels:
+      aaos_pod: "true"
   inputs:
     artifacts:
       - name: pipeline-repo
         path: /workspace
         optional: true
+  # Cross-namespace aaos_pod rule, excluding this workflow so the review pod
+  # can join the build pod that still holds the ReadWriteOnce cache.
   podSpecPatch: |
 {{- include "aaos-builder.podAffinitySameWorkflow" . | nindent 4 }}
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+                - key: aaos_pod
+                  operator: Exists
+                - key: workflows.argoproj.io/workflow
+                  operator: NotIn
+                  values:
+                    - {{ "{{workflow.name}}" }}
+            namespaceSelector: {}
+            topologyKey: kubernetes.io/hostname
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
 {{- if or .Values.localRepoHostPath .Values.localRepoPvcName }}

@@ -21,6 +21,9 @@ Dependencies: requires init and compute-vars output.
 
 {{- define "aaos-builder.template.build" -}}
 - name: build
+  metadata:
+    labels:
+      aaos_pod: "true"
   inputs:
     parameters:
       - name: sdkAndroidVersion
@@ -42,6 +45,7 @@ Dependencies: requires init and compute-vars output.
               matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+            namespaceSelector: {}
             topologyKey: kubernetes.io/hostname
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}

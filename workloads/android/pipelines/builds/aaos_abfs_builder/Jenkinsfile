@@ -46,6 +46,7 @@ pipeline {
                 matchExpressions:
                 - key: aaos_abfs_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-abfs-build-pod
         serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}
@@ -93,6 +94,7 @@ pipeline {
                 matchExpressions:
                 - key: aaos_abfs_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-abfs-build-pod
         serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}
