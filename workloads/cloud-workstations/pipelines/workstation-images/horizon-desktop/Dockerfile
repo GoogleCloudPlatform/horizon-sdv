@@ -49,6 +49,91 @@ RUN set -eu; \
 FROM ${BASE_IMAGE} AS preflight-provider
 
 ###############################################################
+# Stage: pixelflux-builder (GPL-free pixelflux wheel)
+###############################################################
+# The published pixelflux wheels always bundle GPL-2.0-or-later libx264 and
+# libx265. Built here with PIXELFLUX_ENABLE_GPL=0, OpenH264 (BSD-2-Clause) and
+# kvazaar (BSD-3-Clause) are the software H.264 and H.265 encoders instead.
+# Same base as the main stage, so glibc and CPython 3.12 match the runtime.
+FROM ${GCP_REGION}-docker.pkg.dev/cloud-workstations-images/predefined/base:${CWS_BASE_IMAGE_TAG} AS pixelflux-builder
+ARG DEBIAN_FRONTEND=noninteractive
+ARG APT_OPTS="-y --no-install-recommends"
+# PyPI has no pixelflux sdist: build the release tag, checked by tarball sha256
+# and by the commit the archive records.
+ARG PIXELFLUX_VERSION=2.2.3
+ARG PIXELFLUX_COMMIT=5c78910e524539a2b801433303ee61dd04f42a51
+ARG PIXELFLUX_TARBALL_SHA256=99e615711093dbc6f2744fb9445a7db76f92da37e57371aa6c6f95f14d4c29dc
+# Ubuntu Noble does not package kvazaar 2.3.2, the first release pixelflux accepts.
+ARG KVAZAAR_VERSION=2.3.2
+ARG KVAZAAR_COMMIT=6040962bed5cc68c5ad01234c38c08b8b2822068
+# pixelflux needs Rust 1.89 or newer.
+ARG RUST_VERSION=1.89.0
+ARG BUILD_TOOLS="auditwheel==6.8.2 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0"
+# No libx264-dev or libx265-dev on purpose.
+ARG PIXELFLUX_BUILD_PKGS="binutils build-essential ca-certificates clang cmake curl git libclang-dev libdav1d-dev libde265-dev libdrm-dev libgbm-dev libinput-dev libpixman-1-dev libsvtav1enc-dev libudev-dev libvpx-dev libwayland-dev libx11-dev libxext-dev libxfixes-dev libxkbcommon-dev nasm patchelf pkg-config python3-dev python3-venv"
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install ${APT_OPTS} ${PIXELFLUX_BUILD_PKGS}; \
+    rm -rf /var/lib/apt/lists/*
+
+# rustup-init is checked against the sha256 published beside it.
+RUN set -eux; \
+    url="https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init"; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init "${url}"; \
+    sum="$(curl --proto '=https' --tlsv1.2 -fsSL "${url}.sha256")"; \
+    echo "${sum%% *}  /tmp/rustup-init" | sha256sum -c -; \
+    chmod +x /tmp/rustup-init; \
+    /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}"; \
+    rm -f /tmp/rustup-init
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+RUN set -eux; \
+    git init -q /tmp/kvazaar; \
+    cd /tmp/kvazaar; \
+    git fetch -q --depth 1 https://github.com/ultravideo/kvazaar.git "refs/tags/v${KVAZAAR_VERSION}:refs/tags/v${KVAZAAR_VERSION}"; \
+    test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "${KVAZAAR_COMMIT}"; \
+    git checkout -q "${KVAZAAR_COMMIT}"; \
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON; \
+    cmake --build build -j"$(nproc)"; \
+    cmake --install build; \
+    ldconfig; \
+    rm -rf /tmp/kvazaar
+
+ENV PIXELFLUX_ENABLE_GPL=0 \
+    PKG_CONFIG_PATH="/usr/local/lib/pkgconfig" \
+    LD_LIBRARY_PATH="/usr/local/lib"
+RUN set -eux; \
+    curl -fsSL -o /tmp/pixelflux.tar.gz "https://github.com/selkies-project/pixelflux/archive/refs/tags/${PIXELFLUX_VERSION}.tar.gz"; \
+    echo "${PIXELFLUX_TARBALL_SHA256}  /tmp/pixelflux.tar.gz" | sha256sum -c -; \
+    test "$(gzip -dc /tmp/pixelflux.tar.gz | git get-tar-commit-id)" = "${PIXELFLUX_COMMIT}"; \
+    mkdir /tmp/pixelflux; \
+    tar -xzf /tmp/pixelflux.tar.gz -C /tmp/pixelflux --strip-components=1; \
+    python3 -m venv /opt/build-venv; \
+    /opt/build-venv/bin/pip install --no-cache-dir ${BUILD_TOOLS}; \
+    cd /tmp/pixelflux; \
+    cargo fetch --locked --manifest-path pixelflux/Cargo.toml; \
+    /opt/build-venv/bin/pip wheel --no-cache-dir --no-deps --no-build-isolation -w /tmp/wheelhouse .; \
+    PATH="/opt/build-venv/bin:${PATH}" auditwheel repair -w /wheels /tmp/wheelhouse/pixelflux-*.whl \
+      --exclude libgbm.so.1 --exclude libEGL.so.1 --exclude libxkbcommon.so.0 --exclude libpixman-1.so.0 \
+      --exclude libstdc++.so.6 --exclude libgcc_s.so.1 --exclude libz.so.1 --exclude liblzma.so.5 \
+      --exclude libX11.so.6 --exclude libXext.so.6 --exclude libXfixes.so.3 --exclude libxcb.so.1 \
+      --exclude libxcb-dri3.so.0 --exclude libxcb-shm.so.0 --exclude libxcb-render.so.0
+
+# Fail the build, not a licence review, if any GPL codec made it into the wheel.
+RUN set -eux; \
+    mkdir /tmp/verify; \
+    python3 -m zipfile -e /wheels/pixelflux-*.whl /tmp/verify; \
+    if find /tmp/verify \( -name 'libx264*' -o -name 'libx265*' \) | grep -q .; then \
+      echo "GPL codec library bundled in the pixelflux wheel" >&2; exit 1; \
+    fi; \
+    readelf -d /tmp/verify/pixelflux*.so | tee /tmp/needed.txt; \
+    if grep -E 'NEEDED.*(libx264|libx265)' /tmp/needed.txt; then \
+      echo "pixelflux links a GPL codec library" >&2; exit 1; \
+    fi; \
+    rm -rf /tmp/verify /tmp/needed.txt
+
+###############################################################
 # Stage: Main System
 ###############################################################
 FROM ${GCP_REGION}-docker.pkg.dev/cloud-workstations-images/predefined/base:${CWS_BASE_IMAGE_TAG}
@@ -126,11 +211,16 @@ RUN INSTALL_PKGS="$BASE_PKGS $DISPLAY_PKGS $GUI_PKGS $CHROME_PKGS $HORIZON_PKGS 
     rm -rf /var/lib/apt/lists/*
 
 # Selkies in its own venv so its pinned pixelflux/pcmflux never touch system Python.
+# Hashed requirements are the full dependency set minus pixelflux, which comes from
+# the GPL-free wheel built in the pixelflux-builder stage.
 COPY selkies-requirements.txt /tmp/selkies-requirements.txt
+COPY --from=pixelflux-builder /wheels/ /tmp/wheels/
 RUN set -eu; \
     python3 -m venv /opt/selkies; \
-    /opt/selkies/bin/pip install --no-cache-dir --require-hashes -r /tmp/selkies-requirements.txt; \
-    rm -f /tmp/selkies-requirements.txt; \
+    /opt/selkies/bin/pip install --no-cache-dir --no-deps --require-hashes -r /tmp/selkies-requirements.txt; \
+    /opt/selkies/bin/pip install --no-cache-dir --no-deps /tmp/wheels/pixelflux-*.whl; \
+    /opt/selkies/bin/pip check; \
+    rm -rf /tmp/selkies-requirements.txt /tmp/wheels; \
     installed="$(/opt/selkies/bin/pip show selkies | sed -n 's/^Version: //p')"; \
     if [ "${installed}" != "${SELKIES_VERSION}" ]; then \
       echo "Selkies ${installed} installed, expected ${SELKIES_VERSION}" >&2; exit 1; \

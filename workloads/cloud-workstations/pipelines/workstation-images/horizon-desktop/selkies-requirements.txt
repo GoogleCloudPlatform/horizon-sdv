@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Selkies and its full dependency set, pinned with hashes and installed with
-# pip --require-hashes into /opt/selkies (CPython 3.12, linux x86_64).
-# pixelflux bundles GPL-2.0-or-later libx264 and libx265; recorded for the
-# licence review and SBOM.
+# Selkies and its dependency set, pinned with hashes and installed with
+# pip --no-deps --require-hashes into /opt/selkies (CPython 3.12, linux x86_64).
+# pixelflux is deliberately absent: the published wheels bundle GPL-2.0-or-later
+# libx264 and libx265, so the Dockerfile builds pixelflux 2.2.3 from source with
+# PIXELFLUX_ENABLE_GPL=0 (OpenH264 and kvazaar instead) and installs that wheel.
 
 aiofiles==25.1.0 \
     --hash=sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
@@ -49,8 +50,6 @@ pcmflux==2.2.1 \
     --hash=sha256:319cde355445f3c0c10337ac3fdbfa2f36c86d3e9a7fa5534f7c423fbd759eca
 pillow==13.0.0 \
     --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca
-pixelflux==2.2.3 \
-    --hash=sha256:855e8f80801eff646b6363ef64c2896a7302663ce5bcf5b7115c618e40a72bbf
 prometheus_client==0.26.0 \
     --hash=sha256:fa93d06737aa02bacd05794768508bb97d2fbee28cb3bca04eaae92f0ca953d6
 propcache==0.5.4 \
