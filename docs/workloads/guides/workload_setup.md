@@ -198,7 +198,7 @@ The following setup tasks should be carried out once (in the given order):
 
   In order to create projects based on Google Android Opensource tags, some additional permissions are required to allow the forks to be created. These permissions are set as part of the `All-Projects` project (`refs/meta/config`) and can be set using the Gerrit UI.
 
-  - Select `BROWSE` → `Repositories` → `All-Projects` → `Access` → `Edit` (bottom of page)
+  - Select `BROWSE` → `Repositories` → `All-Projects` → `Access` → `Edit` (top of page)
   - Navigate to the section: `Reference:refs/heads/*`
   - Perform the following steps for each of the permissions [`Forge Server Identity`, `Push`, `Push Merge Commit`, `Label Ready-for-Build`]:
     - if the required permission doesn't already exist in this section.
@@ -207,7 +207,7 @@ The following setup tasks should be carried out once (in the given order):
       - Click `ADD` 
     - if `ALLOW`:`Administrators` is not already set on the required permission:
       - In `Add group` text box, type `Administrators` & click on the option when it appears
-  - Select `SAVE` at the bottom of the page to update the configuration.
+  - Select `SAVE` at the top of the page to update the configuration.
 
   > **NOTE**
   > - the [Skip Validation](https://gerrit-review.googlesource.com/Documentation/user-upload.html#skip_validation) push option is required for projects with a large number of commits and also to retain the original committer etc.
@@ -220,7 +220,7 @@ All users of Gerrit need to create their own HTTP Token/Password:
 
   - Login to Gerrit as yourself (user), **not** as `gerrit-admin`.
   - Select `USER`(Top Right Hand Side)→`Settings`→`HTTP Credentials`
-  - Select `GENERATE NEW PASSWORD`
+  - Enter a token ID and select `Generate`
   - Note the password for later usage.
 
 <hr width="50%"></details>
@@ -255,7 +255,7 @@ For clarity, project names in Gerrit are prefixed with `android/` and branch nam
 <details id="gerrit-create-empty-repo"><summary>Create Empty Gerrit Repos</summary><hr width="50%">
 
   For each project being forked, create an empty repo as follows:
-  - In Gerrit (logged in as user), select `BROWSE` → `Repositories` → `CREATE NEW`
+  - In Gerrit (logged in as user), select `BROWSE` → `Repositories` → `Create Repository`
       - Enter the `Repository Name` as it will exist in Gerrit (e.g. `android/platform/manifest`)
       - Enter the `Default Branch` (e.g. `horizon/android-14.0.0_r30`)
       - Set `Create Empty Commit` to `False` to retain original upstream history

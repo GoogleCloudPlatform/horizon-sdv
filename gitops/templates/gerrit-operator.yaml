@@ -25,13 +25,13 @@ metadata:
 spec:
   project: horizon-sdv
   source:
-    repoURL: https://github.com/GerritCodeReview/k8s-gerrit
-    targetRevision: 7c0185d9f1c72fafde047bcb70d6943671fe7f06
+    repoURL: {{ .Values.config.chartVersions.gerrit.operator.repoURL }}
+    targetRevision: {{ .Values.config.chartVersions.gerrit.operator.targetRevision }}
     path: helm-charts/gerrit-operator
     helm:
       values: |
         image:
-          tag: v0.1-767-g7c0185d9
+          tag: {{ .Values.config.chartVersions.gerrit.operator.imageTag }}
   destination:
     server: https://kubernetes.default.svc
     namespace: gerrit-operator

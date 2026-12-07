@@ -1,0 +1,76 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Plugin list, fetch script and nginx configuration of gerrit-plugin-mirror (plugin-mirror.yaml).
+# The Deployment carries a checksum of this file, so any change here restarts the mirror.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gerrit-plugin-mirror
+  namespace: {{ .Values.config.namespacePrefix }}gerrit
+  labels:
+    app.kubernetes.io/name: gerrit-plugin-mirror
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+data:
+  # One "<object> <sha1>" per line.
+  plugins.txt: |
+{{ include "gerrit.pluginMirror.list" . | trim | indent 4 }}
+  fetch.sh: |
+    #!/bin/sh
+    set -eu
+    token="$(curl -fsS --retry 10 --retry-connrefused --retry-delay 3 \
+      -H 'Metadata-Flavor: Google' "${TOKEN_URL}" \
+      | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
+    if [ -z "${token}" ]; then
+      echo "ERROR: no access token from the metadata server" >&2
+      exit 1
+    fi
+    while read -r object sha1 || [ -n "${object:-}" ]; do
+      [ -n "${object}" ] || continue
+      case "${object}" in
+        /*|*..*) echo "ERROR: invalid object path ${object}" >&2; exit 1 ;;
+      esac
+      dest="/srv/plugins/${object}"
+      mkdir -p "$(dirname "${dest}")"
+      curl -fsS --retry 5 --retry-delay 3 -H "Authorization: Bearer ${token}" \
+        -o "${dest}.part" "${STORAGE_URL}/${BUCKET}/${object}"
+      actual="$(sha1sum "${dest}.part" | cut -d ' ' -f 1)"
+      if [ "${actual}" != "${sha1}" ]; then
+        echo "ERROR: sha1 of gs://${BUCKET}/${object} is ${actual}, expected ${sha1}" >&2
+        exit 1
+      fi
+      mv "${dest}.part" "${dest}"
+      echo "Fetched gs://${BUCKET}/${object} (sha1 ${sha1})"
+    done < /etc/plugin-mirror/plugins.txt
+  default.conf: |
+    server {
+      listen 8080;
+      server_tokens off;
+
+      location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 'ok';
+      }
+
+      location / {
+        root /srv/plugins;
+        autoindex off;
+        default_type application/java-archive;
+        limit_except GET {
+          deny all;
+        }
+      }
+    }

@@ -45,6 +45,7 @@ Horizon SDV is designed to simplify the deployment and management of Android wor
   - Section #3h - Grafana Access via Keycloak Groups [link](#section-3h---grafana-access-via-keycloak-groups)
   - Section #3i - MCP Gateway Registry Access via Keycloak Groups [link](#section-3i---mcp-gateway-registry-access-via-keycloak-groups)
   - Section #3j - Enable Workloads Modules in Developer Portal [link](#section-3j---enable-workloads-modules-in-developer-portal)
+  - Section #3k - Upload the Gerrit plugins [link](#section-3k---upload-the-gerrit-plugins)
 - Section #4 - Run Cluster Apps [link](#section-4---run-cluster-apps)
   - Section #4a - Horizon Landing Page [link](#section-4a---horizon-developer-portal)
   - Section #4b - Argo CD [link](#section-4b---argo-cd)
@@ -71,6 +72,7 @@ Horizon SDV is designed to simplify the deployment and management of Android wor
   - Section #6g - Jenkins cannot run pipeline as admin [link](#section-6g---jenkins-cannot-run-pipeline-as-admin)
   - Section #6h - Terraform cannot find versions.yaml [link](#section-6h---terraform-cannot-find-versionsyaml)
   - Section #6i - Horizon version not updated after apply [link](#section-6i---horizon-version-not-updated-after-apply)
+  - Section #6j - Gerrit does not start: plugin mirror in Init [link](#section-6j---gerrit-does-not-start-plugin-mirror-in-init)
 
 ## Technologies
 Technologies being used to provision the infrastructure along with the required applications for the GKE cluster.
@@ -777,6 +779,31 @@ Skip or adjust modules if your environment intentionally does not use Android wo
 
 After modules are enabled, run the Jenkins seed job and regenerate workload templates as described in [`workloads/seed.md`](workloads/seed.md).
 
+### Section #3k - Upload the Gerrit plugins
+
+Gerrit needs plugin JARs that the k8s-gerrit image does not ship, today `zookeeper-refdb`. Horizon keeps them in the private bucket `<GCP_PROJECT_ID>-gerrit-plugins`, which Argo CD creates during the first sync. The `gerrit-plugin-mirror` Deployment serves them to Gerrit inside the cluster. **Gerrit does not start until every JAR listed in `gerrit.plugins.mirrored` of `gitops/apps/gerrit/values.yaml` is in the bucket with its sha1.**
+
+Do this once per GCP project, after the first apply. Sub-environments use the same bucket. Docker and the Google Cloud CLI are required, with an account that can write objects to the bucket.
+
+1. Wait until the bucket exists:
+   `gcloud storage buckets describe gs://<GCP_PROJECT_ID>-gerrit-plugins --format='value(name)'`
+2. From the repository root, build the JARs, upload them, and check the bucket. A first build takes a few minutes.
+
+   ```bash
+   tools/scripts/gerrit/gerrit-plugins.sh build
+   tools/scripts/gerrit/gerrit-plugins.sh upload --project <GCP_PROJECT_ID>
+   tools/scripts/gerrit/gerrit-plugins.sh check --project <GCP_PROJECT_ID>
+   ```
+
+   `build` stops if a JAR does not have the sha1 in `values.yaml`. `upload` never overwrites an object in the bucket.
+3. The mirror retries on its own, and Gerrit starts after it. To skip the wait, run:
+   `kubectl -n gerrit rollout restart deploy/gerrit-plugin-mirror`
+4. Check that the mirror logs `Fetched gs://...` and that `gerrit-0` is Running:
+   `kubectl -n gerrit logs deploy/gerrit-plugin-mirror -c fetch`
+   `kubectl -n gerrit get pods`
+
+When a Horizon update changes `gerrit.plugins.mirrored`, run step 2 again before or right after the apply. The new version goes to a new object path; the old object stays in the bucket.
+
 ---
 
 ## Section #4 - Run Cluster Apps
@@ -842,6 +869,8 @@ Refer section [Section #3d - Setup Keycloak](#section-3d---setup-keycloak) for s
 
 ### Section #4d - Gerrit
 Gerrit is a web-based code review tool built on top of the git version control system.
+
+Gerrit starts only after its plugins are uploaded ([Section #3k](#section-3k---upload-the-gerrit-plugins)).
 
 1. Open Gerrit at `https://<SUB_DOMAIN>.<HORIZON_DOMAIN>/gerrit`.     
    <img src="images/gerrit_launch.png" width="325" />
@@ -1133,3 +1162,16 @@ Terraform updates the **root** Argo CD Application `horizon-sdv` (Helm values: p
    - Deployment image and ConfigMap `HORIZON_VERSION` match `components.horizoncore`
 
 Also confirm `versions.yaml` was pushed to the branch in `scm_repo_branch` (the deployer clones that remote branch, not only a local commit). See [Section #6h](#section-6h---terraform-cannot-find-versionsyaml) if Terraform cannot read the file.
+
+### Section #6j - Gerrit does not start: plugin mirror in Init
+
+`gerrit-0` is missing or waiting, and `kubectl -n gerrit get pods` shows `gerrit-plugin-mirror` in `Init:Error` or `Init:CrashLoopBackOff`. Read the reason:
+
+`kubectl -n gerrit logs deploy/gerrit-plugin-mirror -c fetch`
+
+| Log | Cause | Fix |
+|-----|-------|-----|
+| `curl: (22) ... 404` | The JAR is not in the bucket at that path. | Upload it ([Section #3k](#section-3k---upload-the-gerrit-plugins)). |
+| `curl: (22) ... 403` | `gke-gerrit-plugins-sa` cannot read the bucket. | Run the deployment apply again; Terraform grants the read access. |
+| `ERROR: no access token from the metadata server` | The Workload Identity binding of `gke-gerrit-plugins-sa`, or the network policy to the metadata server, is missing. | Run the deployment apply again, then sync the root Argo CD application. |
+| `ERROR: sha1 of gs://... is ..., expected ...` | The object in the bucket is not the JAR in `values.yaml`. | Check with `tools/scripts/gerrit/gerrit-plugins.sh check`. The mirror never served this object, so delete it with `gcloud storage rm gs://<GCP_PROJECT_ID>-gerrit-plugins/<object>`, then run `build` and `upload` again. |
