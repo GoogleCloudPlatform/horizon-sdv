@@ -268,6 +268,13 @@ sdv_abfs_build_node_pool_version = "1.32.7-gke.1079000"
 # to the Developer Portal.
 # Default: true (network policies enabled for security)
 sdv_enable_network_policies = true
+# Horizon API and Module Manager role checks
+# Enforces the viewer, developer and admin permission matrix, for the main environment and
+# every sub-environment. Set to false to let every signed-in user make every call; the token
+# and audience checks stay on. The next major Horizon release removes the option to disable
+# role checks. See the deployment guide.
+# Default: true
+sdv_enable_role_checks = true
 # Optional: DNSSEC Configuration
 # Enable DNSSEC for Cloud DNS zone. Requires domain ownership verification.
 # Set to true to enable DNSSEC (default, you must verify domain ownership at https://search.google.com/search-console)

@@ -691,6 +691,8 @@ module "base" {
 
   # Network policies configuration
   sdv_enable_network_policies = var.sdv_enable_network_policies
+  # Horizon API and Module Manager role checks
+  sdv_enable_role_checks = var.sdv_enable_role_checks
   # KMS encryption for GKE secrets (optional)
   sdv_enable_kms_encryption = var.sdv_enable_kms_encryption
   # False reuses finished Docker layers. True rebuilds all layers

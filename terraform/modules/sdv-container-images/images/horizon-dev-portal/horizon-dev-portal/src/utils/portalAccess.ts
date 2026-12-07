@@ -139,7 +139,7 @@ export function parsePortalAccess(body: unknown): PortalAccess | null {
     }
     capabilities.push(capability);
   }
-  // With role checks off (Horizon API roleChecks: false, set in gitops/values.yaml) every caller
+  // With role checks off (Terraform sdv_enable_role_checks = false) every caller
   // is treated as the highest role, admin, whatever the token says. The roles list is ordered
   // lowest first, so the highest role is the last entry.
   const effectiveRole = raw.roleChecks ? role : roles[roles.length - 1];

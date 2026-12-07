@@ -373,6 +373,9 @@ module "sdv_gke_apps" {
   # Network policies configuration
   enable_network_policies = var.sdv_enable_network_policies
 
+  # Horizon API and Module Manager role checks
+  enable_role_checks = var.sdv_enable_role_checks
+
   use_static_dns_a_records = var.sdv_dns_use_static_a_records
 
   images = {

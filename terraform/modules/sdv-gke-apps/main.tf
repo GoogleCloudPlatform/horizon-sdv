@@ -516,6 +516,7 @@ resource "kubectl_manifest" "argocd_application" {
               isSubEnvironment: ${!each.value.is_main}
               environmentName: "${each.value.env_name}"
               enableNetworkPolicies: ${var.enable_network_policies}
+              roleChecks: ${var.enable_role_checks}
               storageLocation: ${var.gcp_storage_location}
               cloudWorkstations:
                 clusterId: horizon-sdv-ws-cluster

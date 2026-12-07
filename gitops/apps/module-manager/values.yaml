@@ -57,5 +57,5 @@ oidcClientId: "horizon-api"
 
 # Horizon roles, lowest first (same as Horizon API roleOrder).
 roleOrder: "viewer,developer,admin"
-# Enforce endpoint minimum roles. Off: every signed-in user keeps today's access.
-roleChecks: false
+# Enforce endpoint minimum roles. Off: every signed-in user can make every call.
+roleChecks: true
