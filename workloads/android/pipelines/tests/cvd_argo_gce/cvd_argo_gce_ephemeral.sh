@@ -829,23 +829,38 @@ function mtk_module_prepare() {
   esac
   printf '%s' "${name}" >/tmp/mtk-module-testbench
   printf '%s' "${ns}" >/tmp/mtk-module-namespace
+
+  # Get the authenticated Kubernetes identity.
+  owner="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
+
+  if [[ -z "${owner}" ]]; then
+      echo "ERROR: Could not determine authenticated Kubernetes identity" >&2
+      exit 1
+  fi
+
+  echo "Authenticated Kubernetes identity: ${owner}" >&2
+
+  # Generate and submit the MTKConnectTestbench resource.
   {
-    echo "apiVersion: mtkconnect.horizon-sdv.io/v1alpha1"
-    echo "kind: MTKConnectTestbench"
-    echo "metadata:"
-    echo "  name: ${name}"
-    echo "  namespace: ${ns}"
-    echo "  labels:"
-    echo "    horizon-sdv.io/submitted-from: api"
-    echo "spec:"
-    echo "  displayName: \"${display}\""
-    echo "  maxLifetime: ${lifetime}"
-    echo "  access:"
-    echo "    public: ${public}"
-            if [[ "${public}" != "true" ]]; then
-              echo "    users:"
-              printf '      - "%s"\n' "${user}"
-            fi
+      echo "apiVersion: mtkconnect.horizon-sdv.io/v1alpha1"
+      echo "kind: MTKConnectTestbench"
+      echo "metadata:"
+      echo "  name: ${name}"
+      echo "  namespace: ${ns}"
+      echo "  annotations:"
+      echo "    mtkconnect.horizon-sdv.io/owner: \"${owner}\""
+      echo "  labels:"
+      echo "    horizon-sdv.io/submitted-from: api"
+      echo "spec:"
+      echo "  displayName: \"${display}\""
+      echo "  maxLifetime: ${lifetime}"
+      echo "  access:"
+      echo "    public: ${public}"
+
+      if [[ "${public}" != "true" ]]; then
+          echo "    users:"
+          printf '      - "%s"\n' "${user}"
+      fi
   } | kubectl apply -f -
   i=1
   while [[ "${i}" -le "${count}" ]]; do

@@ -62,6 +62,87 @@ spec:
         spec.access.public is not allowed in this environment; list the users instead
 {{- end }}
 ---
+# Testbench ownership:
+# - CREATE must bind the stored owner annotation to the authenticated Kubernetes user.
+# - UPDATE cannot transfer ownership.
+# - DELETE is allowed only for the stored owner or the module controller.
+#
+# submittedBy/spec fields are deliberately not used for authorization.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}mtk-connect-testbench-owner
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["mtkconnect.horizon-sdv.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["mtkconnecttestbenches"]
+  validations:
+    - expression: >-
+        request.operation != 'CREATE' ||
+        (
+          has(object.metadata.annotations) &&
+          'mtkconnect.horizon-sdv.io/owner' in object.metadata.annotations &&
+          object.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ==
+            request.userInfo.username
+        )
+      message: >-
+        MTKConnectTestbench owner annotation must match the authenticated
+        Kubernetes caller.
+
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        (
+          has(oldObject.metadata.annotations) &&
+          has(object.metadata.annotations) &&
+          'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations &&
+          'mtkconnect.horizon-sdv.io/owner' in object.metadata.annotations &&
+          object.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ==
+            oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner']
+        )
+      message: >-
+        MTKConnectTestbench owner is immutable and cannot be changed.
+
+    - expression: >-
+        request.operation != 'DELETE' ||
+        (
+          has(oldObject.metadata.annotations) &&
+          'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations &&
+          (
+            request.userInfo.username ==
+              oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ||
+            request.userInfo.username ==
+              'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
+          )
+        )
+      message: >-
+        Only the stored owner or the MTK Connect module controller
+        service account may delete this testbench.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}mtk-connect-testbench-owner
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyName: {{ $prefix }}mtk-connect-testbench-owner
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+{{- range .Values.testbenchNamespaceSuffixes }}
+            - {{ printf "%s%s" $prefix . | quote }}
+{{- end }}
+---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
