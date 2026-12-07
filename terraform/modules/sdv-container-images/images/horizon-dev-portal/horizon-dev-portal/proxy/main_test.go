@@ -206,7 +206,7 @@ func TestHTMLEscapeAttr(t *testing.T) {
 
 func TestServeConfigJS(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serveConfigJS(rec, "https://portal.example", "/dev", "/auth/token", "portal", "  ci-client  ", " 4.2.0 ")
+	serveConfigJS(rec, "https://portal.example", "/dev", "/auth/token", "portal", "  ci-client  ", " 4.2.0 ", "", "")
 	if rec.Header().Get("Content-Type") != "application/javascript; charset=utf-8" {
 		t.Fatalf("content-type %q", rec.Header().Get("Content-Type"))
 	}
@@ -219,9 +219,35 @@ func TestServeConfigJS(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	serveConfigJS(rec, "", "", "/token", "portal", "  ", "  ")
+	serveConfigJS(rec, "", "", "/token", "portal", "  ", "  ", "", "")
 	if strings.Contains(rec.Body.String(), "horizonApiOAuthClientId") {
 		t.Fatalf("blank client id should be omitted: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "docsRepoUrl") || strings.Contains(rec.Body.String(), "docsGitRef") {
+		t.Fatalf("unset docs repository should be omitted: %s", rec.Body.String())
+	}
+}
+
+func TestServeConfigJSDocsRepo(t *testing.T) {
+	rec := httptest.NewRecorder()
+	serveConfigJS(rec, "", "", "/token", "portal", "", "", " https://github.com/acme/horizon-sdv ", " feature/x ")
+	body := rec.Body.String()
+	if !strings.Contains(body, `"docsRepoUrl":"https://github.com/acme/horizon-sdv"`) ||
+		!strings.Contains(body, `"docsGitRef":"feature/x"`) {
+		t.Fatalf("docs repository not published: %s", body)
+	}
+
+	// The two values only make sense together, so a lone one is not published.
+	for _, tc := range []struct{ repo, ref string }{
+		{"https://github.com/acme/horizon-sdv", ""},
+		{"", "main"},
+		{"  ", "  "},
+	} {
+		rec = httptest.NewRecorder()
+		serveConfigJS(rec, "", "", "/token", "portal", "", "", tc.repo, tc.ref)
+		if strings.Contains(rec.Body.String(), "docsRepoUrl") || strings.Contains(rec.Body.String(), "docsGitRef") {
+			t.Fatalf("repo=%q ref=%q should not be published: %s", tc.repo, tc.ref, rec.Body.String())
+		}
 	}
 }
 
@@ -1103,6 +1129,8 @@ func TestProxyMainSmoke(t *testing.T) {
 		"HORIZON_API_CI_CLIENT_SECRET": "ci-secret",
 		"PUBLIC_BASE_URL":              "https://portal.example",
 		"PUBLIC_PATH":                  "dev",
+		"SCM_REPO_URL":                 "https://github.com/acme/horizon-sdv.git",
+		"SCM_REPO_BRANCH":              "feature/x",
 	})
 	cmd.Stdout = &logs
 	cmd.Stderr = &logs
@@ -1132,7 +1160,7 @@ func TestProxyMainSmoke(t *testing.T) {
 	cfgBody, _ := io.ReadAll(cfgResp.Body)
 	cfgResp.Body.Close()
 	wantCfg := httptest.NewRecorder()
-	serveConfigJS(wantCfg, "https://portal.example", normalizePublicPath("dev"), "/auth/realms/horizon/protocol/openid-connect/token", "horizon-dev-portal", "ci-client", "")
+	serveConfigJS(wantCfg, "https://portal.example", normalizePublicPath("dev"), "/auth/realms/horizon/protocol/openid-connect/token", "horizon-dev-portal", "ci-client", "", "https://github.com/acme/horizon-sdv", "feature/x")
 	if cfgResp.StatusCode != http.StatusOK || !bytes.Equal(cfgBody, wantCfg.Body.Bytes()) {
 		t.Fatalf("config.js %d\n got %s\nwant %s", cfgResp.StatusCode, cfgBody, wantCfg.Body.Bytes())
 	}

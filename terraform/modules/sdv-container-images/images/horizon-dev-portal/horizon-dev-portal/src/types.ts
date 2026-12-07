@@ -25,6 +25,10 @@ export interface AppConfig {
   horizonApiOAuthClientId?: string;
   /** Horizon platform version from versions.yaml (components.horizoncore), served by the proxy from HORIZON_VERSION. */
   horizonVersion?: string;
+  /** Repository the deployment is synced with (scm_repo_url), served by the proxy from SCM_REPO_URL. `https` only. Guides link files that are not bundled here. */
+  docsRepoUrl?: string;
+  /** Branch the deployment is synced with (scm_repo_branch), served by the proxy from SCM_REPO_BRANCH. May contain "/". */
+  docsGitRef?: string;
   /** Optional default from config.js when localStorage has no `theme` key */
   theme?: 'light' | 'dark';
 }
