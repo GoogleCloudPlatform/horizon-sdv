@@ -258,6 +258,8 @@ Commit the change and sync the module. The catalog picks it up without a restart
 
 ### 2. Who may submit an exposed template
 
+A role applies to a whole WorkflowTemplate, so do not mix safe and dangerous actions in one template. An option that deletes, clears or changes shared state, for example a `delete` parameter, goes into its own template marked `admin`, and is removed from the routine template and its sensor mapping. Each new template needs its own sensor. The roles, the Keycloak groups they come from, and how to add a role are in [Section #3k - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3k---developer-portal-and-horizon-api-access-via-keycloak-groups).
+
 Submit needs the `developer` role. To require a higher role, add these annotations to the WorkflowTemplate:
 
 ```yaml
