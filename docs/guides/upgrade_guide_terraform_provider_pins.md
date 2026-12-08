@@ -31,4 +31,6 @@ terraform -chdir=workloads/android/pipelines/environment/mirror/terraform init -
 
 Review `terraform plan` before apply.
 
+Apply the Terraform `gce-creds` change and the Jenkins ExternalSecret together. `terraform/modules/sdv-sa-key-secret/main.tf` stores the provider's base64 private key, and `gitops/templates/jenkins-init.yaml` sets `decodingStrategy: Base64` on `gce-creds`. Until both are in place, Jenkins receives the wrong key bytes and GCE workers fail.
+
 Rebuild the pipeline images on the next deploy. `tools/scripts/container-images/build.sh` and `tools/scripts/horizon-api/horizon-api-build-push-restart.sh` read image tags from `versions.yaml`.
