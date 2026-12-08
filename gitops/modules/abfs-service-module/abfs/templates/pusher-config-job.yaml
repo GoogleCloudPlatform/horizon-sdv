@@ -117,8 +117,8 @@ spec:
                 export PATH="$(dirname "$(gcloud info --format='value(basic.python_location)')"):${PATH}"
               fi
               if ! command -v kubectl >/dev/null 2>&1; then
-                echo "Installing kubectl (gcloud components)..."
-                gcloud components install kubectl --quiet
+                echo "ERROR: kubectl is not available in the image; use a google-cloud-cli image that includes kubectl" >&2
+                exit 1
               fi
               if ! python3 -c 'import yaml' >/dev/null 2>&1; then
                 python3 -m pip install --quiet --break-system-packages pyyaml

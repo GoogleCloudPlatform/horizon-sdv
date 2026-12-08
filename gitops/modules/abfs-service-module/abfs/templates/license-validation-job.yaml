@@ -55,8 +55,8 @@ spec:
           args:
             - |
               if ! command -v kubectl >/dev/null 2>&1; then
-                echo "Installing kubectl (gcloud components)..."
-                gcloud components install kubectl --quiet
+                echo "ERROR: kubectl is not available in the image; use a google-cloud-cli image that includes kubectl" >&2
+                exit 1
               fi
               encoded="$(kubectl get secret "${LICENSE_SECRET}" \
                 -n "${LICENSE_NAMESPACE}" \
