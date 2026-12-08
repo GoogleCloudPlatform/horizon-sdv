@@ -47,7 +47,7 @@ There are **two kinds** of image upgrade. You can apply them **together** (one d
 
 ## Overview
 
-Every platform image is built by Terraform from a Dockerfile under `terraform/modules/sdv-container-images/images/...`, tagged with a version defined in [`terraform/modules/base/locals.tf`](../../terraform/modules/base/locals.tf), pushed to your Artifact Registry, and deployed by Argo CD.
+Every platform image is built by Terraform from a Dockerfile under `terraform/modules/sdv-container-images/images/...`, tagged with `images.<name>` in [`versions.yaml`](../../versions.yaml). [`terraform/modules/base/locals.tf`](../../terraform/modules/base/locals.tf) reads that one value for both `build_version` and `deploy_version`. The image is pushed to your Artifact Registry and deployed by Argo CD.
 
 A scanner finding falls into one of two categories:
 
@@ -132,7 +132,7 @@ A real remediation batch flagged multiple images. Classifying each as Type A or 
 
 | Kind | Mechanism | Images (example) |
 |------|-----------|------------------|
-| **A - bump only (self-heal)** | bump `build_version` / `deploy_version` | `gerrit-post`, `gerrit-mcp-server-app`, `mtk-connect-post`, `grafana-post`, `keycloak-post-jenkins`, `keycloak-post-argocd`, `keycloak-post-grafana`, `keycloak-post-headlamp`, `keycloak-post-mcp-gateway-registry`, `keycloak-post-mtk-connect` |
+| **A - bump only (self-heal)** | bump `images.<name>` in `versions.yaml` | `gerrit-post`, `gerrit-mcp-server-app`, `mtk-connect-post`, `grafana-post`, `keycloak-post-jenkins`, `keycloak-post-argocd`, `keycloak-post-grafana`, `keycloak-post-headlamp`, `keycloak-post-mcp-gateway-registry`, `keycloak-post-mtk-connect` |
 | **B - code change** | Dockerfile / base bump + version bump | `keycloak-post` (add `apk update && apk upgrade`), `keycloak-post-gerrit` (pull `openssh-client` from Alpine [edge](https://dl-cdn.alpinelinux.org/alpine/edge/main) for `>= 10.3`), `mtk-connect-post-key` (base -> `python:3.13-slim-bookworm`); nginx sidecars via `versions.yaml` `tools.nginx.tag` (e.g. `1.28.1` -> `1.31.2-alpine3.23`) |
 
 > [!NOTE]
@@ -146,23 +146,20 @@ A real remediation batch flagged multiple images. Classifying each as Type A or 
 
 This is the **Type A** path. It can be done on your **current** Horizon version, with no upstream pull.
 
-1. On your fork's deployment branch, edit [`terraform/modules/base/locals.tf`](../../terraform/modules/base/locals.tf). For **each flagged Type A image**, bump **both** versions, e.g. `1.0.0` -> `1.0.1`:
+1. On your fork's deployment branch, edit [`versions.yaml`](../../versions.yaml). For **each flagged Type A image**, bump that image's one tag, for example `1.0.0` -> `1.0.1`:
 
-   ```hcl
-   "gerrit-post" = {
-     directory      = "gerrit"
-     build_version  = "1.0.1"   # tag Terraform builds + pushes to Artifact Registry
-     deploy_version = "1.0.1"   # tag Argo CD deploys / post-jobs consume
-   }
+   ```yaml
+   images:
+     gerrit-post: "1.0.1"   # build tag and deploy tag; locals.tf reads this for both
    ```
 
    > [!IMPORTANT]
-   > Bump **both** `build_version` and `deploy_version`. Bumping only `build_version` builds a new image that never gets deployed.
+   > Change the tag in `versions.yaml` only. `locals.tf` sets both `build_version` and `deploy_version` from `images.<name>`. Editing `locals.tf` does not change the tag.
 
 2. **Commit and push** to the remote branch referenced by `scm_repo_branch` (substitute your own ticket ID):
 
    ```bash
-   git add terraform/modules/base/locals.tf
+   git add versions.yaml
    git commit -m "<TICKET-ID>: bump <images> to <new-version> to clear scanner findings"
    git push origin <your-branch>
    ```
@@ -295,10 +292,10 @@ Run once before the upgrade (`--tag 1.0.0`) and again after (`--tag 1.0.1`) when
 
 ### Section #4b - Bump, push, deploy
 
-In [`terraform/modules/base/locals.tf`](../../terraform/modules/base/locals.tf), bump `build_version` **and** `deploy_version` for **every flagged image** you are testing (full remediation, or Type A only for a phased test — see scope note above), then commit, push, and deploy:
+In [`versions.yaml`](../../versions.yaml), bump `images.<name>` for **every flagged image** you are testing (full remediation, or Type A only for a phased test — see scope note above), then commit, push, and deploy:
 
 ```bash
-git add terraform/modules/base/locals.tf
+git add versions.yaml
 git commit -m "TEST: bump flagged images to ${NEW_TAG} (security upgrade validation)"
 git push origin <your-test-branch>
 
@@ -385,7 +382,7 @@ Override with `--gerrit-ns`, `--mtk-connect-ns`, `--mtk-cronjob`, or pass `--ski
 | Symptom | Cause | Fix |
 |--------|-------|-----|
 | Argo CD `ComparisonError: unable to resolve '<branch>' to a commit SHA`; pods stay on old image | Branch/commit not pushed to remote | `git push origin <branch>` |
-| New image in registry but running pods unchanged | Bumped `build_version` only | Also bump `deploy_version` |
+| New image in registry but running pods unchanged | Tag changed in `locals.tf` instead of `versions.yaml` | Bump `images.<name>` in `versions.yaml`. That one value is both `build_version` and `deploy_version` |
 | Nothing rebuilds after deploy | Reused the same tag | Bump the version ([Section #1](#section-1---version-bump-upgrade)) or pull the upstream change ([Section #2](#section-2---code-change-upgrade)) |
 | Old-tag `Completed` Job/CronJob pods still present | Historical job runs | Harmless; they age out via the job history limit |
 | token-injector / module-overview still on an old `nginx:` tag | Sidecars not reading `config.nginx`, or `common_nginx_version` not passed into root GitOps values | Update `tools.nginx.tag` only in `versions.yaml` and keep consumers on `config.nginx` ([Nginx version: single source of truth](#nginx-single-source-of-truth)) |
@@ -401,7 +398,8 @@ Override with `--gerrit-ns`, `--mtk-connect-ns`, `--mtk-cronjob`, or pass `--ski
 | Greenfield deployment & forking | [deployment_guide.md](../deployment_guide.md) |
 | Release-to-release upgrades | [guides/README.md](README.md#upgrade-guides) |
 | Terraform variables | [terraform.md](../terraform.md) |
-| Image versions & build args | [terraform/modules/base/locals.tf](../../terraform/modules/base/locals.tf) |
+| Image tags | [versions.yaml](../../versions.yaml) (`images.<name>`) |
+| Image directory and build args | [terraform/modules/base/locals.tf](../../terraform/modules/base/locals.tf) |
 | Nginx pin (`versions.yaml` `tools.nginx.tag` → `common_nginx_version` → `config.nginx`) | [Nginx version: single source of truth](#nginx-single-source-of-truth) |
 | Image build behaviour (`no_cache`, triggers) | [terraform/modules/sdv-container-images/main.tf](../../terraform/modules/sdv-container-images/main.tf) |
 | Image build & version-bump test script | [tools/scripts/container-images/](../../tools/scripts/container-images/) |

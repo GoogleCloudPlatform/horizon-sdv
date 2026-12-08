@@ -472,6 +472,46 @@ PY
     exit 1
   fi
 }
+# Image tags from versions.yaml (images.<key>). locals.tf references them as
+# local.versions.images["<key>"].
+declare -gA YAML_IMAGES=()
+
+read_image_versions() {
+  local py_out=""
+  if ! py_out="$(python3 - "$VERSIONS_FILE" 2>&1 <<'PY'
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required to read versions.yaml", file=sys.stderr)
+    sys.exit(2)
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    data = yaml.safe_load(f)
+images = data.get("images") if isinstance(data, dict) else None
+if not isinstance(images, dict) or not images:
+    print(f"{path}: missing or empty 'images' mapping", file=sys.stderr)
+    sys.exit(1)
+for key, value in images.items():
+    if not isinstance(key, str) or isinstance(value, (dict, list)) or not str(value or "").strip():
+        print(f"{path}: images.{key} must be a non-empty string", file=sys.stderr)
+        sys.exit(1)
+    print(f"{key}\t{str(value).strip()}")
+PY
+  )"; then
+    log_err "Could not read images from ${VERSIONS_FILE}."
+    [[ -n "$py_out" ]] && log_err "${py_out}"
+    exit 1
+  fi
+  YAML_IMAGES=()
+  local line key ver
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    key="${line%%$'\t'*}"
+    ver="${line#*$'\t'}"
+    YAML_IMAGES["$key"]="$ver"
+  done <<< "$py_out"
+}
 
 parse_image_catalog() {
   if [[ ! -f "$LOCALS_FILE" ]]; then
@@ -492,6 +532,8 @@ parse_image_catalog() {
   # only to the images that declare that build-arg.
   read_tool_version nodejs NODE_VERSION
   read_tool_version pip PIP_VERSION
+
+  read_image_versions
 
   # Pass 1: extract simple local variable assignments for resolving build_arg references
   # (e.g.  common_nginx_version = "1.28.1-alpine3.23")
@@ -591,6 +633,13 @@ parse_image_catalog() {
     # Parse build_version
     if [[ "$line" =~ build_version[[:space:]]*=[[:space:]]*\"([^\"]*)\" ]]; then
       cur_ver="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ build_version[[:space:]]*=[[:space:]]*local\.versions\.images\[\"([^\"]+)\"\] ]]; then
+      local image_key="${BASH_REMATCH[1]}"
+      cur_ver="${YAML_IMAGES[$image_key]:-}"
+      if [[ -z "$cur_ver" ]]; then
+        log_err "versions.yaml has no images.${image_key}"
+        exit 1
+      fi
     elif [[ "$line" =~ build_version[[:space:]]*=[[:space:]]*local\.([a-z_][a-z0-9_]*) ]]; then
       # build_version = local.<name>: horizon_core_version comes from versions.yaml, others from simple locals
       local ver_ref="${BASH_REMATCH[1]}"

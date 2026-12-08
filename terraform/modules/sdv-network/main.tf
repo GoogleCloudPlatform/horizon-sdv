@@ -15,8 +15,9 @@
 data "google_project" "project" {}
 
 module "vpc" {
-  source  = "terraform-google-modules/network/google"
-  version = "~> 15.1"
+  source = "terraform-google-modules/network/google"
+  # HORIZON_VERSION_TF_VPC
+  version = "18.3.1"
 
   project_id   = data.google_project.project.project_id
   network_name = var.network
@@ -82,11 +83,11 @@ module "vpc" {
 
   routes = var.create_internet_egress_route ? [
     {
-      name                     = var.router_name
-      description              = "route through IGW to access internet"
-      destination_range        = "0.0.0.0/0"
-      tags                     = "egress-inet"
-      next_hop_internet        = "true"
+      name              = var.router_name
+      description       = "route through IGW to access internet"
+      destination_range = "0.0.0.0/0"
+      tags              = ["egress-inet"]
+      next_hop_internet = "true"
     }
   ] : []
 }
