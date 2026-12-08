@@ -191,12 +191,12 @@ Jobs are defined by Job DSL under `workloads/android/pipelines/environment/mirro
 - **Sync all.** Iterates `yq '.horizon-mirrors | keys'` and resyncs each entry with its stored parameters. It continues
   after a failure and fails the build at the end if any mirror failed (`sync_mirror.sh:143-205`). It assumes every entry
   is a `repo` mirror.
-- **Pod.** The high-spec template (`sync_mirror/Jenkinsfile:143-254`) requests 98 CPU / 180000 Mi on the `android` node
-  pool and has anti-affinity with `aaos_pod` and the cloud-workstation build pods (`166-180`). It runs as UID/GID 1000.
-  A root busybox init container runs `chown :1000`, `chmod g+w` and `chmod g+s` on the mount root (`187-216`). The pod
-  is marked `safe-to-evict: "true"` (`148`) even though a sync can run for 20 h. It uses image tag `:latest`
-  regardless of `IMAGE_TAG` (`224`).
-- **Prerequisite check.** The PVC must exist in namespace `jenkins` (`sync_mirror/Jenkinsfile:287`).
+- **Pod.** The high-spec template (`sync_mirror/Jenkinsfile:145-248`) requests 98 CPU / 180000 Mi on the `android` node
+  pool, carries `aaos_pod` and has anti-affinity with `aaos_pod` pods in every namespace (`167-175`). It runs as UID/GID
+  1000. A root busybox init container runs `chown :1000`, `chmod g+w` and `chmod g+s` on the mount root (`181-210`). The
+  pod is marked `safe-to-evict: "true"` (`150`) even though a sync can run for 20 h. It uses image tag `:latest`
+  regardless of `IMAGE_TAG` (`218`).
+- **Prerequisite check.** The PVC must exist in namespace `jenkins` (`sync_mirror/Jenkinsfile:281`).
 
 ### 2.5 Catalog format (`metadata.yaml`)
 
@@ -232,8 +232,8 @@ a Jenkins BuildKit job and pushed to `horizon-sdv/mirror-workloads/env`.
 ### 2.8 Consumers
 
 - **Jenkins `aaos_builder`.** When `USE_LOCAL_AOSP_MIRROR=true` it chooses a pod template that mounts PVC
-  `${MIRROR_PRESET_FILESTORE_PVC_NAME}` **read-only** at `/mnt/mirror-filestore-pvc` (`builds/aaos_builder/Jenkinsfile:39`,
-  `111-177`, mount at `158-160`, claim at `172-174`). It passes
+  `${MIRROR_PRESET_FILESTORE_PVC_NAME}` **read-only** at `/mnt/mirror-filestore-pvc` (`builds/aaos_builder/Jenkinsfile:41`,
+  `114-181`, mount at `162-164`, claim at `176-178`). It passes
   `MIRROR_DIR_FULL_PATH=/mnt/mirror-filestore-pvc/horizon-mirrors/${AOSP_MIRROR_DIR_NAME}` (`Jenkinsfile:246-247`).
   `aaos_initialise.sh:94-104` requires `${MIRROR_DIR_FULL_PATH}/.repo` and adds `--reference <mirror>` to
   `repo init --depth=1` (`aaos_initialise.sh:115-122`). The same parameters exist in the seed and in other jobs
@@ -537,7 +537,7 @@ no NFS policy is needed.
 
 - **Mount path is unchanged** in every pod: `/mnt/mirror-filestore-pvc`, mirrors under `horizon-mirrors/`. The values
   are `StorageMirrorConfig.spec.layout.mountPath` and `.rootSubdir`, and both are immutable (CEL `self == oldSelf`).
-- **Jenkins** keeps claim name `sdv-mirror-filestore-pvc` in `jenkins`, so `builds/aaos_builder/Jenkinsfile:158-174`
+- **Jenkins** keeps claim name `sdv-mirror-filestore-pvc` in `jenkins`, so `builds/aaos_builder/Jenkinsfile:162-178`
   and `MIRROR_DIR_FULL_PATH` work without edits. If a PVC with that name already exists and lacks the module label (a
   legacy dynamic claim), the controller **does not touch it** and sets condition `ConsumersReady=False,
   reason=JenkinsClaimConflict`. That is the hook for the out-of-scope cutover.
@@ -920,9 +920,9 @@ in `gitops/modules/sample-module/argo-workflows/templates/sensors.yaml`. New par
 template sets `spec.workflowMetadata.labels` (`horizon-sdv.io/module`) and `labelsFrom`
 (`storagemirror.horizon-sdv.io/mirror: workflow.parameters.mirror`, `.../request-id: workflow.parameters.requestId`), so
 the controller's watcher sees every run regardless of who submitted it. They run as KSA `storage-mirror-sync` (section 13)
-with image `storage-mirror-sync` and the label `mirror_build_pod: "true"`, plus the Jenkins anti-affinity terms
-(`sync_mirror/Jenkinsfile:166-180`), the `workloadLabel: android` nodeSelector and toleration, and
-`cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`. This fixes the `"true"` at `Jenkinsfile:148`.
+with image `storage-mirror-sync` and the label `mirror_build_pod: "true"`, plus the label `aaos_pod: "true"` and the Jenkins anti-affinity term
+(`sync_mirror/Jenkinsfile:167-175`), the `workloadLabel: android` nodeSelector and toleration, and
+`cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`. This fixes the `"true"` at `Jenkinsfile:150`.
 
 | Template | Steps | Parameters |
 |---|---|---|

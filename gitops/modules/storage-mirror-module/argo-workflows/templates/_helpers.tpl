@@ -75,6 +75,9 @@ volumes:
 {{- end -}}
 
 {{- define "smw.android.scheduling" -}}
+metadata:
+  labels:
+    aaos_pod: "true"
 nodeSelector:
   workloadLabel: android
 tolerations:
@@ -89,16 +92,7 @@ affinity:
           matchExpressions:
             - key: aaos_pod
               operator: Exists
-        topologyKey: kubernetes.io/hostname
-      - labelSelector:
-          matchExpressions:
-            - key: cloud_ws_horizon_asfp_build_pod
-              operator: Exists
-        topologyKey: kubernetes.io/hostname
-      - labelSelector:
-          matchExpressions:
-            - key: cloud_ws_horizon_android_studio_build_pod
-              operator: Exists
+        namespaceSelector: {}
         topologyKey: kubernetes.io/hostname
 {{- end -}}
 

@@ -639,7 +639,7 @@ clients is **not verified at runtime**).
 
 ### 7.1 Common pod settings
 
-From `WF/templates/_helpers.tpl:31-171`:
+From `WF/templates/_helpers.tpl:31-165`:
 
 - Workflow metadata: label `horizon-sdv.io/module=storage-mirror`; `labelsFrom` `request-id` ←
   `workflow.parameters.requestId` and (not for volume-init) `mirror` ← `workflow.parameters.mirror`
@@ -653,17 +653,18 @@ From `WF/templates/_helpers.tpl:31-171`:
   pod `runAsUser/runAsGroup 1000` (`WF/templates/_helpers.tpl:57-67`).
 - Volumes: `mirror` = claim `storage-mirror-rw`; `api-tls` = Secret `storage-mirror-module-api-tls`
   (`WF/templates/_helpers.tpl:68-74`).
-- Agent container (`WF/templates/_helpers.tpl:105-171`): image `syncImage`, `IfNotPresent`, command
+- Agent container (`WF/templates/_helpers.tpl:99-165`): image `syncImage`, `IfNotPresent`, command
   `mirror-agent <op>`; one env `SM_<PARAM>` per template parameter except `horizonSubmittedFrom` (snake case, upper
   case); `SM_DEFAULT_*` from the Helm defaults; `SM_RUN_ID={{workflow.name}}`, `SM_MOUNT_PATH`, `SM_ROOT_SUBDIR`,
   `SM_CONTROLLER_URL`, `SM_CONTROLLER_CA_FILE=/etc/storage-mirror/tls/ca.crt`, `SM_CONTROLLER_TOKEN` from Secret key
   `storage-mirror-agent` (optional); requests = limits from `resources.<repo|git|light>`; `runAsNonRoot`, no privilege
   escalation, all capabilities dropped; mounts `mirror` at `mountPath` and `api-tls` at `/etc/storage-mirror/tls`
   (read-only), a sibling of the credentials mount, so no Secret mount is nested inside another
-  (`WF/templates/_helpers.tpl:163-170`).
-- Android scheduling for the repo step (`WF/templates/_helpers.tpl:77-103`): `nodeSelector workloadLabel=android`,
-  toleration `workloadType=android:NoSchedule`, required anti-affinity against pods with `aaos_pod`,
-  `cloud_ws_horizon_asfp_build_pod`, `cloud_ws_horizon_android_studio_build_pod`.
+  (`WF/templates/_helpers.tpl:157-164`).
+- Android scheduling for the repo step (`WF/templates/_helpers.tpl:77-97`): pod label `aaos_pod=true`,
+  `nodeSelector workloadLabel=android`, toleration `workloadType=android:NoSchedule`, required anti-affinity against
+  pods with `aaos_pod` in every namespace (`namespaceSelector: {}`). This is the rule the Jenkins mirror sync and the
+  Android build pods use; workstation image builds also carry `aaos_pod`.
 
 ### 7.2 WorkflowTemplates
 
@@ -1204,14 +1205,14 @@ Bucket and Filestore behaviour against GCP: **not verified at runtime**.
 | Area | Change | Source |
 |---|---|---|
 | `workloads-android` | passes `aospMirror.enabled` = `softFeaturesEnabled["storage-mirror"]` to `aaos-builder`; chart 0.2.2 / appVersion 0.2.2. No dependency on `storage-gcs`, whose `StorageBucket` now creates `{project}-aaos`: on a fresh installation `storage-gcs` must be enabled first, documented, not enforced (`AAOS/README.md:72`, upgrade guide) | `gitops/modules/workloads-android/templates/application-workloads-android.yaml:56-58`, `gitops/modules/workloads-android/Chart.yaml:18-20` |
-| `aaos-builder` values | `aospMirror.{enabled=false, claimName=storage-mirror-ro, mountPath, rootSubdir}`; `spec.useLocalAospMirror="false"`, `spec.aospMirrorDirName="none"`. `none` is a "not set" sentinel: a non-empty default makes the parameter optional for Horizon API submits (`validateParams` requires only parameters without a default, `HAPI/internal/api/server.go:324-333`), the shell uses the name only when `useLocalAospMirror=true`, and the init check rejects `none` then. A fixed directory default was not used because the directory is environment-specific | `AAOS/values.yaml:55-62`, `AAOS/values.yaml:87-91` |
+| `aaos-builder` values | `aospMirror.{enabled=false, claimName=storage-mirror-ro, mountPath, rootSubdir}`; `spec.useLocalAospMirror="false"`, `spec.aospMirrorDirName="none"`. `none` is a "not set" sentinel: a non-empty default makes the parameter optional for Horizon API submits (`validateParams` requires only parameters without a default, `HAPI/internal/api/server.go:324-333`), the shell uses the name only when `useLocalAospMirror=true`, and the init check rejects `none` then. A fixed directory default was not used because the directory is environment-specific | `AAOS/values.yaml:55-62`, `AAOS/values.yaml:89-93` |
 | `aaos-builder` gate | enabled only when `aospMirror.enabled` and not the ABFS variant | `AAOS/templates/_helpers.tpl:50-63` |
-| `aaos-builder` template | volume `aosp-mirror` (read-only claim); mount in init, build, storage and gemini-review; parameters `useLocalAospMirror` (enum `true|false`) and `aospMirrorDirName` appended after `aiReviewRuntime` | `AAOS/templates/workflow/workflowtemplates.yaml:144-154`, `AAOS/templates/workflow/workflowtemplates.yaml:231-238` |
+| `aaos-builder` template | volume `aosp-mirror` (read-only claim); mount in init, build, storage and gemini-review; parameters `useLocalAospMirror` (enum `true|false`) and `aospMirrorDirName` appended after `aiReviewRuntime` | `AAOS/templates/workflow/workflowtemplates.yaml:150-160`, `AAOS/templates/workflow/workflowtemplates.yaml:233-240` |
 | `aaos-builder` env | `USE_LOCAL_AOSP_MIRROR`, `AOSP_MIRROR_DIR_NAME`, `MIRROR_DIR_FULL_PATH=<mountPath>/<rootSubdir>/<dir>`; consumed by the baseline `workloads/android/pipelines/builds/aaos_builder/aaos_initialise.sh:96-122` (`--reference`) | `AAOS/templates/_env.tpl:60-68` |
 | `aaos-builder` init check | fails if `useLocalAospMirror=true` and the directory is empty, `none`, contains `/` or starts with `.` | `AAOS/templates/workflow/_init.tpl:75-80` |
-| `aaos-builder` Sensor | body fields `useLocalAospMirror`, `aospMirrorDirName` mapped to parameter indexes 12 and 13 | `AAOS/templates/workflow/sensors.yaml:20`, `AAOS/templates/workflow/sensors.yaml:84-89`, `AAOS/templates/workflow/sensors.yaml:154-164` |
+| `aaos-builder` Sensor | body fields `useLocalAospMirror`, `aospMirrorDirName` mapped to the two parameter indexes after `aiReviewRuntime` (13 and 14 in the standard job, after `postRepoCommand` at 11) | `AAOS/templates/workflow/sensors.yaml:21-25`, `AAOS/templates/workflow/sensors.yaml:86-91`, `AAOS/templates/workflow/sensors.yaml:156-167` |
 | Jenkins `sync_mirror.sh` | Sync All skips catalog entries whose `type` is neither `repo` nor `null` | `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:162-169` |
-| Jenkins Sync Mirror gc | New `booleanParam` `RUN_GARBAGE_COLLECTOR`, default false (`workloads/android/pipelines/environment/mirror/sync_mirror/groovy/job.groovy:83-93`), passed as the last argument of `sync_mirror.sh` (`workloads/android/pipelines/environment/mirror/sync_mirror/Jenkinsfile:312`); `sync_mirror.sh` defaults it to false and threads it through `process_single_mirror` and `sync_mirror_with_retries` (`workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:29`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:53`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:115-116`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:186-187`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:228-229`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:659`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:682`); `sync_mirror` runs `git gc --aggressive --prune=all` only when it is `true`, otherwise it logs that gc was skipped (`workloads/android/pipelines/environment/mirror/utils/utils.sh:546`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:637-642`). Return codes unchanged. Documented in `docs/workloads/android/environment/mirror.md:83-84` | same |
+| Jenkins Sync Mirror gc | New `booleanParam` `RUN_GARBAGE_COLLECTOR`, default false (`workloads/android/pipelines/environment/mirror/sync_mirror/groovy/job.groovy:83-93`), passed as the last argument of `sync_mirror.sh` (`workloads/android/pipelines/environment/mirror/sync_mirror/Jenkinsfile:306`); `sync_mirror.sh` defaults it to false and threads it through `process_single_mirror` and `sync_mirror_with_retries` (`workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:29`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:53`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:115-116`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:186-187`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:228-229`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:659`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:682`); `sync_mirror` runs `git gc --aggressive --prune=all` only when it is `true`, otherwise it logs that gc was skipped (`workloads/android/pipelines/environment/mirror/utils/utils.sh:546`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:637-642`). Return codes unchanged. Documented in `docs/workloads/android/environment/mirror.md:83-84` | same |
 | Platform Horizon API | `mirrorModuleUrl` value; egress comment | `gitops/templates/horizon-api.yaml:48`, `gitops/templates/gateway-horizon-api.yaml:142` |
 | Platform Argo | NetworkPolicies (section 11.3) | `gitops/templates/argo-workflows.yaml:390-417`, `gitops/templates/argo-events.yaml:49-83` |
 | Module Manager config | forwards `storageMirror.network` and `containerImages.storageMirrorModule` / `storageMirrorSync` into MODULE_CONFIG | `gitops/templates/module-manager.yaml:68-71`, `gitops/templates/module-manager.yaml:81-82` |
