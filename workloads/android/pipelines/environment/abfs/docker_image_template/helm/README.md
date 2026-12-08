@@ -14,8 +14,7 @@ limitations under the License. -->
 
 # ABFS Builder Image Helm Chart
 
-This chart installs the **ABFS builder image** Argo `WorkflowTemplate` (`abfs-builder-runtime-image`)
-and calls the shared ClusterWorkflowTemplate `common-docker-image-build` (from **workloads-common**).
+This chart installs the **ABFS builder image** Argo `WorkflowTemplate`s. `abfs-builder-runtime-image` builds the image and calls the shared ClusterWorkflowTemplate `common-docker-image-build` (from **workloads-common**). `abfs-builder-runtime-image-delete` deletes one tag of that image.
 
 It builds the same shared Android Dockerfile used by the Jenkins ABFS Docker Image Template, with
 `ABFS=true` and ABFS apt registry build-args. Ubuntu vs COS is selected by `templateFlavor`
@@ -115,6 +114,15 @@ argo submit --from workflowtemplate/abfs-builder-runtime-image -n workflows \
 
 Image path: `<region>-docker.pkg.dev/<project>/horizon-sdv/aaos-abfs-builder:<tag>`
 
+## Delete a tag
+
+`abfs-builder-runtime-image-delete` asks for `imageTag` only. Project, region, and `spec.dockerArtifactPathName` (`horizon-sdv/aaos-abfs-builder`) come from the chart, the same values the build uses. The default tag is `argowf-latest`. Type `argowf-cos-latest` to delete the COS tag. The build and the delete share the `abfs-builder-runtime-image` mutex.
+
+```bash
+argo submit --from workflowtemplate/abfs-builder-runtime-image-delete -n workflows \
+  -p imageTag=argowf-latest
+```
+
 ## Developer Portal
 
 After **workloads-android** is enabled, open **Workflow Templates** → `abfs-builder-runtime-image`
@@ -131,12 +139,12 @@ to Sensor `webhook-abfs-builder-runtime-image`. Set:
 
 - `Chart.yaml`: Helm chart metadata.
 - `values.yaml` / `values-local.yaml`: Default values and local PVC overrides.
-- `templates/workflow/workflowtemplates.yaml`: Argo WorkflowTemplate wrapper for image builds.
+- `templates/workflow/workflowtemplates.yaml`: Argo WorkflowTemplates for the image build and for deleting one tag.
 - `templates/workflow/_templates.tpl`: Aggregates all split workflow templates.
 - `templates/workflow/_resolve-flavor.tpl`: Maps `templateFlavor` to the Argo default tag; rejects ubuntu + COS tags.
 - `templates/workflow/_build.tpl`: Build DAG templates (`build` and `build-defaults`) that `templateRef` **`common-docker-image-build`**.
 - `templates/_helpers.tpl`: Namespace, service account, SCM auth, ABFS apt sources line, git artifact creds.
-- `templates/workflow/sensors.yaml`: Argo Events Sensor `webhook-abfs-builder-runtime-image` (Developer Portal / Horizon API submit).
+- `templates/workflow/sensors.yaml`: Argo Events Sensors `webhook-abfs-builder-runtime-image` and `webhook-abfs-builder-runtime-image-delete` (Developer Portal / Horizon API submit).
 - `README.md`: This document.
 
 ## Why split templates

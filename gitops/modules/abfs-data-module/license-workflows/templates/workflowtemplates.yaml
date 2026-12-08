@@ -32,6 +32,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Replaces the platform ABFS license."
 spec:
   entrypoint: import-license
   serviceAccountName: {{ .Values.jobServiceAccountName }}
@@ -98,6 +100,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Removes the platform ABFS license."
 spec:
   entrypoint: clear-license
   serviceAccountName: {{ .Values.jobServiceAccountName }}

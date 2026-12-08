@@ -12,15 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Argo Events Sensor: Developer Portal / webhook-dispatch → remotive-instance-template workflow.
+# Argo Events Sensors (one per WorkflowTemplate): Developer Portal / webhook-dispatch.
 # Webhook fields -> Workflow parameters by name (values.webhookWorkflowParameters);
 # requires Argo Events with GJSON array queries (1.6+).
+# createOnly fields are omitted on the delete template.
 {{- $root := . }}
+{{- range $root.Values.workflowProfiles }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Sensor
 metadata:
-  name: webhook-{{ $root.Values.workflowTemplateName }}
+  name: webhook-{{ .workflowTemplateName }}
   namespace: {{ $root.Values.namespacePrefix }}argo-events
   annotations:
     argocd.argoproj.io/sync-wave: "9"
@@ -37,10 +39,10 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ $root.Values.workflowTemplateName | quote }}
+              - {{ .workflowTemplateName | quote }}
   triggers:
     - template:
-        name: submit-{{ $root.Values.workflowTemplateName }}
+        name: submit-{{ printf "^%s$" .workflowTemplateName }}
         argoWorkflow:
           operation: submit
           source:
@@ -48,15 +50,15 @@ spec:
               apiVersion: argoproj.io/v1alpha1
               kind: Workflow
               metadata:
-                generateName: webhook-{{ $root.Values.workflowTemplateName }}-
+                generateName: webhook-{{ .workflowTemplateName }}-
                 namespace: {{ include "remotive-instance-template.workflowNamespace" $root | quote }}
               spec:
                 serviceAccountName: {{ include "remotive-instance-template.workflowServiceAccountName" $root | quote }}
                 workflowTemplateRef:
-                  name: {{ $root.Values.workflowTemplateName | quote }}
+                  name: {{ .workflowTemplateName | quote }}
                 arguments:
                   parameters:
-{{- include "remotive-instance-template.sensorWebhookParameters" $root }}
+{{- include "remotive-instance-template.sensorWebhookParameters" (dict "root" $root "profile" .) }}
           parameters:
             - src:
                 dependencyName: webhook-dep
@@ -71,4 +73,5 @@ spec:
                 dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedFrom
               dest: metadata.labels.horizon-sdv\.io/submitted-from
-{{- include "remotive-instance-template.sensorWebhookParameterMappings" $root }}
+{{- include "remotive-instance-template.sensorWebhookParameterMappings" (dict "root" $root "profile" .) }}
+{{- end }}

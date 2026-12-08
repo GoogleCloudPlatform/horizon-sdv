@@ -16,8 +16,8 @@
 # Every step reads or writes Horizon CRs only, through cws-helpers (shared/workflowtemplate-helpers.yaml)
 # or kubectl on the module namespace. Config Connector and the Workstations API are the controller's job.
 # The one exception is the read-only live-state step of cws-admin-get-workstation (workstations/_helpers.tpl).
-# Admin and user families are an operations grouping: Horizon API authenticates the caller but does not
-# authorize per template, so any authenticated caller can submit these.
+# horizon-sdv.io/family: admin groups these templates. Submit is gated by
+# horizon-sdv.io/required-role: admin on each template.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:

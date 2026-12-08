@@ -16,8 +16,8 @@ limitations under the License.
 
 {{/*
 Labels for the exposed workstation WorkflowTemplates. Call with (dict "root" $ "family" "admin|user").
-horizon-sdv.io/family groups the two operation families for readers; Horizon API and the Portal do
-not authorize on it, so any authenticated caller can submit either family.
+horizon-sdv.io/family groups the two operation families. Submit is gated by each template's
+horizon-sdv.io/required-role annotation.
 */}}
 {{- define "cws-ws.templateLabels" -}}
 {{ include "cws.labels" .root }}
