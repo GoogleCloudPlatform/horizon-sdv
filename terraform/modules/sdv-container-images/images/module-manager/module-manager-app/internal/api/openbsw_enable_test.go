@@ -31,8 +31,8 @@ func TestEnableOpenBSW_CreatesParentApplication(t *testing.T) {
 
 	c := fake.NewClientBuilder().Build()
 	app := BuildArgoCDApplication(
-		"mod-openbsw-module",
-		"openbsw-module",
+		"mod-openbsw",
+		"openbsw",
 		"argocd",
 		"horizon-sdv",
 		"module-manager",
@@ -48,7 +48,7 @@ func TestEnableOpenBSW_CreatesParentApplication(t *testing.T) {
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(app.GroupVersionKind())
-	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "argocd", Name: "mod-openbsw-module"}, got); err != nil {
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "argocd", Name: "mod-openbsw"}, got); err != nil {
 		t.Fatalf("get parent Application: %v", err)
 	}
 	if got.GetLabels()["horizon-sdv.io/app-role"] != "parent" {

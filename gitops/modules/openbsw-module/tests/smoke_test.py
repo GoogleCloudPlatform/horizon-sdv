@@ -142,7 +142,7 @@ def by_kind(rendered, kind):
 
 
 def check_render():
-    rendered = render("openbsw-module", False)
+    rendered = render("openbsw", False)
     kinds = sorted(doc["kind"] for doc in rendered)
     for kind in (
         "Namespace",
@@ -205,7 +205,7 @@ def check_render():
         for doc in by_kind(rendered, "ConfigMap")
         if doc["metadata"]["name"] == "mod-openbsw-overview-html"
     )
-    if "<h1>openbsw-module</h1>" not in html:
+    if "<h1>openbsw</h1>" not in html:
         fail("overview ConfigMap does not contain the portal page")
 
     nginx = yaml.safe_load(LINT_VALUES.read_text())["config"]["nginx"]
@@ -214,7 +214,7 @@ def check_render():
     if image != f"{nginx['image']}:{nginx['tag']}":
         fail(f"overview nginx image must come from config.nginx (versions.yaml tools.nginx.tag), got {image}")
 
-    if render("openbsw-module", True):
+    if render("openbsw", True):
         fail("a sub-environment must render no resources")
     print("helm template: ok")
 
@@ -234,9 +234,9 @@ def check_catalog():
     modules = catalogs[0].get("spec", {}).get("modules")
     if not isinstance(modules, list):
         fail("ModuleCatalog spec.modules must be a list")
-    match = [entry for entry in modules if isinstance(entry, dict) and entry.get("name") == "openbsw-module"]
+    match = [entry for entry in modules if isinstance(entry, dict) and entry.get("name") == "openbsw"]
     if len(match) != 1:
-        fail("ModuleCatalog must contain exactly one openbsw-module entry")
+        fail("ModuleCatalog must contain exactly one openbsw entry")
     entry = match[0]
     expected = {
         "path": "gitops/modules/openbsw-module",
@@ -247,23 +247,23 @@ def check_catalog():
     }
     for key, value in expected.items():
         if entry.get(key) != value:
-            fail(f"openbsw-module {key}={entry.get(key)!r}, want {value!r}")
-    print("openbsw-module catalog entry: ok")
+            fail(f"openbsw {key}={entry.get(key)!r}, want {value!r}")
+    print("openbsw catalog entry: ok")
 
 
 def check_applications():
-    rendered = render("openbsw-module", False)
+    rendered = render("openbsw", False)
     apps = by_kind(rendered, "Application")
     if len(apps) != 1:
         fail(f"expected one child Application, got {len(apps)}")
     app = apps[0]
     meta = app["metadata"]
-    if meta["name"] != "mod-openbsw-module-argo-workflows":
+    if meta["name"] != "mod-openbsw-argo-workflows":
         fail(f"child Application name {meta['name']!r}")
     if meta["namespace"] != "argocd":
         fail("child Application must be created in argocd")
     labels = meta.get("labels", {})
-    if labels.get("horizon-sdv.io/module") != "openbsw-module":
+    if labels.get("horizon-sdv.io/module") != "openbsw":
         fail("child Application module label")
     if labels.get("horizon-sdv.io/app-role") != "child":
         fail("child Application app-role label")
@@ -295,7 +295,7 @@ def check_workflows():
         "template",
         "mod-openbsw-module-argo-workflows",
         str(CHART / "argo-workflows"),
-        "--set", "moduleName=openbsw-module",
+        "--set", "moduleName=openbsw",
         "--set", "cloud.project=p1",
         "--set", "cloud.region=europe-west1",
         "--set", "pipelineRepo.url=https://example.com/horizon-sdv.git",
@@ -311,8 +311,8 @@ def check_workflows():
     for name, sensor_name in expected.items():
         template = templates[name]
         labels = template["metadata"].get("labels", {})
-        if labels.get("horizon-sdv.io/expose") != "true" or labels.get("horizon-sdv.io/module") != "openbsw-module":
-            fail(f"{name} must carry the expose and openbsw-module labels")
+        if labels.get("horizon-sdv.io/expose") != "true" or labels.get("horizon-sdv.io/module") != "openbsw":
+            fail(f"{name} must carry the expose and openbsw labels")
         if template["metadata"]["namespace"] != "workflows":
             fail(f"{name} must be in the workflows namespace")
         if name in DEFAULT_POOL_TEMPLATES:
@@ -578,7 +578,7 @@ def render_workflow_resources(auth_method):
     """Render the OpenBSW chart plus the ClusterWorkflowTemplates it calls."""
     own = docs(run([
         "helm", "template", "mod-openbsw-module-argo-workflows", str(WORKFLOW_CHART),
-        "--set", "moduleName=openbsw-module",
+        "--set", "moduleName=openbsw",
         "--set", "cloud.project=p1",
         "--set", "cloud.region=europe-west1",
         "--set", "pipelineRepo.url=https://example.com/horizon-sdv.git",

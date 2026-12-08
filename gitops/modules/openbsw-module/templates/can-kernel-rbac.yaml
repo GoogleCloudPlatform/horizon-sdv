@@ -22,7 +22,7 @@ metadata:
   namespace: {{ .Values.namespace }}
   labels:
     app.kubernetes.io/name: openbsw-can-kernel
-    horizon-sdv.io/module: {{ .Values.moduleName | default "openbsw-module" | quote }}
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
   annotations:
     argocd.argoproj.io/sync-wave: "0"
 automountServiceAccountToken: false

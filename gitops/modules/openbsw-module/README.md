@@ -38,7 +38,7 @@ The module runs on the main environment only. It is not deployed on a sub-enviro
 |----------|-----------|---------|
 | Namespace `openbsw` | — | Module-owned namespace. Annotated with `horizon-sdv.io/node-pool` |
 | ConfigMap `openbsw-workflow-scheduling` | `openbsw` | Node selector and tolerations for OpenBSW workflow pods |
-| Child Application `mod-openbsw-module-argo-workflows` | `workflows` | Syncs the `argo-workflows` chart: WorkflowTemplates `openbsw-bsw-builder`, `openbsw-builder-image`, `openbsw-posix-test`, `openbsw-dev-instance` and `openbsw-delete-mtkc-testbench` (in `workflows`) and their webhook Sensors (in `argo-events`) |
+| Child Application `mod-openbsw-argo-workflows` | `workflows` | Syncs the `argo-workflows` chart: WorkflowTemplates `openbsw-bsw-builder`, `openbsw-builder-image`, `openbsw-posix-test`, `openbsw-dev-instance` and `openbsw-delete-mtkc-testbench` (in `workflows`) and their webhook Sensors (in `argo-events`) |
 | NetworkPolicies `default-deny-all`, `allow-dns`, `allow-overview-from-module-manager` | `openbsw` | Baseline perimeter when `config.enableNetworkPolicies` is true. The last one lets Module Manager reach the overview on port 80 |
 | ServiceAccount `openbsw-can-kernel` | `openbsw` | Identity for the CAN DaemonSet. No Role or binding |
 | DaemonSet `openbsw-can-kernel` | `openbsw` | Loads `can`, `can-raw`, and `vcan` on the OpenBSW node pool |
@@ -63,7 +63,7 @@ On a sub-environment (`config.isSubEnvironment` true) the chart renders no resou
 
 ## Workflows
 
-The `argo-workflows/` chart ports the OpenBSW Jenkins jobs. Every WorkflowTemplate carries `horizon-sdv.io/expose: "true"` and `horizon-sdv.io/module: openbsw-module`, so they appear in the Developer Portal and Horizon CLI. Each has a Sensor on EventSource `webhook`, event `workflow-dispatch`, matching `body.workflowTemplateName`. Like every Horizon Sensor, it maps `body.horizonSubmittedBy` (token subject, the owner) to annotation `horizon-sdv.io/submitted-by` and `body.submittedBy` (username) to the display-only annotation `horizon-sdv.io/submitted-by-name`, so the Developer Portal lists runs by username.
+The `argo-workflows/` chart ports the OpenBSW Jenkins jobs. Every WorkflowTemplate carries `horizon-sdv.io/expose: "true"` and `horizon-sdv.io/module: openbsw`, so they appear in the Developer Portal and Horizon CLI. Each has a Sensor on EventSource `webhook`, event `workflow-dispatch`, matching `body.workflowTemplateName`. Like every Horizon Sensor, it maps `body.horizonSubmittedBy` (token subject, the owner) to annotation `horizon-sdv.io/submitted-by` and `body.submittedBy` (username) to the display-only annotation `horizon-sdv.io/submitted-by-name`, so the Developer Portal lists runs by username.
 
 | WorkflowTemplate | Sensor | Jenkins job | Notes |
 |------------------|--------|-------------|-------|
@@ -200,7 +200,7 @@ The builder needs privileged and the modules mount because `posixPytest` runs in
 
 DaemonSet `openbsw-can-kernel` loads `can`, `can-raw`, and `vcan` on each node of `sdv-openbsw-build-node-pool`. It uses `nsenter` into the host mount and PID namespace and then `modprobe`. It does not install packages.
 
-The image is `canKernel.image` (`ubuntu:22.04`). It only provides `bash` and `nsenter`; `modprobe` runs from the host (`UBUNTU_CONTAINERD` node image). After each `modprobe` the script checks `/proc/modules` (`can-raw` is listed as `can_raw`). A module that cannot be loaded is logged as `WARNING` and the container keeps running (`sleep infinity`), so a missing module does not crash-loop the pod or mark `mod-openbsw-module` Degraded.
+The image is `canKernel.image` (`ubuntu:22.04`). It only provides `bash` and `nsenter`; `modprobe` runs from the host (`UBUNTU_CONTAINERD` node image). After each `modprobe` the script checks `/proc/modules` (`can-raw` is listed as `can_raw`). A module that cannot be loaded is logged as `WARNING` and the container keeps running (`sleep infinity`), so a missing module does not crash-loop the pod or mark `mod-openbsw` Degraded.
 
 ### Security and RBAC
 
@@ -246,7 +246,7 @@ Registered in `gitops/apps/module-manager/templates/module-catalog.yaml`. Enabli
 
 | Setting | Value |
 |---------|-------|
-| Module name | `openbsw-module` |
+| Module name | `openbsw` |
 | Path | `gitops/modules/openbsw-module` |
 | Overview service | `mod-openbsw-overview` |
 | Overview namespace | `openbsw` |
@@ -255,12 +255,12 @@ Registered in `gitops/apps/module-manager/templates/module-catalog.yaml`. Enabli
 ## Validate after enable
 
 1. In the Developer Portal, wait until the module state changes from NOT INSTALLED to READY. Enable `workloads-common` first if it is not already on.
-2. In Argo CD, wait until `mod-openbsw-module` and `mod-openbsw-module-argo-workflows` are Synced/Healthy.
+2. In Argo CD, wait until `mod-openbsw` and `mod-openbsw-argo-workflows` are Synced/Healthy.
 3. Command-line checks:
 
 ```bash
-kubectl -n argocd get applications -l horizon-sdv.io/module=openbsw-module
-# expect: mod-openbsw-module, mod-openbsw-module-argo-workflows, Synced/Healthy
+kubectl -n argocd get applications -l horizon-sdv.io/module=openbsw
+# expect: mod-openbsw, mod-openbsw-argo-workflows, Synced/Healthy
 
 kubectl -n openbsw get ds,pods -o wide
 # expect: DaemonSet openbsw-can-kernel. DESIRED is 0 until the pool has a node
@@ -278,7 +278,7 @@ kubectl -n openbsw exec ds/openbsw-can-kernel -- nsenter -t 1 -m -p -- lsmod | g
 Workflow checks:
 
 ```bash
-kubectl -n workflows get workflowtemplates -l horizon-sdv.io/module=openbsw-module
+kubectl -n workflows get workflowtemplates -l horizon-sdv.io/module=openbsw
 # expect: openbsw-bsw-builder, openbsw-builder-image, openbsw-posix-test, openbsw-dev-instance,
 #         openbsw-delete-mtkc-testbench
 
@@ -289,20 +289,20 @@ kubectl -n argo-events get sensors webhook-openbsw-bsw-builder webhook-openbsw-b
 kubectl -n workflows get secret workflow-mtk-connect-apikey
 # expect: listed. The POSIX, dev instance and delete templates need it
 
-horizon workflow submit --module openbsw-module --template openbsw-bsw-builder
+horizon workflow submit --module openbsw --template openbsw-bsw-builder
 # expect: a workflow named openbsw-bsw-builder-*. The first run also builds the argowf-latest image
 
-horizon workflow submit --module openbsw-module --template openbsw-posix-test \
+horizon workflow submit --module openbsw --template openbsw-posix-test \
   --params-json '{"openbswDownloadUrl":"gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<run>"}'
 # expect: testbench OpenBSW/Tests/POSIX-openbsw-posix-test-* in MTK Connect, removed after the keep-alive
 ```
 
 ## After disable
 
-Disabling the module deletes the parent Application `mod-openbsw-module`. Argo CD then prunes the child `mod-openbsw-module-argo-workflows` with its WorkflowTemplates and Sensors, and the `openbsw` namespace with the CAN DaemonSet, its ServiceAccount, the workflow-scheduling ConfigMap, the NetworkPolicies and the overview.
+Disabling the module deletes the parent Application `mod-openbsw`. Argo CD then prunes the child `mod-openbsw-argo-workflows` with its WorkflowTemplates and Sensors, and the `openbsw` namespace with the CAN DaemonSet, its ServiceAccount, the workflow-scheduling ConfigMap, the NetworkPolicies and the overview.
 
 ```bash
-kubectl -n argocd get applications -l horizon-sdv.io/module=openbsw-module
+kubectl -n argocd get applications -l horizon-sdv.io/module=openbsw
 # expect: no results
 
 kubectl get ns openbsw
@@ -319,7 +319,7 @@ kubectl get ns openbsw
 python3 gitops/modules/openbsw-module/tests/smoke_test.py
 ```
 
-The smoke test lints both charts, renders them with `helm template`, checks the `openbsw-module` ModuleCatalog fields, and checks that the child Application is rendered with `prune: true` and the Argo CD resources finalizer, and that the overview nginx image comes from `config.nginx`. For the MTK Connect templates it checks the single session pod (start, stop, SIGTERM trap, API key from the Secret and kept off the command line), the `exit-handler` order and conditions, and that the delete template runs the `imageTag` builder image unprivileged, uses the mutex and deletes offline testbenches only. It checks that every parameter in the five Jenkins `job.groovy` files exists as a workflow parameter (camelCase name), that every Sensor maps `body.submittedBy` to `horizon-sdv.io/submitted-by-name`, and that `ai-review` rejects a `geminiCommandLine` with shell metacharacters. It is not part of CI.
+The smoke test lints both charts, renders them with `helm template`, checks the `openbsw` ModuleCatalog fields, and checks that the child Application is rendered with `prune: true` and the Argo CD resources finalizer, and that the overview nginx image comes from `config.nginx`. For the MTK Connect templates it checks the single session pod (start, stop, SIGTERM trap, API key from the Secret and kept off the command line), the `exit-handler` order and conditions, and that the delete template runs the `imageTag` builder image unprivileged, uses the mutex and deletes offline testbenches only. It checks that every parameter in the five Jenkins `job.groovy` files exists as a workflow parameter (camelCase name), that every Sensor maps `body.submittedBy` to `horizon-sdv.io/submitted-by-name`, and that `ai-review` rejects a `geminiCommandLine` with shell metacharacters. It is not part of CI.
 
 If the `argo` CLI is installed, the smoke test also covers the workflows, with `git.authMethod` set to `app` and to empty:
 
@@ -329,4 +329,4 @@ If the `argo` CLI is installed, the smoke test also covers the workflows, with `
 
 Without the `argo` CLI those checks print `SKIPPED`.
 
-Enable creates the parent Application `mod-openbsw-module`. Disable deletes that parent. The child Application is part of the parent chart, so the parent finalizer prunes it. Those two steps are covered by the Module Manager unit tests `TestEnableOpenBSW_CreatesParentApplication` and `TestPerformModuleDisable_OpenBSWDeletesParentApplication`.
+Enable creates the parent Application `mod-openbsw`. Disable deletes that parent. The child Application is part of the parent chart, so the parent finalizer prunes it. Those two steps are covered by the Module Manager unit tests `TestEnableOpenBSW_CreatesParentApplication` and `TestPerformModuleDisable_OpenBSWDeletesParentApplication`.

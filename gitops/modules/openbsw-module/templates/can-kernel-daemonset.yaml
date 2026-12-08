@@ -28,7 +28,7 @@ metadata:
   namespace: {{ .Values.namespace }}
   labels:
     app.kubernetes.io/name: openbsw-can-kernel
-    horizon-sdv.io/module: {{ .Values.moduleName | default "openbsw-module" | quote }}
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
@@ -39,7 +39,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: openbsw-can-kernel
-        horizon-sdv.io/module: {{ .Values.moduleName | default "openbsw-module" | quote }}
+        horizon-sdv.io/module: {{ .Values.moduleName | quote }}
     spec:
       hostPID: true
       serviceAccountName: openbsw-can-kernel
@@ -60,7 +60,7 @@ spec:
             allowPrivilegeEscalation: true
             readOnlyRootFilesystem: true
           # A module missing from the node image (UBUNTU_CONTAINERD) is logged and the container keeps
-          # running: exiting would crash-loop and mark mod-openbsw-module Degraded while a node is up.
+          # running: exiting would crash-loop and mark mod-openbsw Degraded while a node is up.
           command:
             - /bin/bash
             - -c

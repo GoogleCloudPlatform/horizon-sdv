@@ -21,7 +21,7 @@ kind: Namespace
 metadata:
   name: {{ .Values.namespace }}
   labels:
-    horizon-sdv.io/module: {{ .Values.moduleName | default "openbsw-module" | quote }}
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
     horizon-sdv.io/module-managed: "true"
     # CAN DaemonSet is privileged (host PID namespace + modprobe).
     pod-security.kubernetes.io/enforce: privileged

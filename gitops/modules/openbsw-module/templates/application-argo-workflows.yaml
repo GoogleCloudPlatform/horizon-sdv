@@ -23,11 +23,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: mod-{{ .Values.moduleName | default "openbsw-module" }}-argo-workflows
+  name: mod-{{ .Values.moduleName }}-argo-workflows
   namespace: {{ .Values.argocd.namespace }}
   labels:
     app.kubernetes.io/name: openbsw-module
-    horizon-sdv.io/module: {{ .Values.moduleName | default "openbsw-module" }}
+    horizon-sdv.io/module: {{ .Values.moduleName }}
     horizon-sdv.io/app-role: child
     horizon-sdv.io/module-manager-managed: "true"
   annotations:
@@ -44,7 +44,7 @@ spec:
       values: |
         workflowNamespace: {{ .Values.config.namespacePrefix }}workflows
         eventsNamespace: {{ .Values.config.namespacePrefix }}argo-events
-        moduleName: {{ .Values.moduleName | default "openbsw-module" | quote }}
+        moduleName: {{ .Values.moduleName | quote }}
         nodePool:
           name: {{ .Values.nodePool.name | quote }}
         nodeSelector:

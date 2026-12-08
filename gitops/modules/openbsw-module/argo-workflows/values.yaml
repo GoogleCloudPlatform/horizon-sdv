@@ -17,7 +17,7 @@ workflowNamespace: workflows
 # Argo Events namespace. Sensors listen on EventSource webhook / workflow-dispatch there.
 eventsNamespace: argo-events
 
-moduleName: openbsw-module
+moduleName: ""
 
 # Kept in step with the parent chart. The parent Application overwrites these on deploy.
 nodePool:

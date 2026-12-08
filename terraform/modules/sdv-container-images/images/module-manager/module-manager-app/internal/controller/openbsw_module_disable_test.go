@@ -25,27 +25,27 @@ import (
 )
 
 func TestPerformModuleDisable_OpenBSWDeletesParentApplication(t *testing.T) {
-	parent := openbswApp("mod-openbsw-module")
-	child := openbswApp("mod-openbsw-module-argo-workflows")
+	parent := openbswApp("mod-openbsw")
+	child := openbswApp("mod-openbsw-argo-workflows")
 	child.SetLabels(map[string]string{
-		"horizon-sdv.io/module":                 "openbsw-module",
+		"horizon-sdv.io/module":                 "openbsw",
 		"horizon-sdv.io/app-role":               "child",
 		"horizon-sdv.io/module-manager-managed": "true",
 	})
 	c := fake.NewClientBuilder().WithObjects(parent, child).Build()
 	store := &cwsFakeStateStore{st: &State{
 		EnabledModules: []string{"openbsw-id"},
-		ModuleIDs:      map[string]string{"openbsw-module": "openbsw-id"},
+		ModuleIDs:      map[string]string{"openbsw": "openbsw-id"},
 	}}
 
-	err := PerformModuleDisable(context.Background(), c, store, nil, "argocd", "module-manager", "openbsw-module", "openbsw-id", false, "")
+	err := PerformModuleDisable(context.Background(), c, store, nil, "argocd", "module-manager", "openbsw", "openbsw-id", false, "")
 	if err != nil {
 		t.Fatalf("PerformModuleDisable: %v", err)
 	}
 	if len(store.st.EnabledModules) != 0 {
 		t.Fatalf("enabled modules = %v", store.st.EnabledModules)
 	}
-	parentAfter, err := openbswGetApplication(c, "mod-openbsw-module")
+	parentAfter, err := openbswGetApplication(c, "mod-openbsw")
 	if apierrors.IsNotFound(err) {
 		// removed outright
 	} else if err != nil {
@@ -56,7 +56,7 @@ func TestPerformModuleDisable_OpenBSWDeletesParentApplication(t *testing.T) {
 	// The child is a manifest of the parent chart and carries the Argo CD resources
 	// finalizer. Deleting the parent is what prunes it. Module Manager does not
 	// delete this child by name (that path is only for prefixed workload modules).
-	if _, err := openbswGetApplication(c, "mod-openbsw-module-argo-workflows"); err != nil {
+	if _, err := openbswGetApplication(c, "mod-openbsw-argo-workflows"); err != nil {
 		t.Fatalf("child Application should remain until the parent finalizer prunes it: %v", err)
 	}
 }
