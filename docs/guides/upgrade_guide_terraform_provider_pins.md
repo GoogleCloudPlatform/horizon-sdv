@@ -18,6 +18,8 @@ Use this on an existing environment when moving onto the provider-pin change. It
 
 Terraform CLI must be `>= 1.14.2`. The KMS root and the workload roots now require that version, and their Google provider is pinned to `8.12.0`.
 
+`terraform/env` uses the base module pins in `terraform/modules/base/version.tf`: Google and Google Beta `8.12.0`, Helm `3.3.0`, Kubernetes `3.6.0`, Docker `4.7.0`, and kubectl `1.19.0`. The VPC module in `terraform/modules/sdv-network/main.tf` is `18.3.1`, and the egress route `tags` value is the list `["egress-inet"]`.
+
 Re-initialize each root so it downloads the pinned providers:
 
 ```bash
