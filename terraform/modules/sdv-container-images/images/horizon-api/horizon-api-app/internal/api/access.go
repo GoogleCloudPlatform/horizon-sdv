@@ -118,19 +118,26 @@ var capabilities = []capability{
 	capSubmit, capAbortOwn, capAbortOthers, capDelete,
 }
 
-// CheckRoleOrder returns an error when the role order does not rank a role that the permission
-// matrix names. With role checks on, an endpoint that requires an unranked role refuses every
-// caller, so a deployment should not start with such an order.
+// CheckRoleOrder returns an error when the role order does not rank every role that the
+// permission matrix names, lowest first. With role checks on, an endpoint that requires an
+// unranked role refuses every caller, and because every signed-in user holds the first role,
+// an order that puts admin first makes everyone admin. A deployment should start with neither.
 func CheckRoleOrder(a *horizonauth.Authorizer) error {
 	roles := a.Roles()
+	required := []string{roleViewer, roleDeveloper, roleAdmin}
 	var missing []string
-	for _, role := range []string{roleViewer, roleDeveloper, roleAdmin} {
+	for _, role := range required {
 		if !slices.Contains(roles, role) {
 			missing = append(missing, role)
 		}
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("role order %q must include %s", strings.Join(roles, ","), strings.Join(missing, ", "))
+	}
+	for i := 1; i < len(required); i++ {
+		if slices.Index(roles, required[i-1]) > slices.Index(roles, required[i]) {
+			return fmt.Errorf("role order %q must rank %s, lowest first", strings.Join(roles, ","), strings.Join(required, " < "))
+		}
 	}
 	return nil
 }

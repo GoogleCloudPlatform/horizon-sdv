@@ -833,6 +833,9 @@ func TestCheckRoleOrder(t *testing.T) {
 		{"guest,viewer,developer,admin", ""},
 		{"developer,admin", `role order "developer,admin" must include viewer`},
 		{"reader,operator", `role order "reader,operator" must include viewer, developer, admin`},
+		{"admin,developer,viewer", `role order "admin,developer,viewer" must rank viewer < developer < admin, lowest first`},
+		{"viewer,admin,developer", `role order "viewer,admin,developer" must rank viewer < developer < admin, lowest first`},
+		{"developer,viewer,admin", `role order "developer,viewer,admin" must rank viewer < developer < admin, lowest first`},
 	}
 	for _, tc := range tests {
 		order, err := horizonauth.ParseRoleOrder(tc.order)
