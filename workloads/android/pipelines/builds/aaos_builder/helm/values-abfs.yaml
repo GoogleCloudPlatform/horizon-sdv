@@ -38,7 +38,7 @@ spec:
   # Size of the per-workflow cache PVC (a chart value, not a submit parameter:
   # Argo validates the PVC size before it substitutes parameters).
   # Measured peak of a full ABFS build is about 175 GiB; 375Gi holds the caches
-  # of two builds (2 x ABFS_CACHE_MIN_FREE_GB = 360 GB) plus spare.
+  # of two builds plus spare.
   aaosCacheStorageSize: "375Gi"
   # Folder under gs://<project>-aaos/Android/Builds/ for the build artifacts (STORAGE_BUCKET_BASE).
   storageBuildsDir: AAOS_Builder_ABFS
