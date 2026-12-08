@@ -42,7 +42,7 @@ spec:
               - {{ .workflowTemplateName | quote }}
   triggers:
     - template:
-        name: submit-{{ .workflowTemplateName }}
+        name: submit-{{ printf "^%s$" .workflowTemplateName }}
         argoWorkflow:
           operation: submit
           source:

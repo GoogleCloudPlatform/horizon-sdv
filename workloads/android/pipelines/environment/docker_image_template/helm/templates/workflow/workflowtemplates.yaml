@@ -129,10 +129,18 @@ spec:
   templates:
     - name: delete
       container:
-        image: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+        image: {{ .Values.spec.cloudSdkImage | quote }}
         imagePullPolicy: IfNotPresent
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
         command: [bash, -euo, pipefail, -c]
         env:
+          - name: HOME
+            value: /tmp
+          - name: CLOUDSDK_CONFIG
+            value: /tmp/gcloud
           - name: CLOUD_PROJECT
             value: {{ .Values.spec.cloudProject | quote }}
           - name: CLOUD_REGION

@@ -39,7 +39,7 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ .workflowTemplateName | quote }}
+              - {{ printf "^%s$" .workflowTemplateName | quote }}
   triggers:
     - template:
         name: submit-{{ .workflowTemplateName }}

@@ -46,7 +46,7 @@ metadata:
     horizon-sdv.io/required-role-reason: "Updates SSH keys on the shared Cuttlefish instance template."
 {{- else }}
     horizon-sdv.io/required-role: developer
-    horizon-sdv.io/required-role-reason: "Creating a Cuttlefish instance template is routine."
+    horizon-sdv.io/required-role-reason: "Creates a Cuttlefish instance template."
 {{- end }}
 spec:
   entrypoint: main

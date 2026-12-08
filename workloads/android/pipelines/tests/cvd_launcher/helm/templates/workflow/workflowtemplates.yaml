@@ -31,7 +31,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "8"
     horizon-sdv.io/required-role: developer
-    horizon-sdv.io/required-role-reason: "Test run on an ephemeral VM."
+    horizon-sdv.io/required-role-reason: "Executes test run on an ephemeral VM."
 spec:
   entrypoint: main
   archiveLogs: true

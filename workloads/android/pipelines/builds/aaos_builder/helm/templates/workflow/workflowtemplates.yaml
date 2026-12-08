@@ -30,7 +30,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "8"
     horizon-sdv.io/required-role: developer
-    horizon-sdv.io/required-role-reason: "Normal build."
+    horizon-sdv.io/required-role-reason: "Executes AAOS build."
 spec:
   entrypoint: main
   # Ensure main container logs are archived to the cluster artifact repo (GCS) per step; reinforces controller artifactRepository.archiveLogs.

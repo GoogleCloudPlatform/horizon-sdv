@@ -33,7 +33,7 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ .Values.workflowTemplateName | quote }}
+              - {{ printf "^%s$" .Values.workflowTemplateName | quote }}
   triggers:
     - template:
         name: submit-aaos-builder-runtime-image
@@ -141,7 +141,7 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ printf "%s-delete" .Values.workflowTemplateName | quote }}
+              - {{ printf "^%s-delete$" .Values.workflowTemplateName | quote }}
   triggers:
     - template:
         name: submit-aaos-builder-runtime-image-delete
