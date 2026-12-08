@@ -45,91 +45,92 @@ locals {
   images = {
     # build_version: version of container images to be built and pushed to Artifact Registry.
     # deploy_version: version of container images to be used for Argo CD post-jobs.
+    # Both values come from the images map in the repo-root versions.yaml.
 
     "storage-gcs-module-app" = {
       directory      = "storage-gcs-module"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["storage-gcs-module-app"]
+      deploy_version = local.versions.images["storage-gcs-module-app"]
     }
     "cloud-workstations-module-app" = {
       directory      = "cloud-workstations-module"
-      build_version  = "0.2.2"
-      deploy_version = "0.2.2"
+      build_version  = local.versions.images["cloud-workstations-module-app"]
+      deploy_version = local.versions.images["cloud-workstations-module-app"]
     }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = local.versions.images["gerrit-mcp-server-app"]
+      deploy_version = local.versions.images["gerrit-mcp-server-app"]
     }
     "gerrit-post" = {
       directory      = "gerrit"
-      build_version  = "1.0.4"
-      deploy_version = "1.0.4"
+      build_version  = local.versions.images["gerrit-post"]
+      deploy_version = local.versions.images["gerrit-post"]
     }
     "mtk-connect-post" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["mtk-connect-post"]
+      deploy_version = local.versions.images["mtk-connect-post"]
     }
     "mtk-connect-post-key" = {
       directory      = "mtk-connect"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = local.versions.images["mtk-connect-post-key"]
+      deploy_version = local.versions.images["mtk-connect-post-key"]
     }
     "grafana-post" = {
       directory      = "grafana"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["grafana-post"]
+      deploy_version = local.versions.images["grafana-post"]
     }
     "keycloak-post-mcp-gateway-registry" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = local.versions.images["keycloak-post-mcp-gateway-registry"]
+      deploy_version = local.versions.images["keycloak-post-mcp-gateway-registry"]
     }
     "keycloak-post" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = local.versions.images["keycloak-post"]
+      deploy_version = local.versions.images["keycloak-post"]
     }
     "keycloak-post-gerrit" = {
       directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["keycloak-post-gerrit"]
+      deploy_version = local.versions.images["keycloak-post-gerrit"]
     }
     "keycloak-post-jenkins" = {
       directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["keycloak-post-jenkins"]
+      deploy_version = local.versions.images["keycloak-post-jenkins"]
     }
     "keycloak-post-argocd" = {
       directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["keycloak-post-argocd"]
+      deploy_version = local.versions.images["keycloak-post-argocd"]
     }
     "keycloak-post-headlamp" = {
       directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["keycloak-post-headlamp"]
+      deploy_version = local.versions.images["keycloak-post-headlamp"]
     }
     "keycloak-post-mtk-connect" = {
       directory      = "keycloak"
-      build_version  = "1.0.3"
-      deploy_version = "1.0.3"
+      build_version  = local.versions.images["keycloak-post-mtk-connect"]
+      deploy_version = local.versions.images["keycloak-post-mtk-connect"]
     }
     "keycloak-post-grafana" = {
       directory      = "keycloak"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = local.versions.images["keycloak-post-grafana"]
+      deploy_version = local.versions.images["keycloak-post-grafana"]
     }
     "keycloak-post-argo-workflows" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = local.versions.images["keycloak-post-argo-workflows"]
+      deploy_version = local.versions.images["keycloak-post-argo-workflows"]
     }
     "keycloak-post-horizon-api" = {
       directory      = "keycloak"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = local.versions.images["keycloak-post-horizon-api"]
+      deploy_version = local.versions.images["keycloak-post-horizon-api"]
     }
     # Developer portal (Vite + Go proxy). context_path is set so sdv-container-images trigger hashing skips node_modules/dist (same as former external client tree).
     # Image tag (build_version / deploy_version) follows components.horizoncore from the repo-root versions.yaml; do not edit here.
@@ -142,23 +143,23 @@ locals {
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.8"
-      deploy_version = "0.3.8"
+      build_version  = local.versions.images["module-manager-app"]
+      deploy_version = local.versions.images["module-manager-app"]
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"
-      build_version  = "1.0.2"
-      deploy_version = "1.0.2"
+      build_version  = local.versions.images["workflow-namespace-drain-app"]
+      deploy_version = local.versions.images["workflow-namespace-drain-app"]
     }
     "horizon-api-app" = {
       directory      = "horizon-api"
-      build_version  = "1.1.2"
-      deploy_version = "1.1.2"
+      build_version  = local.versions.images["horizon-api-app"]
+      deploy_version = local.versions.images["horizon-api-app"]
     }
     "kcc-webhook-cert-monitor" = {
       directory      = "kcc-webhook-cert-monitor"
-      build_version  = "1.0.1"
-      deploy_version = "1.0.1"
+      build_version  = local.versions.images["kcc-webhook-cert-monitor"]
+      deploy_version = local.versions.images["kcc-webhook-cert-monitor"]
       platform       = "linux/amd64"
     }
   }

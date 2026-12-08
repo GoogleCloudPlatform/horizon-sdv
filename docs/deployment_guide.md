@@ -240,13 +240,14 @@ Once in APIs & Services, click on OAuth consent screen to start the setup proces
 7. This will immediately revoke the old client secret and generate a new one.
 
 **Store in GCP Secret Manager:**
-1.  Navigate to **Security** > **Secret Manager** in the GCP Console.
-2.  Click **CREATE SECRET**.
-3.  Name the secret (e.g., `oauth2-client-secret`).
-4.  In the **Secret value** field, paste the Client Secret you copied earlier.
-5.  Click **Create secret**.
-   
-> **Important:** If you reset the OAuth Client secret manually in the future, you must manually add a new version to this Secret in Secret Manager with the new value. Terraform will not automatically update this value as the secret is generated outside of Terraform.
+
+Terraform creates `keycloak-idp-client-secret` with a base64 placeholder and does not overwrite later versions. Add the real client secret as a new version. The payload must be base64:
+
+```bash
+printf '%s' '<CLIENT_SECRET>' | base64 -w0 | gcloud secrets versions add keycloak-idp-client-secret --data-file=- --project=<GCP_PROJECT_ID>
+```
+
+If you rotate the OAuth client secret, add another version with the same command. Terraform does not update this value.
 
 </details>
 

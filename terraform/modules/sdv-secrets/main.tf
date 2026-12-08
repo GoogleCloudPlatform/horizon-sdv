@@ -55,7 +55,10 @@ resource "google_secret_manager_secret_version" "sdv_gsmsv_use_git_value" {
 }
 
 resource "google_secret_manager_secret_version" "sdv_gsmsv_dont_use_git_value" {
-  for_each = { for idx, secret in local.sdv_secrets : idx => secret if !secret.apply_value }
+  for_each = {
+    for idx, secret in local.sdv_secrets : idx => secret
+    if !secret.apply_value && !endswith(secret.secret_id, "keycloak-idp-client-secret")
+  }
 
   secret      = google_secret_manager_secret.sdv_gsms[each.key].id
   secret_data = each.value.value
@@ -64,6 +67,30 @@ resource "google_secret_manager_secret_version" "sdv_gsmsv_dont_use_git_value" {
     google_secret_manager_secret.sdv_gsms,
     google_secret_manager_secret_version.sdv_gsmsv_use_git_value
   ]
+}
+
+resource "google_secret_manager_secret_version" "sdv_gsmsv_keycloak_idp_placeholder" {
+  for_each = {
+    for idx, secret in local.sdv_secrets : idx => secret
+    if !secret.apply_value && endswith(secret.secret_id, "keycloak-idp-client-secret")
+  }
+
+  secret      = google_secret_manager_secret.sdv_gsms[each.key].id
+  secret_data = each.value.value
+
+  lifecycle {
+    ignore_changes = [secret_data]
+  }
+
+  depends_on = [
+    google_secret_manager_secret.sdv_gsms,
+    google_secret_manager_secret_version.sdv_gsmsv_use_git_value
+  ]
+}
+
+moved {
+  from = google_secret_manager_secret_version.sdv_gsmsv_dont_use_git_value["s4"]
+  to   = google_secret_manager_secret_version.sdv_gsmsv_keycloak_idp_placeholder["s4"]
 }
 
 resource "google_secret_manager_secret_iam_binding" "sdv_secret_accessor" {
@@ -76,6 +103,7 @@ resource "google_secret_manager_secret_iam_binding" "sdv_secret_accessor" {
 
   depends_on = [
     google_secret_manager_secret_version.sdv_gsmsv_dont_use_git_value,
+    google_secret_manager_secret_version.sdv_gsmsv_keycloak_idp_placeholder,
     google_secret_manager_secret_version.sdv_gsmsv_use_git_value
   ]
 }

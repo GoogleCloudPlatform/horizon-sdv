@@ -32,8 +32,8 @@ Horizon SDV provisions a Google Cloud Service Account JSON key (`gce-creds`) man
 
 2. **Secret Lifecycle & Secret Manager Integration**:
    - The raw JSON key is never exposed on the developer's laptop or committed to version control.
-   - Terraform uploads the key directly to GCP Secret Manager as secret `gce-creds`.
-   - GKE's External Secrets Operator synchronizes `gce-creds` into a Kubernetes secret `jenkins-gce-creds-secret` inside the `jenkins` namespace.
+   - Terraform stores `google_service_account_key.sa_key.private_key` in Secret Manager as `gce-creds`. That value is already base64. It is not the decoded JSON key.
+   - The Jenkins ExternalSecret reads `gce-creds` with `decodingStrategy: Base64`, so the Kubernetes secret `jenkins-gce-creds-secret` in the `jenkins` namespace contains the JSON key.
    - Access to Secret Manager is restricted via Workload Identity to `serviceAccount:jenkins-sa` in namespace `jenkins`.
 
 ---

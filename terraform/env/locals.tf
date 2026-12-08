@@ -314,7 +314,7 @@ EOT
 
   _sub_env_secret_values = {
     for env, config in var.sdv_sub_env_configs : env => {
-      keycloak_idp_client    = "dummy"
+      keycloak_idp_client    = base64encode("dummy")
       argocd_admin           = base64encode(bcrypt(local.get_sub_env_password[env]["s5"]))
       jenkins_admin          = base64encode(local.get_sub_env_password[env]["s6"])
       keycloak_admin         = base64encode(config.keycloak_admin_password)
@@ -406,7 +406,7 @@ EOT
   sdv_gcp_common_secrets_map = {
     s4 = {
       secret_id   = "keycloak-idp-client-secret"
-      value       = "dummy"
+      value       = base64encode("dummy")
       apply_value = false
       gke_access = [
         {
