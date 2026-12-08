@@ -160,7 +160,7 @@ Jobs are defined by Job DSL under `workloads/android/pipelines/environment/mirro
   `kubernetes_persistent_volume_claim_v1` (RWX, `<capacity>Gi`, namespace `jenkins`, StorageClass
   `sdv-mirror-zonal-rwx`). The Filestore instance is created **implicitly** by CSI dynamic provisioning, so it is named
   `pvc-<uid>` and no Terraform resource stands for it.
-- State lives in the platform backend bucket under prefix `horizon-sdv-mirror-tf-state` (`terraform/backend.tf:17-19`).
+- State lives in the platform backend bucket under prefix `horizon-sdv-mirror-tf-state` (`terraform/backend.tf:26-28`).
 - Validation: capacity 1024–102400 GiB in steps of 256 (`terraform/variables.tf:28-48`). Shrinking is refused through
   `prevent_mirror_pvc_downsizing` (`utils/utils.sh:138-152`, called from `create_mirror_infra.sh:33-36`).
 - The job runs as `terraform-workloads-sa` (`create_mirror_infra/Jenkinsfile:45`). It is bound to `gke-tf-wl-sa`, which

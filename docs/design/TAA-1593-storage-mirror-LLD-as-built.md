@@ -145,10 +145,10 @@ The API Secrets are not chart templates; the controller creates them (section 11
 
 | Image | Version in Terraform | Build | Runtime | Source |
 |---|---|---|---|---|
-| `storage-mirror-module-app` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/manager` | `gcr.io/distroless/static-debian12:nonroot` | `terraform/modules/base/locals.tf:59-63`, `CTL/Dockerfile:15-34` |
-| `storage-mirror-sync` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/mirror-agent` | `debian:12-slim` after `apt-get upgrade -y` (`AGT/Dockerfile:32-34`) + `git git-lfs python3 gnupg curl ca-certificates`, `repo` launcher verified with GPG key `8BB9AD79…5C65`, user `horizon-sdv-mirror-ops` (UID 1000) | `terraform/modules/base/locals.tf:64-68`, `AGT/Dockerfile:17-55` |
-| `horizon-api-app` | 1.1.2 → 1.2.0 | baseline | baseline | `terraform/modules/base/locals.tf:163-167` |
-| `keycloak-post-horizon-api` | 1.0.0 → 1.1.0 | adds `storage-mirror-role.mjs` | baseline | `terraform/modules/base/locals.tf:139-143`, `KC/Dockerfile:22` |
+| `storage-mirror-module-app` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/manager` | `gcr.io/distroless/static-debian12:nonroot` | `versions.yaml:89-90`, `terraform/modules/base/locals.tf:60-64`, `CTL/Dockerfile:15-34` |
+| `storage-mirror-sync` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/mirror-agent` | `debian:12-slim` after `apt-get upgrade -y` (`AGT/Dockerfile:32-34`) + `git git-lfs python3 gnupg curl ca-certificates`, `repo` launcher verified with GPG key `8BB9AD79…5C65`, user `horizon-sdv-mirror-ops` (UID 1000) | `versions.yaml:91-92`, `terraform/modules/base/locals.tf:65-69`, `AGT/Dockerfile:17-55` |
+| `horizon-api-app` | 1.1.2 → 1.2.0 | baseline | baseline | `versions.yaml:127-128`, `terraform/modules/base/locals.tf:164-168` |
+| `keycloak-post-horizon-api` | 1.0.1 → 1.1.0 | adds `storage-mirror-role.mjs` | baseline | `versions.yaml:121-122`, `terraform/modules/base/locals.tf:140-144`, `KC/Dockerfile:22` |
 
 Go modules: controller `storage-mirror-module` (go 1.27.0, controller-runtime v0.23.3, k8s.io/api v0.35.5,
 robfig/cron v3.0.1, sigs.k8s.io/yaml v1.6.0) (`CTL/go.mod:15-28`); agent `storage-mirror-sync` (go 1.27.0,
@@ -1200,7 +1200,7 @@ Terraform additions:
 | Change | Source |
 |---|---|
 | `sa9` gains KSA `workflows/storage-mirror-sync` | `terraform/env/main.tf:414-417` |
-| Image entries `storage-mirror-module-app` 0.1.0, `storage-mirror-sync` 0.1.0; `horizon-api-app` 1.2.0; `keycloak-post-horizon-api` 1.1.0 | `terraform/modules/base/locals.tf:59-68`, `terraform/modules/base/locals.tf:139-143`, `terraform/modules/base/locals.tf:163-167` |
+| Image entries `storage-mirror-module-app` 0.1.0, `storage-mirror-sync` 0.1.0; `horizon-api-app` 1.2.0; `keycloak-post-horizon-api` 1.1.0. Versions live in `versions.yaml` (`images:`, `HORIZON_VERSION_*` tags); `locals.tf` reads them with `local.versions.images[...]` | `versions.yaml:89-92`, `versions.yaml:121-122`, `versions.yaml:127-128`, `terraform/modules/base/locals.tf:60-69`, `terraform/modules/base/locals.tf:140-144`, `terraform/modules/base/locals.tf:164-168` |
 | MODULE_CONFIG `storageMirror.network`, `containerImages.storageMirrorModule`, `containerImages.storageMirrorSync`: Terraform sets them on the root Application; `gitops/templates/module-manager.yaml` forwards them into the Module Manager `config` (MODULE_CONFIG), which Module Manager merges into the module Application | `terraform/modules/sdv-gke-apps/main.tf:526-527`, `terraform/modules/sdv-gke-apps/main.tf:561-562`, `gitops/templates/module-manager.yaml:68-71`, `gitops/templates/module-manager.yaml:81-82` |
 
 Bucket and Filestore behaviour against GCP: **not verified at runtime**.
