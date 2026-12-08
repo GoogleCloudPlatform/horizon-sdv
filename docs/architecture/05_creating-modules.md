@@ -275,6 +275,8 @@ metadata:
 
 Horizon API reads both annotations when it rebuilds the catalog, on the same sync as the expose label, and returns them as `requiredRole` and `requiredRoleReason`. The check runs only while role checks are on (`config.roleChecks: true`). Submit needs `developer` before the template role, so a viewer is refused on every template.
 
+The build renders each workflow chart and fails when an exposed template has no `horizon-sdv.io/required-role` and its name or a parameter contains `delete`, `clear`, `destroy`, `purge`, `wipe`, `reset`, or `ACTION`. An explicit `developer` passes that failure. A `developer` template that still has such a parameter is reported as a candidate to split into its own template. Templates that are not exposed are ignored. Run it with `python3 tools/scripts/lint_required_role.py`.
+
 ### 3. Exposing child applications in the portal
 
 A child Argo CD Application appears under the module's **Applications** tab when it carries these labels and annotation:

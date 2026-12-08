@@ -30,6 +30,8 @@ which modules are enabled).
 1. `remotive-builder-image` — once, and after Dockerfile changes.
 2. `remotive-instance-template` — publishes `instance-template-<instanceName>`
    (default `instance-template-remotive-vm`).
+   `remotive-instance-template-delete` removes that shared template, its disk
+   image and related VMs. It takes the same `instanceName`.
 3. `remotive-launcher` — per topology run. Takes the topology project as a
    downloadable archive (`topologyDownloadUrl`, see below); no topology project is
    shipped in this repository.

@@ -165,6 +165,9 @@ These are as follows:
 Helm chart at `workloads/android/pipelines/environment/abfs/docker_image_template/helm` installs
 WorkflowTemplate `abfs-builder-runtime-image` and Sensor `webhook-abfs-builder-runtime-image`
 so the Developer Portal can submit the same template as Argo UI / CLI.
+`abfs-builder-runtime-image-delete` deletes one tag. Its form asks for `imageTag` only
+(default `argowf-latest`; type `argowf-cos-latest` for the COS tag). Project, region, and
+`horizon-sdv/aaos-abfs-builder` come from the chart.
 
 It mirrors the Jenkins job: shared Android Dockerfile under
 `workloads/android/pipelines/environment/docker_image_template` with `ABFS=true`, apt registry
@@ -208,7 +211,8 @@ is labeled `horizon-sdv.io/expose: "true"` on **workloads-android**. After that 
 
 1. Open **workloads-android** → **Workflow Templates**.
 2. `abfs-builder-runtime-image` → **Configure & submit** (same generic parameter form as
-   `aaos-builder-runtime-image`; no portal image rebuild).
+   `aaos-builder-runtime-image`; no portal image rebuild). `abfs-builder-runtime-image-delete`
+   asks only for `imageTag`.
 3. Review the form (defaults come from the WorkflowTemplate):
    - `NO_PUSH`: default `true` (build only, same as Jenkins). Set `false` to push.
    - `templateFlavor`: `ubuntu` (tag `argowf-latest`) or `cos` (tag `argowf-cos-latest`).
