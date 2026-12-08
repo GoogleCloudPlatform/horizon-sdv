@@ -28,6 +28,8 @@ metadata:
     horizon-sdv.io/module: remotive-topology
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Overwrites the shared Remotive builder image."
 spec:
   entrypoint: build
   archiveLogs: true

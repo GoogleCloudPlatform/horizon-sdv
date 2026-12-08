@@ -40,6 +40,8 @@ spec:
   cloudProject: ""
   cloudRegion: ""
   cloudZone: ""
+  # gcloud for the image-delete step. Pinned tag
+  cloudSdkImage: gcr.io/google.com/cloudsdktool/cloud-sdk:461.0.0
   # Same registry path as Jenkins ABFS Docker Image Template (CasC ABFS_BUILD_DOCKER_ARTIFACT_PATH_NAME).
   dockerArtifactPathName: horizon-sdv/aaos-abfs-builder
   # Same meaning as Jenkins NO_PUSH. Default true: build only, do not push.
