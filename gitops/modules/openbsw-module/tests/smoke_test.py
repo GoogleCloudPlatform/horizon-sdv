@@ -556,6 +556,8 @@ def check_mtk(templates, creds):
     for needle in ("mtk_connect.sh --delete", "MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES=true", "sudo --preserve-env="):
         if needle not in delete["args"][0]:
             fail(f"openbsw-delete-mtkc-testbench delete script is missing {needle!r}")
+    if "An online testbench is left in place" in delete["args"][0]:
+        fail("openbsw-delete-mtkc-testbench must not report every run as an online testbench left in place")
     check_mtk_secret("openbsw-delete-mtkc-testbench", delete)
 
     none = docs(run(["helm", "template", str(WORKFLOW_CHART), "--set", "cloud.project=p1", *PIPELINE_REPO_SET]))

@@ -25,9 +25,9 @@
  # 2. It sets up axios with a base URL and authentication credentials
  #    from the environment.
  # 3. removeAgent:
- #    - Sends a GET request to retrieve agents with a specific registration.
- #    - If exactly one agent is found, it sends a DELETE request to remove
- #      that agent.
+ #    - With MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES, deletes the named testbench
+ #      only when that record is a testbench and the portal would show it offline.
+ #    - Otherwise deletes the single agent for the current registration.
  #
  #############################################################################
  */
@@ -59,27 +59,115 @@ function envFlagTrue(name) {
 }
 
 /**
+ * Resource type, when MTK Connect sends one. The portal's testbench is the agent record,
+ * so "agent" and "testbench" are the same kind of resource.
+ */
+function resourceType(agent) {
+  const raw = agent.type ?? agent.kind ?? agent.resourceType ?? agent.resource_type;
+  if (raw == null || raw === '') {
+    return '';
+  }
+  if (typeof raw === 'object') {
+    return String(raw.name || raw.id || '').toLowerCase();
+  }
+  return String(raw).toLowerCase();
+}
+
+/** True when this record is a testbench, not some other resource that happens to share the name. */
+function isTestbench(agent) {
+  const type = resourceType(agent);
+  if (type) {
+    return type === 'testbench' || type === 'agent';
+  }
+  // Records created for a testbench always carry the agent registration. A name match
+  // without one is not a testbench and must not be deleted.
+  const registration = agent.registration;
+  if (typeof registration === 'string') {
+    return registration.length > 0;
+  }
+  return Boolean(registration && (registration.name || registration.id));
+}
+
+/**
+ * True when the portal shows the testbench as online.
+ * `online` alone is the websocket flag and stays true after a Jenkins agent has stopped,
+ * until MTK Connect drops the dead websocket. The portal shows that testbench as offline
+ * once `healthy` is false. A missing `healthy` or `online` does not count as offline.
+ */
+function isOnline(agent) {
+  if (typeof agent.online !== 'boolean') {
+    return true;
+  }
+  if (agent.online !== true || agent.connected === false) {
+    return false;
+  }
+  if (agent.healthy === false) {
+    return false;
+  }
+  const status = typeof agent.status === 'string' ? agent.status.toLowerCase() : '';
+  const state = typeof agent.state === 'string' ? agent.state.toLowerCase() : '';
+  return status !== 'offline' && status !== 'disconnected' && state !== 'offline' && state !== 'disconnected';
+}
+
+/** The one-record read has the live online and healthy flags. The list row can be stale. */
+async function readAgent(id) {
+  const response = await axios.get(`/api/v1/agents/${id}`);
+  if (response.status !== 200 || !response.data) {
+    throw new Error(`reading agent ${id} failed: HTTP ${response.status}`);
+  }
+  const body = response.data;
+  if (Array.isArray(body.data)) {
+    return body.data[0] || body;
+  }
+  if (body.data && typeof body.data === 'object') {
+    return body.data;
+  }
+  return body;
+}
+
+/**
  * Remove MTK Connect agent based on registration and offline testbenches.
  */
 async function removeAgent() {
 
   if (envFlagTrue('MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES')) {
-    let response = await axios.get('/api/v1/agents');
+    const name = MTK_CONNECT_TESTBENCH || '';
+    if (!name) {
+      console.log('No testbench name given, nothing to delete.');
+      return;
+    }
 
-    if (response.status === 200) {
-      for (let testbench of response.data.data) {
-        if (testbench.online === true) {
-          console.log(`${testbench.name}: ${testbench.id} is online, skip.`);
-        } else {
-          if (testbench.name === MTK_CONNECT_TESTBENCH) {
-            console.log(`${testbench.name}: ${testbench.id} is offline, delete.`);
-            await axios.delete(`/api/v1/agents/${testbench.id}`);
-            break;
-          }
-        }
+    const response = await axios.get('/api/v1/agents', {params: {q: JSON.stringify({name})}});
+    if (response.status !== 200) {
+      throw new Error(`listing agents failed: HTTP ${response.status}`);
+    }
+    const page = Array.isArray(response.data && response.data.data) ? response.data.data : [];
+    const matches = page.filter((agent) => agent && agent.name === name);
+    if (matches.length === 0) {
+      console.log(`No MTK Connect resource named ${name}, nothing to delete.`);
+      return;
+    }
+
+    for (const listed of matches) {
+      let agent;
+      try {
+        agent = await readAgent(listed.id);
+      } catch (err) {
+        console.log(`${name}: ${listed.id} detail read failed (${err.message}), not deleted.`);
+        continue;
       }
-    } else {
-      console.log(`error ${response.status}`);
+      const type = resourceType(agent);
+      if (!isTestbench(agent)) {
+        console.log(`${name}: ${agent.id} is a ${type || 'non-testbench resource'}, not a testbench, not deleted.`);
+        continue;
+      }
+      if (isOnline(agent)) {
+        console.log(`${name}: ${agent.id} is a testbench and is online (online=${agent.online}, healthy=${agent.healthy}), not deleted.`);
+        continue;
+      }
+      console.log(`${name}: ${agent.id} is an offline testbench, delete.`);
+      await axios.delete(`/api/v1/agents/${agent.id}`);
+      console.log(`${name}: ${agent.id} deleted.`);
     }
   } else {
     const registration = MTK_CONNECT_REGISTRATION || fs.readFileSync('/usr/src/config/registration.name', 'utf-8');
