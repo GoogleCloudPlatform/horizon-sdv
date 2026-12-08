@@ -114,7 +114,10 @@ func FilestoreInstance(namespace, projectID string, v smv1.VolumeSpec) *unstruct
 	if tier == "" {
 		tier = "ZONAL"
 	}
+	// FilestoreInstance does not take the project from the project-id annotation: without projectRef, Config
+	// Connector uses the namespace name as the project.
 	u.Object["spec"] = map[string]interface{}{
+		"projectRef": map[string]interface{}{"external": projectID},
 		"resourceID": InstanceID(v),
 		"location":   v.Zone,
 		"tier":       tier,
@@ -164,6 +167,20 @@ func InstanceReady(u *unstructured.Unstructured) bool {
 		}
 	}
 	return false
+}
+
+// InstanceNotReady returns the reason and message of a KCC Ready condition that is False, or empty strings.
+func InstanceNotReady(u *unstructured.Unstructured) (string, string) {
+	conds, _, _ := unstructured.NestedSlice(u.Object, "status", "conditions")
+	for _, c := range conds {
+		m, _ := c.(map[string]interface{})
+		if m["type"] == "Ready" && m["status"] == "False" {
+			reason, _ := m["reason"].(string)
+			msg, _ := m["message"].(string)
+			return reason, msg
+		}
+	}
+	return "", ""
 }
 
 // InstanceIP returns the first IPv4 address KCC reports for the instance. Field placement differs between

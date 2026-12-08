@@ -496,6 +496,7 @@ metadata:
     cnrm.cloud.google.com/project-id: "<projectID>"
     cnrm.cloud.google.com/deletion-policy: abandon
 spec:
+  projectRef: { external: "<projectID>" }  # required: FilestoreInstance ignores the project-id annotation (TAA-2522)
   resourceID: sdv-storage-mirror           # or volume.existingInstance (adopt a CSI-created pvc-<uid>)
   location: <config.zone>                  # zonal tier, like sdv-mirror-zonal-rwx
   tier: ZONAL

@@ -33,6 +33,13 @@ func TestFilestoreInstanceAbandonAndShape(t *testing.T) {
 	if id, _, _ := unstructured.NestedString(u.Object, "spec", "resourceID"); id != "sdv-storage-mirror" {
 		t.Fatalf("resourceID %q", id)
 	}
+	if p, _, _ := unstructured.NestedString(u.Object, "spec", "projectRef", "external"); p != "proj" {
+		t.Fatalf("projectRef.external %q: without it Config Connector uses the namespace name as the project", p)
+	}
+	nets, _, _ := unstructured.NestedSlice(u.Object, "spec", "networks")
+	if ref := nets[0].(map[string]interface{})["networkRef"].(map[string]interface{})["external"]; ref != "projects/proj/global/networks/sdv-network" {
+		t.Fatalf("networkRef.external %v", ref)
+	}
 	if InstanceCapacityGb(u) != 2048 {
 		t.Fatal("capacity")
 	}
@@ -51,6 +58,13 @@ func TestInstanceIPAndReady(t *testing.T) {
 	u := FilestoreInstance("horizon", "proj", spec)
 	if InstanceIP(u) != "" || InstanceReady(u) {
 		t.Fatal("fresh instance has no IP and is not ready")
+	}
+	if r, m := InstanceNotReady(u); r != "" || m != "" {
+		t.Fatalf("no Ready condition yet: %q %q", r, m)
+	}
+	_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": "False", "reason": "UpdateFailed", "message": "403 Cloud Filestore API has not been used in project horizon"}}, "status", "conditions")
+	if r, m := InstanceNotReady(u); r != "UpdateFailed" || m == "" {
+		t.Fatalf("not ready reason %q message %q", r, m)
 	}
 	_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}, "status", "conditions")
 	_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"ipAddresses": []interface{}{"10.1.2.3"}}}, "status", "observedState", "networks")

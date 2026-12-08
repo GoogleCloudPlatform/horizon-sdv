@@ -175,9 +175,13 @@ repo mirror.
 
 ## Debugging
 
+Namespaces carry the environment prefix (`<prefix>horizon`, `<prefix>workflows`); it is empty in the main environment.
+If the volume stays in `Provisioning`, the `VolumeReady` condition shows Config Connector's reason and message; the
+`FilestoreInstance` itself has the full error.
+
 ```bash
 kubectl get storagemirrorconfig default -n horizon -o yaml
 kubectl get storagemirrors -n horizon
 kubectl get workflows -n workflows -l horizon-sdv.io/module=storage-mirror
-kubectl get filestoreinstance storage-mirror -n horizon
+kubectl describe filestoreinstance storage-mirror -n horizon
 ```

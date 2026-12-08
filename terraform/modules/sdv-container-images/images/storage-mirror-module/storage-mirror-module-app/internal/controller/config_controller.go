@@ -130,7 +130,7 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, r.writeStatus(ctx, &cfg, st)
 	}
 
-	var ip string
+	var ip, kccReason, kccMsg string
 	if r.TestNFS != nil {
 		ip = r.TestNFS.Server
 		st.Volume.InstanceName = "test-nfs"
@@ -149,11 +149,16 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		st.Volume.CapacityGb = volume.InstanceCapacityGb(inst)
 		if !volume.InstanceReady(inst) {
 			ip = ""
+			kccReason, kccMsg = volume.InstanceNotReady(inst)
 		}
 	}
 	if ip == "" {
 		st.Volume.Phase = "Provisioning"
-		cond(&st, "VolumeReady", metav1.ConditionFalse, "Provisioning", "waiting for Config Connector to report the Filestore instance Ready with an IP", cfg.Generation)
+		if kccReason != "" || kccMsg != "" {
+			cond(&st, "VolumeReady", metav1.ConditionFalse, "InstanceNotReady", fmt.Sprintf("Config Connector reports the Filestore instance not Ready (%s): %s", kccReason, kccMsg), cfg.Generation)
+		} else {
+			cond(&st, "VolumeReady", metav1.ConditionFalse, "Provisioning", "waiting for Config Connector to report the Filestore instance Ready with an IP", cfg.Generation)
+		}
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, r.writeStatus(ctx, &cfg, st)
 	}
 	st.Volume.Phase = "Ready"

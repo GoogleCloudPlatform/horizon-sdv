@@ -190,12 +190,12 @@ wave 2 and no finalizer (`CH/templates/storagemirrorconfig.yaml:15-66`).
 | `shareName` | string | `mirror` | | file share name (`CTL/internal/volume/volume.go:68-74`) |
 | `allowDestroy` | bool | false | | Git half of the volume destroy (`CTL/internal/api/volume.go:70-73`) |
 
-The capacity CEL rule is the same rule as `ValidateCapacity` (`CTL/internal/volume/volume.go:273-291`).
+The capacity CEL rule is the same rule as `ValidateCapacity` (`CTL/internal/volume/volume.go:290-308`).
 **Verified by test** `TestConfigCEL` (10000, 10496, 11000 rejected; 12800 accepted) and `TestValidateCapacity`.
 
 `spec.layout` (`CTL/api/v1alpha1/types.go:103-113`), whole object immutable (`self == oldSelf`): `rootSubdir` (default
 `horizon-mirrors`, pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`, so a single path component). The controller uses it as
-the catalog root key (`CTL/internal/controller/config_controller.go:341-348`); mirror-agent derives the same key as the
+the catalog root key (`CTL/internal/controller/config_controller.go:346-353`); mirror-agent derives the same key as the
 basename of the root directory (`AGT/internal/catalog/catalog.go:56-57`). The pod mount path is not a CRD field; it is
 the chart value `mirror.layout.mountPath` rendered into the WorkflowTemplates
 (`CH/templates/application-argo-workflows.yaml:48`). **Verified by test** `TestConfigCEL` (`a/b` rejected).
@@ -230,19 +230,19 @@ The Argo semaphore value (`mirror.concurrency.maxParallelSyncs`) is a chart valu
 Status (`CTL/api/v1alpha1/types.go:236-266`): `observedGeneration`, `volume.{phase, instanceName, ip, capacityGb,
 usedBytes, availableBytes, usageReportedAt}`, `volumeInitRequestId`, `volumeInitRequestedAt`, `conditions`.
 
-Conditions set by the controller (`CTL/internal/controller/config_controller.go:110-217`,
-`CTL/internal/controller/config_controller.go:267-297`):
+Conditions set by the controller (`CTL/internal/controller/config_controller.go:110-222`,
+`CTL/internal/controller/config_controller.go:272-302`):
 
 | Type | Status / Reason |
 |---|---|
-| `VolumeReady` | `True/Ready`; `False/Provisioning`, `False/InstanceError`, `False/Destroyed` |
+| `VolumeReady` | `True/Ready`; `False/Provisioning`, `False/InstanceNotReady` (Config Connector reports `Ready=False`; its reason and message are copied), `False/InstanceError`, `False/Destroyed` |
 | `ConsumersReady` | `True/Bound`; `False/JenkinsClaimConflict`, `False/Error` |
 | `ResizeAccepted` | `True/Steady`, `True/Resizing`, `False/ResizeRejected` |
 | `VolumeInitialized` | `True/CatalogReported`; `False/Pending` |
 | `SchedulesValid` | `True/Valid`; `False/InvalidSchedule` (a cron that does not parse or never fires, unknown time zone) |
 
 `status.volume.phase` values: `Provisioning`, `Ready`, `Destroyed` (`CTL/internal/controller/config_controller.go:128`,
-`CTL/internal/controller/config_controller.go:155-158`).
+`CTL/internal/controller/config_controller.go:156-163`).
 
 ### 4.2 StorageMirror (`smir`)
 
@@ -299,7 +299,7 @@ Labels and annotations used on CRs, Workflows and Secrets:
 | `storagemirror.horizon-sdv.io/mirror` | Workflows | `CTL/api/v1alpha1/types.go:56` |
 | `storagemirror.horizon-sdv.io/request-id` | Workflows | `CTL/api/v1alpha1/types.go:57` |
 | `storagemirror.horizon-sdv.io/kind` | StorageMirror (`repo`/`git`) | `CTL/api/v1alpha1/types.go:58`, `CTL/internal/api/mirrors.go:246` |
-| `storagemirror.horizon-sdv.io/access` | PVs (`rw`/`ro`) | `CTL/api/v1alpha1/types.go:59`, `CTL/internal/volume/volume.go:203` |
+| `storagemirror.horizon-sdv.io/access` | PVs (`rw`/`ro`) | `CTL/api/v1alpha1/types.go:59`, `CTL/internal/volume/volume.go:220` |
 | `storagemirror.horizon-sdv.io/sync-requested-at`, `sync-request-id`, `sync-requested-by`, `submitted-from` | StorageMirror annotations (sync or create request) | `CTL/api/v1alpha1/types.go:49`, `CTL/internal/controller/mirror_controller.go:45-56` |
 | `storagemirror.horizon-sdv.io/created-by` | StorageMirror annotation | `CTL/api/v1alpha1/types.go:53` |
 | `storagemirror.horizon-sdv.io/delete-request-id`, `delete-requested-by` | StorageMirror annotations (purge run ID and submitter) | `CTL/api/v1alpha1/types.go:50-52` |
@@ -496,27 +496,32 @@ Watches `StorageMirrorConfig`, module Workflows without a `mirror` label (volume
 (unless the test driver is active) and the API wake channel (`CTL/internal/controller/config_controller.go:84-107`).
 Only the object named `default` is reconciled (`CTL/internal/controller/config_controller.go:110-114`).
 
-Reconcile (`CTL/internal/controller/config_controller.go:110-182`):
+Reconcile (`CTL/internal/controller/config_controller.go:110-187`):
 
 1. Annotation `volume-destroyed=true`: `volume.phase=Destroyed`, `VolumeReady=False/Destroyed`, stop.
-2. Ensure the FilestoreInstance (below). Without `Ready=True` and an IP: `Provisioning`, requeue in 30 s.
+2. Ensure the FilestoreInstance (below). Without `Ready=True` and an IP: `Provisioning`, requeue in 30 s. When Config
+   Connector reports `Ready=False`, `VolumeReady` is `False/InstanceNotReady` with its reason and message
+   (`CTL/internal/controller/config_controller.go:150-163`, `CTL/internal/volume/volume.go:172-184`); otherwise
+   `False/Provisioning`.
 3. Ensure consumers: static PVs and claims (below).
 4. Catalog: volume-init and usage (section 5.8).
 5. Requeue after 1 minute while `VolumeInitialized` is not True, else after 5 minutes.
 
-`ensureInstance` (`CTL/internal/controller/config_controller.go:184-217`): `ValidateCapacity`
-(`CTL/internal/volume/volume.go:273-291`: 1024..102400; below 10240 a multiple of 256 and at most 9984; from 10240 a
+`ensureInstance` (`CTL/internal/controller/config_controller.go:189-222`): `ValidateCapacity`
+(`CTL/internal/volume/volume.go:290-308`: 1024..102400; below 10240 a multiple of 256 and at most 9984; from 10240 a
 multiple of 2560). Missing instance → create. Larger `capacityGb` → update `spec.fileShares[0].capacityGb`
 (`ResizeAccepted=True/Resizing`); smaller → `ResizeRejected`, no update.
 
-FilestoreInstance object (`CTL/internal/volume/volume.go:95-125`): `filestore.cnrm.cloud.google.com/v1beta1`, name
+FilestoreInstance object (`CTL/internal/volume/volume.go:95-128`): `filestore.cnrm.cloud.google.com/v1beta1`, name
 `storage-mirror` in the controller namespace, annotations `cnrm.cloud.google.com/project-id` and
-`cnrm.cloud.google.com/deletion-policy: abandon`, spec `resourceID`, `location=zone`, `tier`,
+`cnrm.cloud.google.com/deletion-policy: abandon`, spec `projectRef.external=<GOOGLE_CLOUD_PROJECT>`, `resourceID`, `location=zone`, `tier`,
 `fileShares[{name, capacityGb}]`, `networks[{networkRef.external, modes:[MODE_IPV4], reservedIpRange?}]`. The IP is read
 from the first `ipAddresses` entry under `status.observedState.networks`, `status.networks` or `spec.networks`
-(`CTL/internal/volume/volume.go:169-190`). **Verified by test** `TestFilestoreInstanceAbandonAndShape`,
-`TestInstanceIPAndReady`, `TestConfigReconcileCreatesInstanceThenClaims`. Against real Config Connector: **not verified
-at runtime**.
+(`CTL/internal/volume/volume.go:186-207`). **Verified by test** `TestFilestoreInstanceAbandonAndShape`,
+`TestInstanceIPAndReady`, `TestConfigReconcileCreatesInstanceThenClaims` (also asserts `projectRef` and the
+`InstanceNotReady` condition). `FilestoreInstance` does not take the project from the `project-id` annotation: without
+`spec.projectRef` Config Connector used the namespace name (`horizon`) as the project and failed with a 403 on SBX
+(TAA-2522); `projectRef` fixes this. Against real Config Connector beyond that: **not verified at runtime**.
 
 Consumers (`CTL/internal/volume/volume.go:76-93`):
 
@@ -526,24 +531,24 @@ Consumers (`CTL/internal/volume/volume.go:76-93`):
 | `storage-mirror-workflows-ro` | `workflows/storage-mirror-ro` | ROX, CSI `readOnly` | always |
 | `storage-mirror-jenkins` | `jenkins/sdv-mirror-filestore-pvc` | ROX if `jenkins.readOnly`, else RWX | `jenkins.enabled` |
 
-PV (`CTL/internal/volume/volume.go:192-221`): capacity `<capacityGb>Gi`, reclaim `Retain`, storage class
+PV (`CTL/internal/volume/volume.go:209-238`): capacity `<capacityGb>Gi`, reclaim `Retain`, storage class
 `storage-mirror-static` (binding key, no provisioner), pre-bound `claimRef`, CSI driver `filestore.csi.storage.gke.io`,
 volume handle `modeInstance/<zone>/<instance>/<share>`, attributes `ip`, `volume=<share>`. Claim
-(`CTL/internal/volume/volume.go:244-266`): same class, `volumeName` = PV, request `ClaimRequestGb` (1024 GiB) whatever
+(`CTL/internal/volume/volume.go:261-283`): same class, `volumeName` = PV, request `ClaimRequestGb` (1024 GiB) whatever
 the share size, module label. The claims bind statically by `volumeName`, so the request is only a lower bound for
 binding; Kubernetes does not resize statically bound claims, so only the PV follows a resize
 (`CTL/internal/volume/volume.go:40-43`).
 
-`ensureConsumers` (`CTL/internal/controller/config_controller.go:219-246`): an existing claim without the module label
+`ensureConsumers` (`CTL/internal/controller/config_controller.go:224-251`): an existing claim without the module label
 is reported as a conflict (`ConsumersReady=False/JenkinsClaimConflict`) and left untouched; an existing PV without the
-module label is an error; an existing PV gets its capacity updated (`CTL/internal/controller/config_controller.go:248-265`);
+module label is an error; an existing PV gets its capacity updated (`CTL/internal/controller/config_controller.go:253-270`);
 claims are created only when missing. **Verified by test** `TestConsumersAndPV` (claim request fixed at 1Ti while the PV
 is 20Ti), `TestConfigReconcileCreatesInstanceThenClaims` (foreign Jenkins claim untouched); kind scenarios `Jenkins claim
 sdv-mirror-filestore-pvc is Bound`, `Jenkins PV is read-only`.
 
 Test volume driver: with `TEST_NFS_SERVER` set, no FilestoreInstance is created or watched, `instanceName=test-nfs`,
 and PVs use an `nfs:` source (`CTL/internal/controller/config_controller.go:134-139`,
-`CTL/internal/controller/config_controller.go:232-235`, `CTL/internal/volume/volume.go:223-242`). The chart never sets
+`CTL/internal/controller/config_controller.go:237-240`, `CTL/internal/volume/volume.go:240-259`). The chart never sets
 it (`CH/templates/deployment.yaml:57-79`). **Verified by test** `TestConfigReconcileTestNFSDriver`; used by both harness
 modes.
 
@@ -557,7 +562,7 @@ directory has no CR (optionally limited to given names), skipping `git` entries 
 becomes 0, the default); annotations `imported-status=<status>`, `created-by`,
 `imported-by=<source>` (`CTL/internal/controller/import.go:46-73`). Called by `POST /api/v1/import` (source
 `api:<user>`) and by the ConfigReconciler when `adoptExisting` is true (source `adoptExisting`,
-`CTL/internal/controller/config_controller.go:288-295`). Imported mirrors are never created automatically (section 5.3).
+`CTL/internal/controller/config_controller.go:293-300`). Imported mirrors are never created automatically (section 5.3).
 
 **Verified by test** `TestImportCreatesRetainCRs`, `TestImportedUninitializedWaitsForSync`; kind `import brings it back
 under management`.
@@ -570,7 +575,7 @@ The agent is the only writer of `metadata.yaml` (section 6). The controller keep
 `POST /internal/v1/catalog` after the YAML parses with the configured root key (`CTL/internal/api/volume.go:182-209`).
 
 While the ConfigMap does not exist, `VolumeInitialized=False/Pending` and `maybeVolumeInit`
-(`CTL/internal/controller/config_controller.go:299-339`) dispatches `storage-mirror-volume-init` with submitter
+(`CTL/internal/controller/config_controller.go:304-344`) dispatches `storage-mirror-volume-init` with submitter
 `storage-mirror-module` unless a volume-init run is active or the last request is younger than 2 minutes (no Workflow
 with its ID seen) or 15 minutes (Workflow seen) (`CTL/internal/controller/config_controller.go:49-55`). When the
 ConfigMap exists: `VolumeInitialized=True/CatalogReported`; `usage.json` sets `status.volume.usedBytes`,
@@ -1454,7 +1459,9 @@ horizon-mirrors:
 ### 16.4 Not verified at runtime
 
 - Real Filestore through Config Connector (instance creation, resize, IP field, `abandon`, `existingInstance`
-  acquisition) and the Filestore CSI static PVs.
+  acquisition) and the Filestore CSI static PVs. The first SBX run (TAA-2522) found the missing `spec.projectRef`, now
+  set; creation with it is still to be confirmed on SBX. The kind and API-server harness modes replace Filestore with a
+  test NFS server (`TEST_NFS_SERVER`), so they do not exercise Config Connector.
 - StorageBucket acquisition of the existing `{project}-aaos` and `{project}-openbsw` buckets and the Terraform
   `removed` blocks.
 - Module enable and disable through Module Manager and Argo CD, including `Delete=false` on CRDs and the survival of

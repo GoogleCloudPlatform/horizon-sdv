@@ -307,11 +307,28 @@ func TestConfigReconcileCreatesInstanceThenClaims(t *testing.T) {
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: volume.FilestoreInstanceName}, fs); err != nil {
 		t.Fatalf("instance: %v", err)
 	}
+	if p, _, _ := unstructured.NestedString(fs.Object, "spec", "projectRef", "external"); p != "proj" {
+		t.Fatalf("projectRef.external %q", p)
+	}
 	var pvs corev1.PersistentVolumeList
 	_ = c.List(context.Background(), &pvs)
 	if len(pvs.Items) != 0 {
 		t.Fatal("no PVs before the instance is ready")
 	}
+	_ = unstructured.SetNestedSlice(fs.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": "False", "reason": "UpdateFailed", "message": "googleapi: Error 403: Cloud Filestore API has not been used in project horizon"}}, "status", "conditions")
+	if err := c.Update(context.Background(), fs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	var pending smv1.StorageMirrorConfig
+	_ = c.Get(context.Background(), req.NamespacedName, &pending)
+	vr := meta.FindStatusCondition(pending.Status.Conditions, "VolumeReady")
+	if pending.Status.Volume.Phase != "Provisioning" || vr == nil || vr.Reason != "InstanceNotReady" || !strings.Contains(vr.Message, "UpdateFailed") || !strings.Contains(vr.Message, "Error 403") {
+		t.Fatalf("Config Connector error must reach VolumeReady: phase %q condition %+v", pending.Status.Volume.Phase, vr)
+	}
+	_ = c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: volume.FilestoreInstanceName}, fs)
 	_ = unstructured.SetNestedSlice(fs.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}, "status", "conditions")
 	_ = unstructured.SetNestedSlice(fs.Object, []interface{}{map[string]interface{}{"ipAddresses": []interface{}{"10.9.9.9"}}}, "status", "observedState", "networks")
 	if err := c.Update(context.Background(), fs); err != nil {
