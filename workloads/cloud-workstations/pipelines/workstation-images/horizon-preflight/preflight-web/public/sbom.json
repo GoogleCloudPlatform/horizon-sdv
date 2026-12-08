@@ -38,6 +38,31 @@
       "name": "Unsplash License",
       "url": "https://unsplash.com/license",
       "local_text": "/licenses/Unsplash.txt"
+    },
+    "MPL-2.0": {
+      "name": "Mozilla Public License 2.0",
+      "url": "https://spdx.org/licenses/MPL-2.0.txt",
+      "local_text": "/licenses/MPL-2.0.txt"
+    },
+    "BSD-3-Clause": {
+      "name": "BSD 3-Clause \"New\" or \"Revised\" License",
+      "url": "https://spdx.org/licenses/BSD-3-Clause.txt",
+      "local_text": "/licenses/BSD-3-Clause.txt"
+    },
+    "BSD-3-Clause-Clear": {
+      "name": "BSD 3-Clause Clear License",
+      "url": "https://spdx.org/licenses/BSD-3-Clause-Clear.txt",
+      "local_text": "/licenses/BSD-3-Clause-Clear.txt"
+    },
+    "LGPL-3.0-or-later": {
+      "name": "GNU Lesser General Public License v3.0 or later",
+      "url": "https://spdx.org/licenses/LGPL-3.0-or-later.txt",
+      "local_text": "/licenses/LGPL-3.0-or-later.txt"
+    },
+    "GPL-2.0-or-later": {
+      "name": "GNU General Public License v2.0 or later",
+      "url": "https://spdx.org/licenses/GPL-2.0-or-later.txt",
+      "local_text": "/licenses/GPL-2.0-only.txt"
     }
   },
   "components": [
@@ -87,15 +112,6 @@
       "repository": "https://github.com/nginx/nginx"
     },
     {
-      "name": "GNOME Shell",
-      "version": "46.0",
-      "group": "Workstation Core",
-      "license_id": "GPL-2.0-only",
-      "supplier": "The GNOME Project",
-      "url": "https://www.gnome.org/",
-      "repository": "https://gitlab.gnome.org/GNOME/gnome-shell"
-    },
-    {
       "name": "Ubuntu",
       "version": "24.04.4 (Noble)",
       "group": "Workstation Core",
@@ -123,13 +139,108 @@
       "repository": "https://github.com/google/adk-python"
     },
     {
-      "name": "Just Perfection GNOME Extension",
-      "version": "36",
+      "name": "Selkies",
+      "version": "2.2.1",
+      "group": "Remote Desktop Streaming",
+      "license_id": "MPL-2.0",
+      "supplier": "Selkies Project",
+      "url": "https://github.com/selkies-project/selkies",
+      "repository": "https://github.com/selkies-project/selkies"
+    },
+    {
+      "name": "pixelflux",
+      "version": "2.2.3",
+      "group": "Remote Desktop Streaming",
+      "license_id": "MPL-2.0",
+      "supplier": "Selkies Project",
+      "url": "https://github.com/selkies-project/pixelflux",
+      "repository": "https://github.com/selkies-project/pixelflux",
+      "description": "Built from source with PIXELFLUX_ENABLE_GPL=0, so it bundles no libx264 or libx265."
+    },
+    {
+      "name": "pcmflux",
+      "version": "2.2.1",
+      "group": "Remote Desktop Streaming",
+      "license_id": "MPL-2.0",
+      "supplier": "Selkies Project",
+      "url": "https://github.com/selkies-project/pcmflux",
+      "repository": "https://github.com/selkies-project/pcmflux"
+    },
+    {
+      "name": "OpenH264",
+      "version": "2.6",
+      "group": "Streaming Codecs",
+      "license_id": "BSD-2-Clause",
+      "supplier": "Cisco Systems, Inc.",
+      "url": "https://www.openh264.org/",
+      "repository": "https://github.com/cisco/openh264",
+      "description": "Software H.264 encoder bundled in pixelflux; replaces x264 in the GPL-free build."
+    },
+    {
+      "name": "kvazaar",
+      "version": "2.3.2",
+      "group": "Streaming Codecs",
+      "license_id": "BSD-3-Clause",
+      "supplier": "Ultra Video Group",
+      "url": "https://github.com/ultravideo/kvazaar",
+      "repository": "https://github.com/ultravideo/kvazaar",
+      "description": "Software H.265 encoder bundled in pixelflux; replaces x265 in the GPL-free build."
+    },
+    {
+      "name": "libvpx",
+      "version": "1.14.0",
+      "group": "Streaming Codecs",
+      "license_id": "BSD-3-Clause",
+      "supplier": "The WebM Project",
+      "url": "https://www.webmproject.org/",
+      "repository": "https://github.com/webmproject/libvpx"
+    },
+    {
+      "name": "SVT-AV1",
+      "version": "1.7.0",
+      "group": "Streaming Codecs",
+      "license_id": "BSD-3-Clause-Clear",
+      "supplier": "Alliance for Open Media",
+      "url": "https://gitlab.com/AOMediaCodec/SVT-AV1",
+      "repository": "https://gitlab.com/AOMediaCodec/SVT-AV1"
+    },
+    {
+      "name": "dav1d",
+      "version": "1.4.1",
+      "group": "Streaming Codecs",
+      "license_id": "BSD-2-Clause",
+      "supplier": "VideoLAN",
+      "url": "https://code.videolan.org/videolan/dav1d",
+      "repository": "https://code.videolan.org/videolan/dav1d"
+    },
+    {
+      "name": "libde265",
+      "version": "1.0.15",
+      "group": "Streaming Codecs",
+      "license_id": "LGPL-3.0-or-later",
+      "supplier": "struktur AG",
+      "url": "https://github.com/strukturag/libde265",
+      "repository": "https://github.com/strukturag/libde265"
+    },
+    {
+      "name": "x264 (libx264)",
+      "version": "2:0.164.3108+git31e19f9-1",
       "group": "Workstation Core",
-      "license_id": "GPL-3.0-only",
-      "supplier": "Just Perfection",
-      "url": "https://gitlab.gnome.org/jptranslation/just-perfection",
-      "repository": "https://gitlab.gnome.org/jptranslation/just-perfection.git"
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "VideoLAN",
+      "url": "https://www.videolan.org/developers/x264.html",
+      "repository": "https://code.videolan.org/videolan/x264",
+      "description": "Ubuntu package pulled in by libavcodec60 for KDE. Not used by Selkies or pixelflux. Removing it breaks KDE Plasma. Pending license review (TAA-2415)."
+    },
+    {
+      "name": "x265 (libx265)",
+      "version": "3.5-2build1",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "MulticoreWare, Inc.",
+      "url": "https://www.videolan.org/developers/x265.html",
+      "repository": "https://code.videolan.org/videolan/x265",
+      "description": "Ubuntu package pulled in by libavcodec60 for KDE. Not used by Selkies or pixelflux. Removing it breaks KDE Plasma. Pending license review (TAA-2415)."
     }
   ]
 }

@@ -66,9 +66,12 @@ ARG PIXELFLUX_TARBALL_SHA256=99e615711093dbc6f2744fb9445a7db76f92da37e57371aa6c6
 # Ubuntu Noble does not package kvazaar 2.3.2, the first release pixelflux accepts.
 ARG KVAZAAR_VERSION=2.3.2
 ARG KVAZAAR_COMMIT=6040962bed5cc68c5ad01234c38c08b8b2822068
-# pixelflux needs Rust 1.89 or newer.
+# pixelflux needs Rust 1.89 or newer, using recent stable at the time of implementing this file.
+# checksum is read from the official manifest available at the url:
+# https://static.rust-lang.org/dist/channel-rust-<version>.toml
+# by lookup into pkg.rust.target.x86_64-unknown-linux-gnu hash
 ARG RUST_VERSION=1.89.0
-ARG BUILD_TOOLS="auditwheel==6.8.2 setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0"
+ARG RUST_TARBALL_SHA256=542f517d0624cbee516627221482b166bf0ffe5fd560ec32beb778c01f5c99b6
 # No libx264-dev or libx265-dev on purpose.
 ARG PIXELFLUX_BUILD_PKGS="binutils build-essential ca-certificates clang cmake curl git libclang-dev libdav1d-dev libde265-dev libdrm-dev libgbm-dev libinput-dev libpixman-1-dev libsvtav1enc-dev libudev-dev libvpx-dev libwayland-dev libx11-dev libxext-dev libxfixes-dev libxkbcommon-dev nasm patchelf pkg-config python3-dev python3-venv"
 
@@ -77,16 +80,17 @@ RUN set -eux; \
     apt-get install ${APT_OPTS} ${PIXELFLUX_BUILD_PKGS}; \
     rm -rf /var/lib/apt/lists/*
 
-# rustup-init is checked against the sha256 published beside it.
+# Standalone toolchain, pinned by sha256. rustup-init's URL is unversioned and
+# its checksum is published beside it, so a changed installer would still verify.
 RUN set -eux; \
-    url="https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init"; \
-    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init "${url}"; \
-    sum="$(curl --proto '=https' --tlsv1.2 -fsSL "${url}.sha256")"; \
-    echo "${sum%% *}  /tmp/rustup-init" | sha256sum -c -; \
-    chmod +x /tmp/rustup-init; \
-    /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}"; \
-    rm -f /tmp/rustup-init
-ENV PATH="/root/.cargo/bin:${PATH}"
+    url="https://static.rust-lang.org/dist/rust-${RUST_VERSION}-x86_64-unknown-linux-gnu.tar.gz"; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rust.tar.gz "${url}"; \
+    echo "${RUST_TARBALL_SHA256}  /tmp/rust.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/rust.tar.gz -C /tmp; \
+    "/tmp/rust-${RUST_VERSION}-x86_64-unknown-linux-gnu/install.sh" \
+      --prefix=/usr/local \
+      --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu; \
+    rm -rf /tmp/rust.tar.gz "/tmp/rust-${RUST_VERSION}-x86_64-unknown-linux-gnu"
 
 RUN set -eux; \
     git init -q /tmp/kvazaar; \
@@ -100,6 +104,8 @@ RUN set -eux; \
     ldconfig; \
     rm -rf /tmp/kvazaar
 
+COPY pixelflux-build-requirements.txt /tmp/pixelflux-build-requirements.txt
+
 ENV PIXELFLUX_ENABLE_GPL=0 \
     PKG_CONFIG_PATH="/usr/local/lib/pkgconfig" \
     LD_LIBRARY_PATH="/usr/local/lib"
@@ -110,12 +116,15 @@ RUN set -eux; \
     mkdir /tmp/pixelflux; \
     tar -xzf /tmp/pixelflux.tar.gz -C /tmp/pixelflux --strip-components=1; \
     python3 -m venv /opt/build-venv; \
-    /opt/build-venv/bin/pip install --no-cache-dir ${BUILD_TOOLS}; \
+    /opt/build-venv/bin/pip install --no-cache-dir --no-deps --require-hashes -r /tmp/pixelflux-build-requirements.txt; \
     cd /tmp/pixelflux; \
     cargo fetch --locked --manifest-path pixelflux/Cargo.toml; \
     /opt/build-venv/bin/pip wheel --no-cache-dir --no-deps --no-build-isolation -w /tmp/wheelhouse .; \
     PATH="/opt/build-venv/bin:${PATH}" auditwheel repair -w /wheels /tmp/wheelhouse/pixelflux-*.whl \
-      --exclude libgbm.so.1 --exclude libEGL.so.1 --exclude libxkbcommon.so.0 --exclude libpixman-1.so.0 \
+      --exclude libgbm.so.1 --exclude libEGL.so.1 \
+      --exclude libgobject-2.0.so.0 --exclude libglib-2.0.so.0 --exclude libgmodule-2.0.so.0 \
+      --exclude libffi.so.6 --exclude libffi.so.7 --exclude libffi.so.8 \
+      --exclude libxkbcommon.so.0 --exclude libpixman-1.so.0 \
       --exclude libstdc++.so.6 --exclude libgcc_s.so.1 --exclude libz.so.1 --exclude liblzma.so.5 \
       --exclude libX11.so.6 --exclude libXext.so.6 --exclude libXfixes.so.3 --exclude libxcb.so.1 \
       --exclude libxcb-dri3.so.0 --exclude libxcb-shm.so.0 --exclude libxcb-render.so.0
