@@ -103,7 +103,7 @@ func PerformModuleDisable(ctx context.Context, c client.Client, stateStore State
 	if err := pauseMTKConnectIntegrationForDrain(ctx, c, argocdNamespace, moduleName); err != nil {
 		return fmt.Errorf("perform module disable: %w", err)
 	}
-	if err := DrainMTKConnectModule(ctx, c, moduleName, moduleConfig); err != nil {
+	if err := DrainMTKConnectModule(ctx, c, argocdNamespace, moduleName, moduleConfig); err != nil {
 		if resumeErr := resumeMTKConnectIntegrationAfterFailedDrain(ctx, c, argocdNamespace, moduleName); resumeErr != nil {
 			return fmt.Errorf("perform module disable: drain mtk-connect: %w; resume: %v", err, resumeErr)
 		}

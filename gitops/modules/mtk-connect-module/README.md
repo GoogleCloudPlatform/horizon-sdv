@@ -78,6 +78,7 @@ Notes:
 - Only the `MTKConnectInstance` named by `INSTANCE_NAME` (default `default`) is reconciled, the same one the testbench and device controllers read. Another instance in the namespace is ignored.
 - `spec.keycloak.url` and `spec.server.url` must be in-cluster Service addresses (`<service>.<namespace>.svc` or `.svc.cluster.local`, no user info, query or fragment), because the controller sends the Keycloak admin password and the API key to them. The namespace in `spec.keycloak.url` must be the namespace of `spec.keycloak.adminSecretRef`, and `spec.domain` must be a plain host name. A spec that breaks these rules is reported as `InvalidSpec` and nothing is sent.
 - The controller image reference comes from `config.modules.mtk-connect.containerImage` (see [Module-specific MODULE_CONFIG](../../../docs/architecture/06_interfaces.md#module-specific-module_config)).
+- Testbench namespaces are the chart's top-level `testbenchNamespaceSuffixes` (`workflows`, `jenkins` by default). Module Manager drain reads that list from the operator Application's Helm values.
 
 ## Platform couplings and permissions
 

@@ -179,7 +179,7 @@ function gather_artifacts() {
 
 function run_mtk_start() {
   if [[ -n "${MTK_CONNECT_REGISTRATION:-}" && -n "${MTK_CONNECT_AGENT_CREDENTIALS_B64:-}" ]]; then
-    local dir st svc cfg agent_js regname auth stale installer
+    local dir st svc cfg agent_js regname stale installer authfile
     # Restrict only the credential file. A process-wide umask 077 here would leave
     # Tradefed / gather_artifacts creating mode-600 trees that later Argo steps
     # (uid 1000) cannot read after the artifact loader extracts them as root.
@@ -203,23 +203,26 @@ EOF
     # agent under /opt/mtk-connect-agent and starts it as the systemd service mtk-connect-agent.
     if [[ ! -f "${agent_js}" ]]; then
       echo "[cvd-argo-remote] Installing the MTK Connect host agent" >&2
-      auth="$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["username"]+":"+c["password"], end="")' "${dir}/credentials.json" | base64 -w 0)"
-      # set +e is on for this function, so curl's status has to be checked. A failed
-      # download must not be passed to bash, and the temp file is removed either way.
-      installer="$(mktemp)" || installer=""
-      if [[ -z "${installer}" ]]; then
-        echo "[cvd-argo-remote] could not create a temp file for the MTK Connect agent installer" >&2
+      # Keep AUTH out of /proc/*/cmdline: write it to a 0600 file under ${dir} and read it inside
+      # the root shell. set +e is on, so AUTH build and curl status are checked; ${dir} cleanup
+      # removes these files even if HORIZON_DOMAIN is unset or the script aborts later.
+      : "${HORIZON_DOMAIN:?}"
+      authfile="$(mktemp -p "${dir}" auth.XXXXXX)" || authfile=""
+      installer="$(mktemp -p "${dir}" installer.XXXXXX)" || installer=""
+      if [[ -z "${authfile}" || -z "${installer}" ]]; then
+        echo "[cvd-argo-remote] could not create temp files for the MTK Connect agent installer" >&2
         st=1
-      elif curl -fsSL "https://${HORIZON_DOMAIN:?}/mtk-connect/get-agent?platform=linux" -o "${installer}"; then
-        sudo -n env PATH="${PATH}" AUTH="${auth}" bash "${installer}"
+      elif ! python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); sys.stdout.buffer.write((c["username"]+":"+c["password"]).encode())' "${dir}/credentials.json" | base64 -w 0 >"${authfile}" \
+        || [[ ! -s "${authfile}" ]]; then
+        echo "[cvd-argo-remote] could not build MTK Connect AUTH" >&2
+        st=1
+      elif curl -fsSL "https://${HORIZON_DOMAIN}/mtk-connect/get-agent?platform=linux" -o "${installer}"; then
+        sudo -n env PATH="${PATH}" bash -c 'AUTH="$(<"$1")" bash "$2"' _ "${authfile}" "${installer}"
       else
         echo "[cvd-argo-remote] get-agent download failed" >&2
         st=1
       fi
-      if [[ -n "${installer}" ]]; then
-        rm -f "${installer}"
-      fi
-      unset auth
+      rm -f "${authfile}" "${installer}"
     fi
     if [[ ! -f "${agent_js}" ]]; then
       echo "[cvd-argo-remote] get-agent finished but ${agent_js} was not found" >&2

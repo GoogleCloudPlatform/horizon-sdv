@@ -168,9 +168,10 @@ subjects:
     name: module-manager
     namespace: {{ .Values.namespace }}
 ---
-# mtk-connect disable: DrainMTKConnectModule deletes devices and testbenches in the workflows and
-# jenkins namespaces, then the MTKConnectInstance. List is already covered by module-manager-kcc-drain;
-# delete is not, so the drain returns Forbidden, the module stays enabled, and the operator resumes.
+# mtk-connect disable: DrainMTKConnectModule deletes devices and testbenches in the namespaces from
+# the operator Application's testbenchNamespaceSuffixes (defaults workflows/jenkins), then the
+# MTKConnectInstance. List is already covered by module-manager-kcc-drain; delete is not, so the
+# drain returns Forbidden, the module stays enabled, and the operator resumes.
 # patch on devices and testbenches is for platform teardown without the drain gate only
 # (DrainMTKConnectForPlatformTeardown): after a stage timeout it removes the mtkconnect.horizon-sdv.io
 # finalizers from objects that are already being deleted. A module disable does not patch.

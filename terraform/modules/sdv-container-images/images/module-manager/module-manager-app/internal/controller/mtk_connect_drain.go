@@ -19,9 +19,11 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -34,6 +36,14 @@ import (
 const mtkConnectModuleName = "mtk-connect"
 
 const mtkConnectAPIGroup = "mtkconnect.horizon-sdv.io"
+
+// defaultMTKTestbenchNamespaceSuffixes matches gitops/modules/mtk-connect-module/values.yaml.
+// Used only when the operator Application is missing or its Helm values omit the list.
+var defaultMTKTestbenchNamespaceSuffixes = []string{"workflows", "jenkins"}
+
+func mtkConnectOperatorAppName(moduleName string) string {
+	return "mod-" + moduleName + "-operator"
+}
 
 // mtkDrainPollInterval and mtkDrainStageTimeout are vars so tests can shorten them.
 // Each drain step gets 20 minutes. A module disable removes nothing by force: a timeout fails
@@ -140,11 +150,14 @@ func isMTKStageTimeout(err error) bool {
 	return stderrors.As(err, &timeout)
 }
 
-// DrainMTKConnectModule deletes devices, then testbenches, in the workflows and jenkins namespaces,
-// waits until their finalizers are gone, then deletes the MTKConnectInstance and waits for it.
-// A timeout returns an error and does not remove finalizers. It is a no-op for every other module.
-func DrainMTKConnectModule(ctx context.Context, c client.Client, moduleName, moduleConfig string) error {
-	return drainMTKConnect(ctx, c, moduleName, moduleConfig, false)
+// DrainMTKConnectModule deletes devices, then testbenches, in every testbench namespace this
+// environment uses, waits until their finalizers are gone, then deletes the MTKConnectInstance
+// and waits for it. Namespaces are prefix + each entry of the operator Application's Helm
+// testbenchNamespaceSuffixes (the list the controller watches). Chart defaults apply only when
+// that Application is missing. A timeout or a failure to read the Application returns an error
+// and does not remove finalizers. It is a no-op for every other module.
+func DrainMTKConnectModule(ctx context.Context, c client.Client, argocdNamespace, moduleName, moduleConfig string) error {
+	return drainMTKConnect(ctx, c, argocdNamespace, moduleName, moduleConfig, false)
 }
 
 // DrainMTKConnectForPlatformTeardown is the drain for platform destruction without the drain gate,
@@ -155,18 +168,21 @@ func DrainMTKConnectModule(ctx context.Context, c client.Client, moduleName, mod
 // other owners are left in place. The agents and keys those finalizers stood for live in the
 // MTK Connect database, which goes with the platform. A module disable keeps using
 // DrainMTKConnectModule.
-func DrainMTKConnectForPlatformTeardown(ctx context.Context, c client.Client, moduleName, moduleConfig string) error {
-	return drainMTKConnect(ctx, c, moduleName, moduleConfig, true)
+func DrainMTKConnectForPlatformTeardown(ctx context.Context, c client.Client, argocdNamespace, moduleName, moduleConfig string) error {
+	return drainMTKConnect(ctx, c, argocdNamespace, moduleName, moduleConfig, true)
 }
 
-func drainMTKConnect(ctx context.Context, c client.Client, moduleName, moduleConfig string, bestEffort bool) error {
+func drainMTKConnect(ctx context.Context, c client.Client, argocdNamespace, moduleName, moduleConfig string, bestEffort bool) error {
 	if moduleName != mtkConnectModuleName {
 		return nil
 	}
 	prefix := NamespacePrefixFromModuleConfig(moduleConfig)
+	namespaces, err := mtkDrainNamespaces(ctx, c, argocdNamespace, moduleName, prefix)
+	if err != nil {
+		return err
+	}
 	logger := log.FromContext(ctx).WithName("mtk-connect-drain")
-	for _, suffix := range TestbenchNamespaceSuffixesFromModuleConfig(moduleConfig) {
-		ns := prefix + suffix
+	for _, ns := range namespaces {
 		if err := drainMTKStage(ctx, c, ns, "MTKConnectDevice", bestEffort); err != nil {
 			return err
 		}
@@ -176,6 +192,108 @@ func drainMTKConnect(ctx context.Context, c client.Client, moduleName, moduleCon
 		logger.Info("namespace drained", "namespace", ns)
 	}
 	return drainMTKStage(ctx, c, prefix+"mtk-connect", "MTKConnectInstance", bestEffort)
+}
+
+// mtkDrainNamespaces returns prefix + each testbench namespace suffix for this environment.
+// Exact names only: a HasPrefix scan would also match a sibling environment whose prefix
+// extends this one (for example sbx- matching sbx-2-workflows).
+func mtkDrainNamespaces(ctx context.Context, c client.Client, argocdNamespace, moduleName, prefix string) ([]string, error) {
+	suffixes, err := testbenchNamespaceSuffixesForDrain(ctx, c, argocdNamespace, moduleName)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]struct{}{}
+	for _, suffix := range suffixes {
+		found[prefix+suffix] = struct{}{}
+	}
+	return orderMTKDrainNamespaces(found, prefix), nil
+}
+
+func orderMTKDrainNamespaces(found map[string]struct{}, prefix string) []string {
+	var out []string
+	for _, suffix := range defaultMTKTestbenchNamespaceSuffixes {
+		ns := prefix + suffix
+		if _, ok := found[ns]; ok {
+			out = append(out, ns)
+			delete(found, ns)
+		}
+	}
+	extras := make([]string, 0, len(found))
+	for ns := range found {
+		extras = append(extras, ns)
+	}
+	sort.Strings(extras)
+	return append(out, extras...)
+}
+
+func testbenchNamespaceSuffixesForDrain(ctx context.Context, c client.Client, argocdNamespace, moduleName string) ([]string, error) {
+	suffixes, err := testbenchNamespaceSuffixesFromOperatorApp(ctx, c, argocdNamespace, moduleName)
+	if err != nil {
+		return nil, err
+	}
+	if len(suffixes) > 0 {
+		return suffixes, nil
+	}
+	out := make([]string, len(defaultMTKTestbenchNamespaceSuffixes))
+	copy(out, defaultMTKTestbenchNamespaceSuffixes)
+	return out, nil
+}
+
+// testbenchNamespaceSuffixesFromOperatorApp reads Helm values from the operator Application.
+// NotFound and an empty/absent suffix list mean "use chart defaults" (nil, nil). Any other
+// API or parse error fails the drain so a custom suffix is not skipped while the instance is deleted.
+func testbenchNamespaceSuffixesFromOperatorApp(ctx context.Context, c client.Client, argocdNamespace, moduleName string) ([]string, error) {
+	if strings.TrimSpace(argocdNamespace) == "" || strings.TrimSpace(moduleName) == "" {
+		return nil, nil
+	}
+	app := &unstructured.Unstructured{}
+	app.SetGroupVersionKind(argoCDApplicationGVK)
+	if err := c.Get(ctx, client.ObjectKey{Namespace: argocdNamespace, Name: mtkConnectOperatorAppName(moduleName)}, app); err != nil {
+		if errors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get MTK Connect operator Application %s/%s: %w", argocdNamespace, mtkConnectOperatorAppName(moduleName), err)
+	}
+	values, found, err := unstructured.NestedString(app.Object, "spec", "source", "helm", "values")
+	if err != nil {
+		return nil, fmt.Errorf("read helm values from MTK Connect operator Application: %w", err)
+	}
+	if !found || strings.TrimSpace(values) == "" {
+		return nil, nil
+	}
+	var m map[string]interface{}
+	if err := yaml.Unmarshal([]byte(values), &m); err != nil {
+		return nil, fmt.Errorf("parse operator Application helm values: %w", err)
+	}
+	return stringListFromInterface(m["testbenchNamespaceSuffixes"]), nil
+}
+
+func stringListFromInterface(v interface{}) []string {
+	if v == nil {
+		return nil
+	}
+	switch t := v.(type) {
+	case []interface{}:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			s := strings.TrimSpace(fmt.Sprint(item))
+			if s == "" || s == "<nil>" {
+				continue
+			}
+			out = append(out, s)
+		}
+		return out
+	case []string:
+		out := make([]string, 0, len(t))
+		for _, s := range t {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 func drainMTKStage(ctx context.Context, c client.Client, namespace, kind string, bestEffort bool) error {
@@ -284,9 +402,16 @@ func deleteMTKKind(ctx context.Context, c client.Client, namespace string, gvk s
 func listMTKKind(ctx context.Context, c client.Client, namespace string, gvk schema.GroupVersionKind) ([]unstructured.Unstructured, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{Group: gvk.Group, Version: gvk.Version, Kind: gvk.Kind + "List"})
-	if err := c.List(ctx, list, client.InNamespace(namespace)); err != nil {
+	opts := []client.ListOption{}
+	if namespace != "" {
+		opts = append(opts, client.InNamespace(namespace))
+	}
+	if err := c.List(ctx, list, opts...); err != nil {
 		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
 			return nil, nil
+		}
+		if namespace == "" {
+			return nil, fmt.Errorf("list %s cluster-wide: %w", gvk.Kind, err)
 		}
 		return nil, fmt.Errorf("list %s in namespace %q: %w", gvk.Kind, namespace, err)
 	}

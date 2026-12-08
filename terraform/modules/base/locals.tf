@@ -58,8 +58,8 @@ locals {
     }
     "mtk-connect-module-app" = {
       directory      = "mtk-connect-module"
-      build_version  = "0.3.8"
-      deploy_version = "0.3.8"
+      build_version  = "0.3.9"
+      deploy_version = "0.3.9"
     }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
@@ -132,8 +132,8 @@ locals {
     }
     "module-manager-app" = {
       directory      = "module-manager"
-      build_version  = "0.3.9"
-      deploy_version = "0.3.9"
+      build_version  = "0.3.10"
+      deploy_version = "0.3.10"
     }
     "workflow-namespace-drain-app" = {
       directory      = "workflow-namespace-drain"

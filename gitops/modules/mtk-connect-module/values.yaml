@@ -45,7 +45,7 @@ kubeApiServerCIDRs:
 
 # Namespaces (appended to config.namespacePrefix) where MTKConnectTestbench resources are watched, and the
 # limits the admission policy enforces on them. Kept outside `config` because MODULE_CONFIG replaces the
-# whole `config` map.
+# whole `config` map. Module Manager drain reads this list from the operator Application Helm values.
 testbenchNamespaceSuffixes:
   - workflows
   - jenkins

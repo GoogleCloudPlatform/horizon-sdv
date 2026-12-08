@@ -72,7 +72,7 @@ func TestDrainMTKConnectModuleRemovesObjects(t *testing.T) {
 	dev := mtkObj("MTKConnectDevice", "sbx-workflows", "bench-a-1")
 	inst := mtkObj("MTKConnectInstance", "sbx-mtk-connect", "default")
 	c := fake.NewClientBuilder().WithScheme(mtkTestScheme()).WithObjects(tb, dev, inst).Build()
-	if err := DrainMTKConnectModule(context.Background(), c, "mtk-connect", "namespacePrefix: sbx-\n"); err != nil {
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, "mtk-connect", "namespacePrefix: sbx-\n"); err != nil {
 		t.Fatal(err)
 	}
 	checks := []struct {
@@ -97,7 +97,7 @@ func TestDrainMTKConnectModuleTimesOutAndLeavesTheFinalizer(t *testing.T) {
 	withFastMTKDrain(t)
 	tb := mtkObj("MTKConnectTestbench", "workflows", "bench-a", "mtkconnect.horizon-sdv.io/agent-cleanup")
 	c := fake.NewClientBuilder().WithScheme(mtkTestScheme()).WithObjects(tb).Build()
-	err := DrainMTKConnectModule(context.Background(), c, "mtk-connect", "")
+	err := DrainMTKConnectModule(context.Background(), c, testArgoNS, "mtk-connect", "")
 	if err == nil {
 		t.Fatal("expected a timeout")
 	}
@@ -114,7 +114,7 @@ func TestDrainMTKConnectModuleTimesOutAndLeavesTheFinalizer(t *testing.T) {
 func TestDrainMTKConnectModuleIgnoresOtherModules(t *testing.T) {
 	tb := mtkObj("MTKConnectTestbench", "workflows", "bench-a")
 	c := fake.NewClientBuilder().WithScheme(mtkTestScheme()).WithObjects(tb).Build()
-	if err := DrainMTKConnectModule(context.Background(), c, "sample", ""); err != nil {
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, "sample", ""); err != nil {
 		t.Fatal(err)
 	}
 	got := &unstructured.Unstructured{}
@@ -179,6 +179,30 @@ func mtkApp(name string) *unstructured.Unstructured {
 	return app
 }
 
+// mtkOperatorAppWithSuffixes is the operator Application with Helm values carrying testbenchNamespaceSuffixes.
+func mtkOperatorAppWithSuffixes(suffixes ...string) *unstructured.Unstructured {
+	app := mtkApp(mtkTestOperatorApp)
+	lines := make([]string, 0, len(suffixes)+1)
+	lines = append(lines, "testbenchNamespaceSuffixes:")
+	for _, s := range suffixes {
+		lines = append(lines, "  - "+s)
+	}
+	app.Object["spec"] = map[string]interface{}{
+		"source": map[string]interface{}{
+			"helm": map[string]interface{}{
+				"values": strings.Join(lines, "\n") + "\n",
+			},
+		},
+		"syncPolicy": map[string]interface{}{
+			"automated": map[string]interface{}{
+				"prune":    true,
+				"selfHeal": true,
+			},
+		},
+	}
+	return app
+}
+
 func mtkGet(t *testing.T, c client.Client, gvk schema.GroupVersionKind, namespace, name string) (*unstructured.Unstructured, bool) {
 	t.Helper()
 	u := &unstructured.Unstructured{}
@@ -215,7 +239,7 @@ func TestDrainMTKConnectModule_CRDsNotInstalledIsNoOp(t *testing.T) {
 			return &meta.NoKindMatchError{GroupKind: gvk.GroupKind(), SearchedVersions: []string{gvk.Version}}
 		},
 	})
-	if err := DrainMTKConnectModule(context.Background(), c, mtkConnectModuleName, ""); err != nil {
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, ""); err != nil {
 		t.Fatalf("expected no-op when the CRDs are absent, got: %v", err)
 	}
 }
@@ -228,7 +252,7 @@ func TestDrainMTKConnectModule_ContextCancelStopsWaiting(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
-	if err := DrainMTKConnectModule(ctx, c, mtkConnectModuleName, ""); err != context.DeadlineExceeded {
+	if err := DrainMTKConnectModule(ctx, c, testArgoNS, mtkConnectModuleName, ""); err != context.DeadlineExceeded {
 		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
 	}
 }
@@ -255,7 +279,7 @@ func TestDrainMTKConnectModule_DrainsBothNamespacesInOrder(t *testing.T) {
 		mtkObj("MTKConnectDevice", "sbx-workflows", "tb-1-1"),
 	)
 
-	if err := DrainMTKConnectModule(context.Background(), c, mtkConnectModuleName, "namespacePrefix: sbx-\n"); err != nil {
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, "namespacePrefix: sbx-\n"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := []string{
@@ -273,6 +297,112 @@ func TestDrainMTKConnectModule_DrainsBothNamespacesInOrder(t *testing.T) {
 	}
 }
 
+func TestDrainMTKConnectModule_UsesOperatorApplicationSuffixes(t *testing.T) {
+	withFastMTKDrain(t)
+	c := mtkTestClient(interceptor.Funcs{},
+		mtkOperatorAppWithSuffixes("workflows", "custom"),
+		mtkObj("MTKConnectTestbench", "sbx-custom", "tb-custom"),
+		mtkObj("MTKConnectDevice", "sbx-custom", "tb-custom-1"),
+		mtkObj("MTKConnectInstance", "sbx-mtk-connect", "default"),
+	)
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, "namespacePrefix: sbx-\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectTestbench"), "sbx-custom", "tb-custom"); ok {
+		t.Error("custom suffix from the operator Application must be drained")
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectInstance"), "sbx-mtk-connect", "default"); ok {
+		t.Error("the instance must be drained after the custom namespace")
+	}
+}
+
+func TestDrainMTKConnectModule_DoesNotDrainSiblingEnvPrefix(t *testing.T) {
+	withFastMTKDrain(t)
+	c := mtkTestClient(interceptor.Funcs{},
+		mtkOperatorAppWithSuffixes("workflows", "jenkins"),
+		mtkObj("MTKConnectTestbench", "sbx-workflows", "tb-sbx"),
+		mtkObj("MTKConnectTestbench", "sbx-2-workflows", "tb-sibling"),
+		mtkObj("MTKConnectInstance", "sbx-mtk-connect", "default"),
+	)
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, "namespacePrefix: sbx-\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectTestbench"), "sbx-workflows", "tb-sbx"); ok {
+		t.Error("exact prefix+suffix namespace must be drained")
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectTestbench"), "sbx-2-workflows", "tb-sibling"); !ok {
+		t.Error("a sibling environment whose prefix extends this one must not be drained")
+	}
+}
+
+func TestDrainMTKConnectModule_MainEnvIgnoresSubEnvNamespaces(t *testing.T) {
+	withFastMTKDrain(t)
+	c := mtkTestClient(interceptor.Funcs{},
+		mtkObj("MTKConnectTestbench", "workflows", "tb-main"),
+		mtkObj("MTKConnectTestbench", "sbx-workflows", "tb-sub"),
+		mtkObj("MTKConnectInstance", "mtk-connect", "default"),
+	)
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectTestbench"), "workflows", "tb-main"); ok {
+		t.Error("main-env workflows must be drained")
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectTestbench"), "sbx-workflows", "tb-sub"); !ok {
+		t.Error("sub-environment namespaces must not be drained when namespacePrefix is empty")
+	}
+}
+
+func TestDrainMTKConnectModule_OperatorAppGetErrorFails(t *testing.T) {
+	withFastMTKDrain(t)
+	c := mtkTestClient(interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if key.Name == mtkTestOperatorApp {
+				return fmt.Errorf("synthetic get failure")
+			}
+			return cl.Get(ctx, key, obj, opts...)
+		},
+	}, mtkObj("MTKConnectInstance", "mtk-connect", "default"))
+	err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, "")
+	if err == nil || !strings.Contains(err.Error(), "synthetic get failure") {
+		t.Fatalf("expected operator Application get error, got %v", err)
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectInstance"), "mtk-connect", "default"); !ok {
+		t.Error("instance must remain when suffix discovery fails")
+	}
+}
+
+func TestDrainMTKConnectModule_OperatorAppMalformedValuesFails(t *testing.T) {
+	withFastMTKDrain(t)
+	app := mtkApp(mtkTestOperatorApp)
+	app.Object["spec"] = map[string]interface{}{
+		"source": map[string]interface{}{
+			"helm": map[string]interface{}{
+				"values": "testbenchNamespaceSuffixes: [\n",
+			},
+		},
+	}
+	c := mtkTestClient(interceptor.Funcs{}, app, mtkObj("MTKConnectInstance", "mtk-connect", "default"))
+	err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, "")
+	if err == nil || !strings.Contains(err.Error(), "parse operator Application helm values") {
+		t.Fatalf("expected helm values parse error, got %v", err)
+	}
+}
+
+func TestDrainMTKConnectModule_MissingOperatorAppUsesDefaults(t *testing.T) {
+	withFastMTKDrain(t)
+	c := mtkTestClient(interceptor.Funcs{},
+		mtkObj("MTKConnectTestbench", "workflows", "tb-main"),
+		mtkObj("MTKConnectInstance", "mtk-connect", "default"),
+	)
+	if err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := mtkGet(t, c, mtkGVK("MTKConnectTestbench"), "workflows", "tb-main"); ok {
+		t.Error("defaults must drain workflows when the operator Application is absent")
+	}
+}
+
 func TestDrainMTKConnectModule_TimeoutNamesBlockerAndKeepsTheInstance(t *testing.T) {
 	withFastMTKDrain(t)
 
@@ -281,7 +411,7 @@ func TestDrainMTKConnectModule_TimeoutNamesBlockerAndKeepsTheInstance(t *testing
 		mtkObj("MTKConnectInstance", "mtk-connect", "default"),
 	)
 
-	err := DrainMTKConnectModule(context.Background(), c, mtkConnectModuleName, "")
+	err := DrainMTKConnectModule(context.Background(), c, testArgoNS, mtkConnectModuleName, "")
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
@@ -563,7 +693,7 @@ func TestDrainMTKConnectForPlatformTeardown_RemovesFinalizersNobodyReleased(t *t
 		mtkObj("MTKConnectInstance", "mtk-connect", "default"),
 	)
 
-	if err := DrainMTKConnectForPlatformTeardown(context.Background(), c, mtkConnectModuleName, ""); err != nil {
+	if err := DrainMTKConnectForPlatformTeardown(context.Background(), c, testArgoNS, mtkConnectModuleName, ""); err != nil {
 		t.Fatalf("platform teardown must get past finalizers nobody releases: %v", err)
 	}
 	for _, o := range []struct{ kind, ns, name string }{
@@ -586,7 +716,7 @@ func TestDrainMTKConnectForPlatformTeardown_KeepsFinalizersOfOtherOwners(t *test
 		mtkObj("MTKConnectInstance", "mtk-connect", "default"),
 	)
 
-	err := DrainMTKConnectForPlatformTeardown(context.Background(), c, mtkConnectModuleName, "")
+	err := DrainMTKConnectForPlatformTeardown(context.Background(), c, testArgoNS, mtkConnectModuleName, "")
 	if err == nil || !strings.Contains(err.Error(), "tb-held") {
 		t.Fatalf("expected a timeout naming the testbench another owner holds, got %v", err)
 	}
@@ -616,7 +746,7 @@ func TestDrainMTKConnectForPlatformTeardown_LeavesObjectsThatAreNotBeingDeleted(
 	}
 	c := mtkTestClient(funcs, mtkObj("MTKConnectTestbench", "workflows", "tb-1", mtkTestFinalizer))
 
-	err := DrainMTKConnectForPlatformTeardown(context.Background(), c, mtkConnectModuleName, "")
+	err := DrainMTKConnectForPlatformTeardown(context.Background(), c, testArgoNS, mtkConnectModuleName, "")
 	if err == nil || !strings.Contains(err.Error(), "injected delete failure") {
 		t.Fatalf("expected the delete failure, got %v", err)
 	}

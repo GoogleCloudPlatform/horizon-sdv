@@ -14,10 +14,7 @@
 
 package controller
 
-import (
-	"reflect"
-	"testing"
-)
+import "testing"
 
 func TestNamespacePrefixFromModuleConfig(t *testing.T) {
 	t.Setenv("MODULE_CONFIG", "")
@@ -30,23 +27,5 @@ func TestNamespacePrefixFromModuleConfig(t *testing.T) {
 	t.Setenv("MODULE_CONFIG", "namespacePrefix: from-env-\n")
 	if got := NamespacePrefixFromModuleConfig(""); got != "from-env-" {
 		t.Fatalf("env fallback: got %q", got)
-	}
-}
-
-func TestTestbenchNamespaceSuffixesFromModuleConfig(t *testing.T) {
-	t.Setenv("MODULE_CONFIG", "")
-	if got := TestbenchNamespaceSuffixesFromModuleConfig(""); !reflect.DeepEqual(got, []string{"workflows", "jenkins"}) {
-		t.Fatalf("defaults: got %#v", got)
-	}
-	got := TestbenchNamespaceSuffixesFromModuleConfig("testbenchNamespaceSuffixes:\n  - workflows\n  - custom\n")
-	if !reflect.DeepEqual(got, []string{"workflows", "custom"}) {
-		t.Fatalf("yaml override: got %#v", got)
-	}
-	got = TestbenchNamespaceSuffixesFromModuleConfig(`{"testbenchNamespaceSuffixes":["only"]}`)
-	if !reflect.DeepEqual(got, []string{"only"}) {
-		t.Fatalf("json override: got %#v", got)
-	}
-	if got := TestbenchNamespaceSuffixesFromModuleConfig("testbenchNamespaceSuffixes: []\n"); !reflect.DeepEqual(got, []string{"workflows", "jenkins"}) {
-		t.Fatalf("empty list falls back to defaults: got %#v", got)
 	}
 }

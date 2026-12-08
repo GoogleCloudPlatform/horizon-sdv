@@ -338,7 +338,9 @@ def startAgentOnHost() {
     set +x
     set -eu
     umask 077
-    trap 'rm -rf mtk-agent/cred' EXIT
+    authfile=""
+    installer=""
+    trap 'rm -f "$authfile" "$installer"; rm -rf mtk-agent/cred' EXIT
     svc=mtk-connect-agent.service
     cfg=/opt/mtk-connect-agent/config
     agent_js=/opt/mtk-connect-agent/src/index.js
@@ -348,12 +350,16 @@ def startAgentOnHost() {
     # agent under /opt/mtk-connect-agent and starts it as the systemd service mtk-connect-agent.
     if [ ! -f "$agent_js" ]; then
       echo "Installing the MTK Connect host agent"
-      auth="$(printf '%s:%s' "$(tr -d '\\r\\n' < mtk-agent/cred/username)" "$(tr -d '\\r\\n' < mtk-agent/cred/password)" | base64 -w 0)"
+      # Keep AUTH out of /proc/*/cmdline: write it to a 0600 file and read it inside the root shell.
+      authfile="$(mktemp)"
       installer="$(mktemp)"
+      printf '%s:%s' "$(tr -d '\\r\\n' < mtk-agent/cred/username)" "$(tr -d '\\r\\n' < mtk-agent/cred/password)" | base64 -w 0 >"$authfile"
+      chmod 0600 "$authfile"
       curl -fsSL "https://${HORIZON_DOMAIN}/mtk-connect/get-agent?platform=linux" -o "$installer"
-      sudo -n env PATH="$PATH" AUTH="$auth" bash "$installer"
-      rm -f "$installer"
-      unset auth
+      sudo -n env PATH="$PATH" bash -c 'AUTH="$(cat "$1")" bash "$2"' _ "$authfile" "$installer"
+      rm -f "$authfile" "$installer"
+      authfile=""
+      installer=""
     fi
     if [ ! -f "$agent_js" ]; then
       echo "get-agent finished but ${agent_js} was not found. Files under /opt/mtk-connect-agent:" >&2

@@ -223,7 +223,7 @@ func (p *PlatformDrainer) disableOne(ctx context.Context, moduleName string, bes
 	if bestEffort {
 		drainMTKConnect = DrainMTKConnectForPlatformTeardown
 	}
-	if err := drainMTKConnect(ctx, p.Client, moduleName, os.Getenv("MODULE_CONFIG")); err != nil {
+	if err := drainMTKConnect(ctx, p.Client, p.ArgoCDNamespace, moduleName, os.Getenv("MODULE_CONFIG")); err != nil {
 		if resumeErr := resumeMTKConnectIntegrationAfterFailedDrain(ctx, p.Client, p.ArgoCDNamespace, moduleName); resumeErr != nil {
 			return fmt.Errorf("%w; resume: %v", err, resumeErr)
 		}
