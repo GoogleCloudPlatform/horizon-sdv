@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
+
 package workflow
 
 import (
@@ -28,9 +29,11 @@ import (
 // LabelSubmittedFrom is set on Workflow metadata when the run is dispatched via Horizon (sensor maps webhook body).
 // Values match Argo-style lowercase tokens (compare workflows.argoproj.io/submit-from-ui).
 const LabelSubmittedFrom = "horizon-sdv.io/submitted-from"
+
 // LabelSubmittedBy is the Workflow annotation that holds the owner: the token subject of the
 // caller who submitted the run through Horizon API (sensor maps it from the webhook body).
 const LabelSubmittedBy = "horizon-sdv.io/submitted-by"
+
 // AnnotationSubmittedByName is the Workflow annotation with the submitter's username, for display
 // only (sensors map it from the submittedBy webhook field). Never use it for access decisions.
 const AnnotationSubmittedByName = "horizon-sdv.io/submitted-by-name"
@@ -60,7 +63,7 @@ const (
 // IsHorizonInjectedWorkflowParameter is true for workflow parameters that must not appear in the
 // Horizon catalog or OpenAPI submit schema; the API injects them when dispatching to Argo Events.
 func IsHorizonInjectedWorkflowParameter(name string) bool {
-	return name == SubmitParamSampleSoftEnabled
+	return name == SubmitParamSampleSoftEnabled || name == WebhookFieldSubmittedBy
 }
 
 var allowedSubmittedFrom = map[string]bool{

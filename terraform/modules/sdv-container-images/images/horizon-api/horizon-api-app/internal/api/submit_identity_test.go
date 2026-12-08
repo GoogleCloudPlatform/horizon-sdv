@@ -187,6 +187,14 @@ func TestSubmitTakesCallerIdentityFromToken(t *testing.T) {
 			template: "launcher", params: `{"topology":"t1"}`,
 			wantOwner: testCISubject, wantSubmittedBy: testCIUsername,
 		},
+		{
+			name:            "horizonSubmittedBy parameter cannot override token subject",
+			claims:          withRoles(nil, "developer"),
+			template:        "launcher",
+			params:          `{"topology":"t1","horizonSubmittedBy":"mallory-subject"}`,
+			wantOwner:       testUserSubject,
+			wantSubmittedBy: "dev-alice",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

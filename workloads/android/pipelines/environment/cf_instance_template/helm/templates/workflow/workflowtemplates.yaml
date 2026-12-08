@@ -42,7 +42,7 @@ metadata:
     horizon-sdv.io/required-role: admin
     horizon-sdv.io/required-role-reason: "Deletes the shared Cuttlefish instance template."
 {{- else if $p.updateSshOnly }}
-    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role: admin
     horizon-sdv.io/required-role-reason: "Updates SSH keys on the shared Cuttlefish instance template."
 {{- else }}
     horizon-sdv.io/required-role: developer

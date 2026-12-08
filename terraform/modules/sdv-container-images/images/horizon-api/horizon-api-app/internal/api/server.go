@@ -286,7 +286,9 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *horizon
 	}
 	if req.Parameters != nil {
 		for k, v := range req.Parameters {
-			if k == workflow.SubmitParamSubmittedFrom || k == workflow.SubmitParamSubmittedBy {
+			if k == workflow.SubmitParamSubmittedFrom ||
+				k == workflow.SubmitParamSubmittedBy ||
+				k == workflow.WebhookFieldSubmittedBy {
 				continue
 			}
 			body[k] = v
@@ -384,6 +386,9 @@ func validateParams(ent catalog.Entry, got map[string]string) error {
 		}
 	}
 	for k, v := range got {
+		if k == workflow.WebhookFieldSubmittedBy {
+			continue
+		}
 		if k == "" || !allowed[k] {
 			return fmt.Errorf("unknown or empty parameter key %q", k)
 		}
