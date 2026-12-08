@@ -139,6 +139,32 @@ func orphanBench(name, registration string, ann map[string]string) *unstructured
 	return u
 }
 
+// hzReg returns a registration shaped like registrationFor: hz- + 16 lowercase hex digits.
+func hzReg(tag string) string {
+	return registrationFor("test", tag, tag)
+}
+
+func TestIsHorizonRegistration(t *testing.T) {
+	if !isHorizonRegistration(hzReg("ok")) {
+		t.Fatal("controller-shaped registration must match")
+	}
+	for _, name := range []string{
+		"",
+		"other-vendor",
+		"hz-",
+		"hz-short",
+		"hz-notahexxxxxxxxx",   // 16 chars, not all hex
+		"hz-aaaaaaaaaaaaaaa",   // 15 hex
+		"hz-aaaaaaaaaaaaaaaaa", // 17 hex
+		"hz-AAAAAAAAAAAAAAAA",  // uppercase
+		"HZ-aaaaaaaaaaaaaaaa",
+	} {
+		if isHorizonRegistration(name) {
+			t.Fatalf("%q must not match", name)
+		}
+	}
+}
+
 func newSweeper(t *testing.T, now time.Time, grace time.Duration, objs ...client.Object) (*OrphanSweeper, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(orphanScheme()).WithObjects(objs...).Build()
@@ -153,11 +179,13 @@ func newSweeper(t *testing.T, now time.Time, grace time.Duration, objs ...client
 
 func TestSweepDeletesHzAgentWithNoTestbench(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	s, _ := newSweeper(t, now, 15*time.Minute, orphanBench("bench-a", "hz-kept", nil))
+	kept, orphan := hzReg("kept"), hzReg("orphan")
+	s, _ := newSweeper(t, now, 15*time.Minute, orphanBench("bench-a", kept, nil))
 	api := &sweepAPI{agents: []mtk.Agent{
-		{ID: "orphan", Registration: "hz-orphan", Online: false},
+		{ID: "orphan", Registration: orphan, Online: false},
 		{ID: "foreign", Registration: "other-vendor", Online: false},
-		{ID: "kept", Registration: "hz-kept", Online: true},
+		{ID: "loose-prefix", Registration: "hz-short", Online: false},
+		{ID: "kept", Registration: kept, Online: true},
 	}}
 	if err := s.Sweep(context.Background(), api); err != nil {
 		t.Fatal(err)
@@ -165,16 +193,17 @@ func TestSweepDeletesHzAgentWithNoTestbench(t *testing.T) {
 	if len(api.deleted) != 1 || api.deleted[0] != "orphan" {
 		t.Fatalf("deleted %#v", api.deleted)
 	}
-	if len(api.regs) != 1 || api.regs[0] != "hz-orphan" {
+	if len(api.regs) != 1 || api.regs[0] != orphan {
 		t.Fatalf("registrations %#v", api.regs)
 	}
 }
 
 func TestSweepMarksOfflineThenDeletesAfterGrace(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	bench := withLifetime(orphanBench("bench-a", "hz-off", nil), "12h")
+	off := hzReg("off")
+	bench := withLifetime(orphanBench("bench-a", off, nil), "12h")
 	s, c := newSweeper(t, now, 15*time.Minute, bench)
-	api := &sweepAPI{agents: []mtk.Agent{{ID: "a", Registration: "hz-off", Online: false}}}
+	api := &sweepAPI{agents: []mtk.Agent{{ID: "a", Registration: off, Online: false}}}
 	if err := s.Sweep(context.Background(), api); err != nil {
 		t.Fatal(err)
 	}
@@ -203,9 +232,10 @@ func TestSweepMarksOfflineThenDeletesAfterGrace(t *testing.T) {
 
 func TestSweepClearsOfflineWhenTheAgentReturns(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	bench := orphanBench("bench-a", "hz-back", map[string]string{AnnotationOfflineSince: now.Add(-time.Hour).Format(time.RFC3339)})
+	back := hzReg("back")
+	bench := orphanBench("bench-a", back, map[string]string{AnnotationOfflineSince: now.Add(-time.Hour).Format(time.RFC3339)})
 	s, c := newSweeper(t, now, 15*time.Minute, bench)
-	api := &sweepAPI{agents: []mtk.Agent{{ID: "a", Registration: "hz-back", Online: true}}}
+	api := &sweepAPI{agents: []mtk.Agent{{ID: "a", Registration: back, Online: true}}}
 	if err := s.Sweep(context.Background(), api); err != nil {
 		t.Fatal(err)
 	}
@@ -239,9 +269,10 @@ func TestSweepKeepsAgentBeforeStatusIsWritten(t *testing.T) {
 
 func TestSweepRetriesRegistrationDeleteAfterTheAgentIsGone(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	orphan := hzReg("orphan")
 	s, _ := newSweeper(t, now, 2*time.Hour)
 	api := &flakyReg{
-		sweepAPI: sweepAPI{agents: []mtk.Agent{{ID: "orphan", Registration: "hz-orphan", Online: false}}},
+		sweepAPI: sweepAPI{agents: []mtk.Agent{{ID: "orphan", Registration: orphan, Online: false}}},
 		fail:     1,
 	}
 	if err := s.Sweep(context.Background(), api); err == nil {
@@ -254,7 +285,7 @@ func TestSweepRetriesRegistrationDeleteAfterTheAgentIsGone(t *testing.T) {
 	if err := s.Sweep(context.Background(), api); err != nil {
 		t.Fatal(err)
 	}
-	if len(api.regs) != 1 || api.regs[0] != "hz-orphan" {
+	if len(api.regs) != 1 || api.regs[0] != orphan {
 		t.Fatalf("registrations %#v", api.regs)
 	}
 }
@@ -263,13 +294,14 @@ func TestSweepKeepsAnOfflineTestbenchWithoutMaxLifetime(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	// Offline since yesterday, far past the grace, and no spec.maxLifetime.
 	old := map[string]string{AnnotationOfflineSince: now.Add(-24 * time.Hour).Format(time.RFC3339)}
+	portal, marked := hzReg("portal"), hzReg("marked")
 	s, c := newSweeper(t, now, 15*time.Minute,
-		orphanBench("portal-bench", "hz-portal", nil),
-		orphanBench("portal-bench-marked", "hz-marked", old),
+		orphanBench("portal-bench", portal, nil),
+		orphanBench("portal-bench-marked", marked, old),
 	)
 	api := &sweepAPI{agents: []mtk.Agent{
-		{ID: "a", Registration: "hz-portal", Online: false},
-		{ID: "b", Registration: "hz-marked", Online: false},
+		{ID: "a", Registration: portal, Online: false},
+		{ID: "b", Registration: marked, Online: false},
 	}}
 	for i := 0; i < 2; i++ {
 		if err := s.Sweep(context.Background(), api); err != nil {
@@ -295,8 +327,9 @@ func TestSweepKeepsAnOfflineTestbenchWithoutMaxLifetime(t *testing.T) {
 func TestSweepRecordsAnEventWhenItDeletesAnOfflineTestbench(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	old := map[string]string{AnnotationOfflineSince: now.Add(-3 * time.Hour).Format(time.RFC3339)}
-	s, c := newSweeper(t, now, 2*time.Hour, withLifetime(orphanBench("ci-bench", "hz-ci", old), "12h"))
-	api := &sweepAPI{agents: []mtk.Agent{{ID: "a", Registration: "hz-ci", Online: false}}}
+	ci := hzReg("ci")
+	s, c := newSweeper(t, now, 2*time.Hour, withLifetime(orphanBench("ci-bench", ci, old), "12h"))
+	api := &sweepAPI{agents: []mtk.Agent{{ID: "a", Registration: ci, Online: false}}}
 	if err := s.Sweep(context.Background(), api); err != nil {
 		t.Fatal(err)
 	}
@@ -317,23 +350,24 @@ func TestSweepRecordsAnEventWhenItDeletesAnOfflineTestbench(t *testing.T) {
 
 func TestSweepGoesOnAfterAnAgentDeleteFails(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	stuck, orphan := hzReg("stuck"), hzReg("orphan")
 	s, _ := newSweeper(t, now, 2*time.Hour)
 	api := &failingSweepAPI{
 		sweepAPI: sweepAPI{agents: []mtk.Agent{
-			{ID: "stuck", Registration: "hz-stuck", Online: false},
-			{ID: "orphan", Registration: "hz-orphan", Online: false},
+			{ID: "stuck", Registration: stuck, Online: false},
+			{ID: "orphan", Registration: orphan, Online: false},
 		}},
 		failAgents: map[string]bool{"stuck": true},
 	}
 	err := s.Sweep(context.Background(), api)
-	if err == nil || !strings.Contains(err.Error(), "stuck") || !strings.Contains(err.Error(), "hz-stuck") {
+	if err == nil || !strings.Contains(err.Error(), "stuck") || !strings.Contains(err.Error(), stuck) {
 		t.Fatalf("expected an error naming the agent that was refused, got %v", err)
 	}
 	if len(api.deleted) != 1 || api.deleted[0] != "orphan" {
 		t.Fatalf("the agent after the refused one was not deleted: %#v", api.deleted)
 	}
 	// The registration of an agent that was not deleted stays.
-	if len(api.regs) != 1 || api.regs[0] != "hz-orphan" {
+	if len(api.regs) != 1 || api.regs[0] != orphan {
 		t.Fatalf("registrations %#v", api.regs)
 	}
 }
@@ -355,22 +389,23 @@ func TestSweepGoesOnAfterATestbenchUpdateFails(t *testing.T) {
 			return c.Delete(ctx, obj, opts...)
 		},
 	}
+	regA, regB, regC := hzReg("a"), hzReg("b"), hzReg("c")
 	c := fake.NewClientBuilder().WithScheme(orphanScheme()).WithInterceptorFuncs(funcs).WithObjects(
-		withLifetime(orphanBench("bench-a", "hz-a", nil), "12h"),
-		withLifetime(orphanBench("bench-b", "hz-b", old), "12h"),
-		withLifetime(orphanBench("bench-c", "hz-c", old), "12h"),
+		withLifetime(orphanBench("bench-a", regA, nil), "12h"),
+		withLifetime(orphanBench("bench-b", regB, old), "12h"),
+		withLifetime(orphanBench("bench-c", regC, old), "12h"),
 	).Build()
 	s := &OrphanSweeper{Client: c, Direct: c, WatchNamespaces: []string{tbNS}, Grace: 2 * time.Hour, Now: func() time.Time { return now }}
 	api := &sweepAPI{agents: []mtk.Agent{
-		{ID: "a", Registration: "hz-a", Online: false},
-		{ID: "b", Registration: "hz-b", Online: false},
-		{ID: "c", Registration: "hz-c", Online: false},
+		{ID: "a", Registration: regA, Online: false},
+		{ID: "b", Registration: regB, Online: false},
+		{ID: "c", Registration: regC, Online: false},
 	}}
 	err := s.Sweep(context.Background(), api)
 	if err == nil || !strings.Contains(err.Error(), "injected patch failure") {
 		t.Fatalf("expected the patch failure to be returned, got %v", err)
 	}
-	if strings.Contains(err.Error(), "hz-b") {
+	if strings.Contains(err.Error(), regB) {
 		t.Errorf("a testbench that is already gone is not a failure: %v", err)
 	}
 	if _, ok := sweepBenchExists(t, c, "bench-c"); ok {
@@ -380,7 +415,7 @@ func TestSweepGoesOnAfterATestbenchUpdateFails(t *testing.T) {
 
 func TestSweepReturnsAListFailure(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	s, c := newSweeper(t, now, 15*time.Minute, withLifetime(orphanBench("bench-a", "hz-a", nil), "12h"))
+	s, c := newSweeper(t, now, 15*time.Minute, withLifetime(orphanBench("bench-a", hzReg("a"), nil), "12h"))
 	api := &failingSweepAPI{listErr: errors.New("mtk connect is down")}
 	if err := s.Sweep(context.Background(), api); err == nil || !strings.Contains(err.Error(), "mtk connect is down") {
 		t.Fatalf("expected the list failure, got %v", err)

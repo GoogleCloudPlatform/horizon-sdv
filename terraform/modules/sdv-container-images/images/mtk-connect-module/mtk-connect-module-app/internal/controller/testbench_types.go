@@ -216,6 +216,26 @@ func registrationFor(namespace, name, uid string) string {
 	return registrationPrefix + hex.EncodeToString(sum[:])[:registrationIDLen]
 }
 
+// isHorizonRegistration reports whether name is a registration this controller creates: hz- followed by
+// registrationIDLen lowercase hex digits. A bare hz- prefix is not enough; operators or other tools can
+// create registrations that start with hz- without being Horizon-managed.
+func isHorizonRegistration(name string) bool {
+	if !strings.HasPrefix(name, registrationPrefix) {
+		return false
+	}
+	id := name[len(registrationPrefix):]
+	if len(id) != registrationIDLen {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // uuidPattern is the format MTK Connect requires for a registration token.
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 

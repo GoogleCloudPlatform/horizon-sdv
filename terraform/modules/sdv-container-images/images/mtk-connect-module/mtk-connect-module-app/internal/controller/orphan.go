@@ -162,7 +162,7 @@ func (s *OrphanSweeper) Sweep(ctx context.Context, api SweepAPI) error {
 	errs := s.retryPendingRegistrations(ctx, api)
 	now := s.now()
 	for _, agent := range agents {
-		if !strings.HasPrefix(agent.Registration, registrationPrefix) {
+		if !isHorizonRegistration(agent.Registration) {
 			continue
 		}
 		if err := s.sweepAgent(ctx, api, agent, byReg[agent.Registration], now); err != nil {

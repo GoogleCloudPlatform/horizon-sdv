@@ -165,7 +165,7 @@ func drainMTKConnect(ctx context.Context, c client.Client, moduleName, moduleCon
 	}
 	prefix := NamespacePrefixFromModuleConfig(moduleConfig)
 	logger := log.FromContext(ctx).WithName("mtk-connect-drain")
-	for _, suffix := range []string{"workflows", "jenkins"} {
+	for _, suffix := range TestbenchNamespaceSuffixesFromModuleConfig(moduleConfig) {
 		ns := prefix + suffix
 		if err := drainMTKStage(ctx, c, ns, "MTKConnectDevice", bestEffort); err != nil {
 			return err

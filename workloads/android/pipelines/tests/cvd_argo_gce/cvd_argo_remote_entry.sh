@@ -179,7 +179,7 @@ function gather_artifacts() {
 
 function run_mtk_start() {
   if [[ -n "${MTK_CONNECT_REGISTRATION:-}" && -n "${MTK_CONNECT_AGENT_CREDENTIALS_B64:-}" ]]; then
-    local dir st svc cfg agent_js regname auth stale
+    local dir st svc cfg agent_js regname auth stale installer
     # Restrict only the credential file. A process-wide umask 077 here would leave
     # Tradefed / gather_artifacts creating mode-600 trees that later Argo steps
     # (uid 1000) cannot read after the artifact loader extracts them as root.
@@ -204,7 +204,21 @@ EOF
     if [[ ! -f "${agent_js}" ]]; then
       echo "[cvd-argo-remote] Installing the MTK Connect host agent" >&2
       auth="$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["username"]+":"+c["password"], end="")' "${dir}/credentials.json" | base64 -w 0)"
-      curl -fsSL "https://${HORIZON_DOMAIN:?}/mtk-connect/get-agent?platform=linux" | sudo -n env PATH="${PATH}" AUTH="${auth}" bash
+      # set +e is on for this function, so curl's status has to be checked. A failed
+      # download must not be passed to bash, and the temp file is removed either way.
+      installer="$(mktemp)" || installer=""
+      if [[ -z "${installer}" ]]; then
+        echo "[cvd-argo-remote] could not create a temp file for the MTK Connect agent installer" >&2
+        st=1
+      elif curl -fsSL "https://${HORIZON_DOMAIN:?}/mtk-connect/get-agent?platform=linux" -o "${installer}"; then
+        sudo -n env PATH="${PATH}" AUTH="${auth}" bash "${installer}"
+      else
+        echo "[cvd-argo-remote] get-agent download failed" >&2
+        st=1
+      fi
+      if [[ -n "${installer}" ]]; then
+        rm -f "${installer}"
+      fi
       unset auth
     fi
     if [[ ! -f "${agent_js}" ]]; then

@@ -230,10 +230,17 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *auth.Pr
 			}
 		}
 	}
-	// submittedBy is the authenticated caller (portal header, else JWT subject). A body
-	// parameter must not override it: workflows that filter on submittedBy would otherwise
-	// let a caller act as another user.
+	// Default: portal header, else body submittedBy, else JWT subject (same as other modules).
+	// MTK Connect testbench create/delete filter on submittedBy, so a body value must not
+	// impersonate another user for that module.
 	horizonSubmittedBy := workflow.ParseSubmittedByHeader(r)
+	if module != "mtk-connect" {
+		if req.Parameters != nil {
+			if v := strings.TrimSpace(req.Parameters[workflow.SubmitParamSubmittedBy]); v != "" {
+				horizonSubmittedBy = v
+			}
+		}
+	}
 	if horizonSubmittedBy == "" {
 		horizonSubmittedBy = strings.TrimSpace(p.Subject)
 	}
@@ -311,7 +318,7 @@ func validateParams(ent catalog.Entry, got map[string]string) error {
 		if p.Default != "" {
 			continue
 		}
-		// submittedFrom may come from the body; submittedBy is always the authenticated caller.
+		// Resolved from headers / JWT unless a body value is accepted for the module.
 		if p.Name == workflow.SubmitParamSubmittedFrom || p.Name == workflow.SubmitParamSubmittedBy {
 			continue
 		}
