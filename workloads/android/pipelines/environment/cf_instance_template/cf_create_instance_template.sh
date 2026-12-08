@@ -109,10 +109,11 @@ BOOT_DISK_SIZE=${BOOT_DISK_SIZE:-500GB}
 BOOT_DISK_SIZE=$(echo "${BOOT_DISK_SIZE}" | awk '{print toupper($0)}' | xargs)
 BOOT_DISK_TYPE=${BOOT_DISK_TYPE:-pd-balanced}
 CURL_UPDATE_COMMAND=${CURL_UPDATE_COMMAND:-}
+CURL_UPDATE_COMMAND=$(echo "${CURL_UPDATE_COMMAND}" | xargs)
 CUTTLEFISH_INSTANCE_NAME=${CUTTLEFISH_INSTANCE_NAME:-cuttlefish-vm}
 CUTTLEFISH_INSTANCE_NAME=$(echo "${CUTTLEFISH_INSTANCE_NAME}" | awk '{print tolower($0)}' | xargs)
-CUTTLEFISH_REVISION=${CUTTLEFISH_REVISION:-v1.55.3}
-CUTTLEFISH_REVISION=$(echo "${CUTTLEFISH_REVISION}" | xargs)
+# Required for a build. Debian 12: v1.55.3. Debian 13: v1.55.5 or later.
+CUTTLEFISH_REVISION=$(echo "${CUTTLEFISH_REVISION:-}" | xargs)
 CUTTLEFISH_URL=${CUTTLEFISH_URL:-https://github.com/google/android-cuttlefish.git}
 CUTTLEFISH_URL=$(echo "${CUTTLEFISH_URL}" | xargs)
 CUTTLEFISH_POST_COMMAND=${CUTTLEFISH_POST_COMMAND:-}
@@ -139,6 +140,14 @@ OS_PROJECT=${OS_PROJECT:-debian-cloud}
 OS_PROJECT=$(echo "${OS_PROJECT}" | xargs)
 OS_VERSION=${OS_VERSION:-debian-12-bookworm-v20260114}
 OS_VERSION=$(echo "${OS_VERSION}" | xargs)
+# Jenkins x86 submits this bookworm-backports command by default. Skip that exact
+# command on Debian 13. Any other CURL_UPDATE_COMMAND still runs.
+if [[ "${OS_VERSION}" == *debian-13* || "${OS_VERSION}" == *trixie* ]]; then
+    if [[ "${CURL_UPDATE_COMMAND}" == "sudo apt install -t bookworm-backports -y curl libcurl4" ]]; then
+        echo -e "${ORANGE}Skipping bookworm-backports curl command on ${OS_VERSION}.${NC}"
+        CURL_UPDATE_COMMAND=
+    fi
+fi
 PROJECT=${PROJECT:-$(gcloud config list --format 'value(core.project)'|head -n 1)}
 REPO_USERNAME=${REPO_USERNAME:-}
 REPO_USERNAME=$(echo "${REPO_USERNAME}" | xargs)
@@ -760,6 +769,10 @@ EOF
 function build_image_with_packer() {
     echo_formatted "1. Build Cuttlefish image with Packer"
 
+    if [[ -z "${CUTTLEFISH_REVISION}" ]]; then
+        echo -e "${RED}ERROR: CUTTLEFISH_REVISION is required. Debian 12: v1.55.3. Debian 13: v1.55.5 or later.${NC}" >&2
+        exit 1
+    fi
     if ! command -v packer >/dev/null 2>&1; then
         echo -e "${RED}ERROR: packer binary not found in PATH.${NC}"
         exit 1

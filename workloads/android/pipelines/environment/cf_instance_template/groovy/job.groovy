@@ -89,11 +89,13 @@ the repo credentials, i.e.
       description('''<p>The branch/tag version of Android Cuttlefish to use, e.g.</p>
         <ul>
           <li>v1.55.3</li>
+          <li>v1.55.5</li>
           <li>main</li>
           <li>horizon/main</li>
           <li>horizon/v1.55.3</li>
+          <li>horizon/v1.55.5</li>
         </ul>
-        <p>Mandatory for instance creation, not applicable for deletion if <code>CUTTLEFISH_INSTANCE_NAME</code> is defined.</p>
+        <p>Required for instance creation. Use <code>v1.55.3</code> for Debian 12 (bookworm)and <code>v1.55.5</code> or later for Debian 13 (trixie). Not required for deletion when <code>CUTTLEFISH_INSTANCE_NAME</code> is set.</p>
         <p>Reference: <a href="https://github.com/google/android-cuttlefish.git" target="_blank">android-cuttlefish.git</a></p>''')
       trim(true)
     }
@@ -268,6 +270,7 @@ the repo credentials, i.e.
       name('OS_VERSION')
       defaultValue('debian-12-bookworm-v20260114')
       description('''<p>Disk image OS version.<br/>
+        Default <code>debian-12-bookworm-v20260114</code> with Cuttlefish <code>v1.55.3</code>. For Debian 13 use <code>debian-13-trixie-v20261202</code> and Cuttlefish <code>v1.55.5</code> or later.<br/>
         Select the OS version name based on project and family, e.g. <code>gcloud compute images list</code><br/>
         Reference: <a href="https://cloud.google.com/sdk/gcloud/reference/compute/instance-templates/create" target="_blank">gcloud compute instance-templates create</a>, i.e. <i>--create-disk</i></p>''')
       trim(true)
@@ -285,6 +288,7 @@ the repo credentials, i.e.
       name('CURL_UPDATE_COMMAND')
       defaultValue('sudo apt install -t bookworm-backports -y curl libcurl4')
       description('''<p>Update Curl from debian backports.<br/>
+        Default command is skipped when <code>OS_VERSION</code> is Debian 13 (trixie). Any other command still runs.<br/>
         Users may choose to tailor the installation command to suit their requirements.</p>''')
       trim(true)
     }

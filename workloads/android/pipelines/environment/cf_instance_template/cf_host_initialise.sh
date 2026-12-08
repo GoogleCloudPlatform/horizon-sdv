@@ -169,6 +169,61 @@ function cuttlefish_install_additional_packages() {
     echo -e "${GREEN}Installing additional packages completed.${NC}"
 }
 
+# Debian 13 dropped libtinfo5. Some Cuttlefish builds still link libtinfo.so.5.
+# Same compatibility link as the workstation image post-install hook.
+function ensure_libtinfo5_compat() {
+    local codename=""
+    if [[ -f /etc/os-release ]]; then
+        codename=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
+    fi
+    if [[ "${OS_VERSION}" != *debian-13* && "${OS_VERSION}" != *trixie* && "${codename}" != "trixie" ]]; then
+        return 0
+    fi
+    if ldconfig -p 2>/dev/null | grep -q 'libtinfo\.so\.5'; then
+        echo -e "${GREEN}libtinfo.so.5 already present.${NC}"
+        return 0
+    fi
+    local src dest
+    src=$(ldconfig -p 2>/dev/null | awk '/libtinfo\.so\.6 / { print $NF; exit }')
+    if [[ -z "${src}" || ! -e "${src}" ]]; then
+        echo -e "${ORANGE}WARNING: libtinfo.so.6 not found; cannot provide libtinfo.so.5.${NC}" >&2
+        return 0
+    fi
+    dest="$(dirname "${src}")/libtinfo.so.5"
+    echo -e "${GREEN}Linking ${dest} -> ${src} (Debian 13 has no libtinfo5).${NC}"
+    sudo ln -sf "${src}" "${dest}"
+    sudo ldconfig
+}
+
+# Minijail (the crosvm device sandbox) enters instances/cvd-*/shared through an
+# unprivileged user namespace. Debian 13 AppArmor blocks that
+# (kernel.apparmor_restrict_unprivileged_userns=1). Debian 12 does not
+# set that sysctl. kernel.unprivileged_userns_clone=1 matches Google's
+# Cuttlefish GCE base image. Keys a kernel does not have are left in the file
+# and ignored at boot.
+function ensure_cuttlefish_minijail_userns() {
+    local id=""
+    if [[ -f /etc/os-release ]]; then
+        id=$(. /etc/os-release && echo "${ID:-}")
+    fi
+    if [[ "${id}" != "debian" && "${id}" != "ubuntu" ]]; then
+        return 0
+    fi
+    echo -e "${GREEN}Allowing unprivileged user namespaces for the Cuttlefish minijail sandbox.${NC}"
+    sudo mkdir -p /var/empty
+    sudo tee /etc/sysctl.d/80-cuttlefish-userns.conf >/dev/null <<'EOF'
+# Cuttlefish crosvm/minijail sandbox.
+kernel.unprivileged_userns_clone=1
+kernel.apparmor_restrict_unprivileged_userns=0
+EOF
+    local setting
+    for setting in kernel.unprivileged_userns_clone=1 kernel.apparmor_restrict_unprivileged_userns=0; do
+        if ! sudo sysctl -w "${setting}" >/dev/null 2>&1; then
+            echo -e "${ORANGE}WARNING: sysctl ${setting%%=*} is not available on this kernel.${NC}" >&2
+        fi
+    done
+}
+
 function update_curl() {
     if [ -n "${CURL_UPDATE_COMMAND}" ]; then
         echo -e "${GREEN}Curl update: ${CURL_UPDATE_COMMAND}.${NC}"
@@ -494,6 +549,9 @@ function cuttlefish_install() {
     # Add default user
     cuttlefish_default_user
 
+    # libtinfo.so.5 compatibility link before the Cuttlefish package build.
+    ensure_libtinfo5_compat
+
     # Build cuttlefish
     cuttlefish_build
 
@@ -529,6 +587,7 @@ function cuttlefish_initialise() {
             cuttlefish_install
         fi
     fi
+    ensure_cuttlefish_minijail_userns
     ensure_google_cloud_ops_agent
     echo -e "${GREEN}Installing Cuttlefish revision ${CUTTLEFISH_REVISION} completed${NC}"
 }

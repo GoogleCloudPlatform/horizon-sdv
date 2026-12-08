@@ -484,6 +484,7 @@ _Note: the default naming mechanism can be used_
 - Verify that the required templates have been created.
   - `instance-template-cuttlefish-vm-main`
   - `instance-template-cuttlefish-vm-v1553`
+  - `instance-template-cuttlefish-vm-v1555`
   - `instance-template-cuttlefish-vm-main-arm64`
   - `instance-template-cuttlefish-vm-v1553-arm64`
 

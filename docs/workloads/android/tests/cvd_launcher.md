@@ -75,6 +75,7 @@ This is the label that identifies the GCE Cloud label which will be used to iden
 
 - `cuttlefish-vm-main`
 - `cuttlefish-vm-v1553`
+- `cuttlefish-vm-v1555`
 
 Note: The value provided must correspond to a cloud instance or the job will hang.
 

@@ -255,9 +255,11 @@ If you use a **private** repository, set **`REPO_USERNAME`** and **`REPO_PASSWOR
 This defines the branch/tag to use from `ANDROID_CUTTLEFISH_REPO_URL`, e.g.
 
 - `main` - the main working branch of `android-cuttlefish`
-- `v1.55.3` - the latest tagged version.
+- `v1.55.3` - use with Debian 12 (bookworm)
+- `v1.55.5` - use with Debian 13 (trixie) or later
 - `horizon/main` - a private repository fork of `main`
 - `horizon/v1.55.3` - a private fork of tag `v1.55.3`
+- `horizon/v1.55.5` - a private fork of tag `v1.55.5`
 
 User may define any valid version so long as that version contains `tools/buildutils/build_packages.sh` which is a dependency for these scripts.
 
@@ -377,7 +379,8 @@ Build VMs need outbound **Hypertext Transfer Protocol Secure (HTTPS)** to distro
 
 Override the OS image version string. Images age out; refresh periodically.
 
-- **x86_64:** Debian 12 bookworm on **`debian-cloud`** (default `debian-12-bookworm-v20260114`).
+- **x86_64 Debian 12 (bookworm) on `debian-cloud`** (default `debian-12-bookworm-v20260114`).
+- **x86_64 Debian 13 (trixie) on **`debian-cloud`** (default `debian-13-trixie-v20261202`); needs **`ANDROID_CUTTLEFISH_REVISION`** set to **`v1.55.5`** or later.
 - **ARM64:** Ubuntu ARM64 family (see **`ubuntu-os-cloud`** / Jammy variants).
 
 Use **`gcloud compute images list`** to list current names.
@@ -392,7 +395,7 @@ Refer to `gcloud compute images list` for the project names based on family and 
 
 Command provided to upgrade Curl during the Packer bake.
 
-x86 (Debian bookworm) Jenkins default: `sudo apt install -t bookworm-backports -y curl libcurl4`. ARM64 (Ubuntu Jammy) default is empty.
+x86 (Debian bookworm) Jenkins default: `sudo apt install -t bookworm-backports -y curl libcurl4`. The command is skipped when `OS_VERSION` names Debian 13 (trixie). Any other command still runs. ARM64 (Ubuntu Jammy) default is empty.
 
 ### `NODEJS_VERSION`
 

@@ -432,6 +432,40 @@ controller:
                 noDelayProvisioning: false
                 projectId: {{ .Values.config.projectID }}
             - computeEngine:
+                cloudName: "cuttlefish-vm-v1555"
+                configurations:
+                - bootDiskAutoDelete: true
+                  bootDiskSizeGb: 10
+                  bootDiskSizeGbStr: "10"
+                  bootDiskType: "https://www.googleapis.com/compute/v1/projects/{{ .Values.config.projectID }}/zones/{{ .Values.config.zone }}/diskTypes/hyperdisk-balanced"
+                  description: "cuttlefish-vm-v1555"
+                  javaExecPath: "/usr/bin/java"
+                  labelSet:
+                  - name: "cuttlefish-vm-v1555"
+                  labelString: "cuttlefish-vm-v1555"
+                  labels: "cuttlefish-vm-v1555"
+                  launchTimeoutSeconds: 300
+                  launchTimeoutSecondsStr: "300"
+                  mode: NORMAL
+                  namePrefix: "cuttlefish-vm-v1555"
+                  numExecutors: 1
+                  numExecutorsStr: "1"
+                  oneShot: true
+                  region: "https://www.googleapis.com/compute/v1/projects/{{ .Values.config.projectID }}/regions/{{ .Values.config.region }}"
+                  remoteFs: "/home/jenkins"
+                  retentionTimeMinutes: 6
+                  retentionTimeMinutesStr: "6"
+                  runAsUser: "jenkins"
+                  sshConfiguration:
+                    customPrivateKeyCredentialsId: "jenkins-cuttlefish-vm-ssh-private-key"
+                  template: "https://www.googleapis.com/compute/v1/projects/{{ .Values.config.projectID }}/global/instanceTemplates/instance-template-cuttlefish-vm-v1555"
+                  useInternalAddress: true
+                  zone: "https://www.googleapis.com/compute/v1/projects/{{ .Values.config.projectID }}/zones/{{ .Values.config.zone }}"
+                credentialsId: "gce-creds"
+                instanceCapStr: "20"
+                noDelayProvisioning: false
+                projectId: {{ .Values.config.projectID }}
+            - computeEngine:
                 cloudName: cuttlefish-vm-main-arm64
                 configurations:
                 - bootDiskAutoDelete: true
