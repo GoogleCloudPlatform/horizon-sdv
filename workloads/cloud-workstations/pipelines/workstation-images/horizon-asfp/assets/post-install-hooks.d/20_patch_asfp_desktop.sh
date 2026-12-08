@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,8 +26,8 @@ patch_asfp_desktop() {
   if [[ -f "${DESKTOP_FILE}" ]]; then
     log "Patching ${DESKTOP_FILE} for stability..."
 
-    # Force the ASfP wrapper script for stability and native Wayland backend.
-    # The wrapper handles the polling loop for the Wayland socket to avoid race conditions.
+    # Route launches through the ASfP wrapper: it forces the X11 toolkits,
+    # applies the no-GPU software-GL fallback and waits for the X display.
     if [[ -f "/usr/local/bin/asfp-studio" ]]; then
       chmod 755 "/usr/local/bin/asfp-studio"
       sed -i 's|^Exec=.*|Exec=/usr/local/bin/asfp-studio|' "${DESKTOP_FILE}"

@@ -37,10 +37,14 @@ import (
 // workloads-android it also waits for ConfigConnectorContext to be absent so the cluster matches the
 // pre-enable / pre–cf_instance_template baseline.
 //
-// For cloud-workstations, DrainCloudWorkstationsModule runs first: it deletes Horizon Workstations, then
-// WorkstationConfigs, then WorkstationClusters (waiting for the KCC objects too) while the controller is still
-// running, and fails without touching state or the parent Application if that times out. After the parent
-// Application is gone, RemoveCloudWorkstationsCRDs deletes the module's three Horizon CRDs.
+// For cloud-workstations, the parent and core Applications are paused (skip-reconcile) and
+// DrainCloudWorkstationsModule runs first: it deletes Horizon Workstations, then WorkstationConfigs, then
+// WorkstationClusters (waiting for the KCC objects too) while the controller is still running, and fails
+// without touching state or the parent Application if that times out. Each Application is deleted while still
+// paused and resumed only afterwards, so Argo CD cannot recreate the drained cluster. If the parent delete
+// fails after the state already says disabled, the parent stays paused. After the parent Application is gone,
+// RemoveCloudWorkstationsCRDs deletes the module's three Horizon CRDs. Once validation passes, the whole
+// sequence runs detached from the caller's cancellation, so a client disconnect does not abort it.
 //
 // Ordering note (vs platform drain): this path updates ModuleManagerState before deleting the parent
 // mod-* Application so the Portal API reflects disabled during long Argo prunes. PlatformDrainer
@@ -76,23 +80,32 @@ func PerformModuleDisable(ctx context.Context, c client.Client, stateStore State
 		}
 	}
 
+	if moduleName == CloudWorkstationsModuleName {
+		callerCtx := ctx
+		var cancel context.CancelFunc
+		ctx, cancel = cloudWorkstationsDisableContext(ctx)
+		defer cancel()
+		defer func() {
+			if callerCtx.Err() != nil {
+				logger.Info("caller disconnected; Cloud Workstations disable ran detached from the request")
+			}
+		}()
+	}
+
 	// Drain Horizon CRs while the controller (core child) is still running; it alone releases their finalizers.
 	// A failure here leaves the module enabled and the parent Application untouched, so disable can be retried.
-	if err := pauseCloudWorkstationsCoreForDrain(ctx, c, argocdNamespace, moduleName); err != nil {
+	if err := pauseCloudWorkstationsForDrain(ctx, c, argocdNamespace, moduleName); err != nil {
 		return fmt.Errorf("perform module disable: %w", err)
 	}
 	if err := DrainCloudWorkstationsModule(ctx, c, moduleName); err != nil {
-		if resumeErr := resumeCloudWorkstationsCoreAfterFailedDrain(ctx, c, argocdNamespace, moduleName); resumeErr != nil {
+		if resumeErr := resumeCloudWorkstationsAfterFailedDrain(ctx, c, argocdNamespace, moduleName); resumeErr != nil {
 			return fmt.Errorf("perform module disable: drain cloud-workstations CRs: %w; resume: %v", err, resumeErr)
 		}
 		return fmt.Errorf("perform module disable: drain cloud-workstations CRs: %w", err)
 	}
 	if err := completeCloudWorkstationsCoreDrain(ctx, c, argocdNamespace, moduleName); err != nil {
-		// completeCloudWorkstationsCoreDrain can fail after already disabling selfHeal but before
-		// clearing skip-reconcile, leaving the core Application both unhealable and unreconcilable -
-		// worse than the pre-drain paused state. Recover it so a retry is possible.
-		if recoverErr := recoverCloudWorkstationsCoreAfterIncompleteCompletion(ctx, c, argocdNamespace, moduleName); recoverErr != nil {
-			return fmt.Errorf("perform module disable: complete cloud-workstations core drain: %w; recover: %v", err, recoverErr)
+		if resumeErr := resumeCloudWorkstationsAfterFailedDrain(ctx, c, argocdNamespace, moduleName); resumeErr != nil {
+			return fmt.Errorf("perform module disable: complete cloud-workstations core drain: %w; resume: %v", err, resumeErr)
 		}
 		return fmt.Errorf("perform module disable: complete cloud-workstations core drain: %w", err)
 	}
@@ -123,6 +136,7 @@ func PerformModuleDisable(ctx context.Context, c client.Client, stateStore State
 	}
 	if err := stateStore.Update(ctx, state); err != nil {
 		clearParentSkipReconcileIfPrefixedModule(ctx, c, argocdNamespace, moduleName)
+		logCloudWorkstationsResumeError(ctx, argocdNamespace, resumeCloudWorkstationsAfterFailedDrain(ctx, c, argocdNamespace, moduleName), cloudWorkstationsCoreAppName, ApplicationName(moduleName))
 		return err
 	}
 
@@ -134,8 +148,16 @@ func PerformModuleDisable(ctx context.Context, c client.Client, stateStore State
 	logger.Info("disabling module", "module", moduleName, "moduleID", moduleID, "application", appName, "enforceNoHardDependents", enforceNoHardDependents)
 	if err := c.Delete(ctx, app); err != nil && !errors.IsNotFound(err) {
 		clearParentSkipReconcileIfPrefixedModule(ctx, c, argocdNamespace, moduleName)
+		if moduleName == CloudWorkstationsModuleName {
+			// State already says disabled, so a retry will not run. Leave the parent paused so it cannot
+			// recreate the core Application and the workstation cluster.
+			logger.Error(err, "Cloud Workstations parent Application left paused after failed delete",
+				"manual", fmt.Sprintf("kubectl -n %s delete application %s && kubectl -n %s annotate application %s %s-",
+					argocdNamespace, appName, argocdNamespace, appName, argoCDSkipReconcileAnnotationKey))
+		}
 		return err
 	}
+	logCloudWorkstationsResumeError(ctx, argocdNamespace, resumeCloudWorkstationsParentAfterDelete(ctx, c, argocdNamespace, moduleName), appName)
 	if err := deletePrefixedChildApplicationIfPresent(ctx, c, argocdNamespace, moduleConfig, moduleName); err != nil {
 		return fmt.Errorf("perform module disable: remove child Application after parent delete for %q: %w", moduleName, err)
 	}
@@ -150,11 +172,17 @@ func PerformModuleDisable(ctx context.Context, c client.Client, stateStore State
 }
 
 // DisableModuleAndRefresh performs the shared disable workflow used by the REST API:
-// disable the module, refresh dependents, then resync soft-feature parents.
+// disable the module, refresh dependents, then resync soft-feature parents. For cloud-workstations the
+// refresh runs detached from the caller's cancellation and has no deadline of its own. The drain keeps its
+// budget inside PerformModuleDisable. A deadline here could stop a slow dependent halfway, and that
+// disable cannot be retried through the API.
 // moduleConfig is passed to PerformModuleDisable (prefixed child teardown for workloads-android / workloads-common).
 func DisableModuleAndRefresh(ctx context.Context, apiReader client.Reader, c client.Client, stateStore StateStoreInterface, catalogStore CatalogStoreInterface, argocdNamespace, mmNamespace, moduleName, moduleID string, enforceNoHardDependents bool, moduleConfig string) error {
 	if err := PerformModuleDisable(ctx, c, stateStore, catalogStore, argocdNamespace, mmNamespace, moduleName, moduleID, enforceNoHardDependents, moduleConfig); err != nil {
 		return err
+	}
+	if moduleName == CloudWorkstationsModuleName {
+		ctx = context.WithoutCancel(ctx)
 	}
 	if err := RunAutoDisableSweep(ctx, apiReader, c, mmNamespace, argocdNamespace, stateStore, catalogStore); err != nil {
 		return fmt.Errorf("refresh dependents after disabling %q: %w", moduleName, err)

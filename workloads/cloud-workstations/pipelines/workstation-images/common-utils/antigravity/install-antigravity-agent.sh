@@ -72,6 +72,13 @@ install_from_tarball() {
 
 install_from_tarball
 
+# Ubuntu 24.04 restricts unprivileged user namespaces, so Electron falls back
+# to the SUID sandbox helper and aborts unless it is root-owned mode 4755.
+if [[ -f "${INSTALL_ROOT}/chrome-sandbox" ]]; then
+  chown root:root "${INSTALL_ROOT}/chrome-sandbox"
+  chmod 4755 "${INSTALL_ROOT}/chrome-sandbox"
+fi
+
 # Resolve real binary (tarball → /opt/antigravity)
 AGY_REAL_BIN=""
 for candidate in \
