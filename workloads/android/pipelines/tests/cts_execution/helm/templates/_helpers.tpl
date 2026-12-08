@@ -71,6 +71,26 @@ affinity:
         topologyKey: kubernetes.io/hostname
 {{- end -}}
 
+{{/*
+Refuse every pod labeled aaos_pod, in any namespace, except pods of this
+workflow. NotIn still matches Jenkins agents (no workflow label) and other
+workflows, so the review pod can join the run pod on the shared volume.
+*/}}
+{{- define "cts-execution.aaosPodAntiAffinity" -}}
+podAntiAffinity:
+  requiredDuringSchedulingIgnoredDuringExecution:
+    - labelSelector:
+        matchExpressions:
+          - key: aaos_pod
+            operator: Exists
+          - key: workflows.argoproj.io/workflow
+            operator: NotIn
+            values:
+              - {{ "{{workflow.name}}" }}
+      namespaceSelector: {}
+      topologyKey: kubernetes.io/hostname
+{{- end -}}
+
 {{- define "cts-execution.useSharedPipelineWorkspaceVolume" -}}
 {{- if .Values.sharedPipelineWorkspace }}true{{- end -}}
 {{- end -}}

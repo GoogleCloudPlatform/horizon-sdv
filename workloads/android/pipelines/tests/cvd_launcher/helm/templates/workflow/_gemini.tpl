@@ -22,7 +22,13 @@ Description:
 {{- $root := . }}
 {{- $mono := include "cvd-launcher.pipelineMonorepoPath" $root }}
     - name: prepare-gemini-cvd
-{{- include "cvd-launcher.pipelineWorkspacePodSpecPatch" $root }}
+      podSpecPatch: |
+{{- if eq (include "cvd-launcher.useSharedPipelineWorkspaceVolume" $root) "true" }}
+{{ include "cvd-launcher.podAffinitySameWorkflow" $root | nindent 8 }}
+{{ else }}
+        affinity:
+{{ end }}
+{{ include "cvd-launcher.aaosPodAntiAffinity" $root | nindent 10 }}
       inputs:
         parameters:
           - name: buildNumber
@@ -105,6 +111,7 @@ Description:
             optional: true
       podSpecPatch: |
 {{ include "cvd-launcher.podAffinitySameWorkflow" $root | nindent 8 }}
+{{ include "cvd-launcher.aaosPodAntiAffinity" $root | nindent 10 }}
 {{- if or $root.Values.spec.runPodLabels $root.Values.spec.runPodAnnotations }}
       metadata:
 {{- if $root.Values.spec.runPodLabels }}

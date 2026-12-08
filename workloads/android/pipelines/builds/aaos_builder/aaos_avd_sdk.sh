@@ -31,12 +31,12 @@
 #
 # The following variables must be set before running this script:
 #  - AAOS_LUNCH_TARGET: the target device.
-#  - ANDROID_VERSION: the Android version (default: 14).
+#  - ANDROID_VERSION: the Android version (default: 17).
 #        Determines the API level.
 #
 # Example usage:
 # AAOS_LUNCH_TARGET=sdk_car_x86_64-ap1a-userdebug \
-# ANDROID_VERSION=14 \
+# ANDROID_VERSION=17 \
 # ./workloads/android/pipelines/builds/aaos_builder/aaos_avd_sdk.sh
 
 # Include common functions and variables.

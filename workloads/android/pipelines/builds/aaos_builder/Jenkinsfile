@@ -22,6 +22,8 @@ def getAndroidVersion(revision) {
     return "15"
   } else if (revision =~ "android-16") {
     return "16"
+  } else if (revision =~ "android-17") {
+    return "17"
   } else {
     currentBuild.result = 'FAILURE'
     error "Failed to determine Android version from revision: ${revision}"
@@ -68,6 +70,7 @@ pipeline {
                 matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-aaos-build-pod
         serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}
@@ -130,6 +133,7 @@ pipeline {
                 matchExpressions:
                 - key: aaos_pod
                   operator: Exists
+              namespaceSelector: {}
               topologyKey: kubernetes.io/hostname
         hostname: jenkins-aaos-build-pod
         serviceAccountName: ${JENKINS_SERVICE_ACCOUNT}
