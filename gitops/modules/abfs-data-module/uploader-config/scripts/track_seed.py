@@ -74,6 +74,9 @@ TIMEOUT = int(os.environ.get("SEED_TIMEOUT_SECONDS", "10800"))
 POLL = int(os.environ.get("SEED_POLL_SECONDS", "60"))
 STABLE = int(os.environ.get("SEED_STABLE_POLLS", "3"))
 FAIL_LIMIT = int(os.environ.get("SEED_FAIL_LIMIT", "10"))
+# Seconds one kubectl call may take. A call that hangs would otherwise keep the
+# tracker running past SEED_TIMEOUT_SECONDS.
+KUBECTL_TIMEOUT = 60
 STATUS_KEY = "seed-status"
 PATCH_PATH = "/tmp/seed-status-patch.json"
 
@@ -95,8 +98,17 @@ def stamp(moment):
 
 
 def kubectl(*args):
-    """Run kubectl. Return (exit code, stdout); stderr goes to the workflow log on failure."""
-    result = subprocess.run(("kubectl",) + args, capture_output=True, text=True, errors="replace")
+    """Run kubectl. Return (exit code, stdout); stderr goes to the workflow log on failure.
+
+    A call that has not finished after KUBECTL_TIMEOUT seconds is stopped and returns 124.
+    """
+    try:
+        result = subprocess.run(
+            ("kubectl",) + args, capture_output=True, text=True, errors="replace", timeout=KUBECTL_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        print("kubectl %s: no answer after %ss" % (" ".join(args[:4]), KUBECTL_TIMEOUT), flush=True)
+        return 124, ""
     if result.returncode != 0:
         print("kubectl %s: %s" % (" ".join(args[:4]), result.stderr.strip()[:300]), flush=True)
     return result.returncode, result.stdout
