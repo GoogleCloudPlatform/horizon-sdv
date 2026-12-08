@@ -92,9 +92,12 @@ function isTestbench(agent) {
  * True when the portal shows the testbench as online.
  * `online` alone is the websocket flag and stays true after a Jenkins agent has stopped,
  * until MTK Connect drops the dead websocket. The portal shows that testbench as offline
- * once `healthy` is false. A missing `healthy` does not count as offline.
+ * once `healthy` is false. A missing `healthy` or `online` does not count as offline.
  */
 function isOnline(agent) {
+  if (typeof agent.online !== 'boolean') {
+    return true;
+  }
   if (agent.online !== true || agent.connected === false) {
     return false;
   }
@@ -104,36 +107,6 @@ function isOnline(agent) {
   const status = typeof agent.status === 'string' ? agent.status.toLowerCase() : '';
   const state = typeof agent.state === 'string' ? agent.state.toLowerCase() : '';
   return status !== 'offline' && status !== 'disconnected' && state !== 'offline' && state !== 'disconnected';
-}
-
-/** List every agent. A short first page used to hide the named testbench. */
-async function listAllAgents() {
-  const all = [];
-  const seen = new Set();
-  const limit = 100;
-  for (let offset = 0; offset < 10000; offset += limit) {
-    const response = await axios.get('/api/v1/agents', {params: {limit, offset}});
-    if (response.status !== 200) {
-      throw new Error(`listing agents failed: HTTP ${response.status}`);
-    }
-    const page = Array.isArray(response.data && response.data.data) ? response.data.data : [];
-    let added = 0;
-    for (const agent of page) {
-      const id = agent && agent.id != null ? String(agent.id) : '';
-      if (id && seen.has(id)) {
-        continue;
-      }
-      if (id) {
-        seen.add(id);
-      }
-      all.push(agent);
-      added += 1;
-    }
-    if (page.length < limit || added === 0) {
-      break;
-    }
-  }
-  return all;
 }
 
 /** The one-record read has the live online and healthy flags. The list row can be stale. */
@@ -164,18 +137,24 @@ async function removeAgent() {
       return;
     }
 
-    const matches = (await listAllAgents()).filter((agent) => agent && agent.name === name);
+    const response = await axios.get('/api/v1/agents', {params: {q: JSON.stringify({name})}});
+    if (response.status !== 200) {
+      throw new Error(`listing agents failed: HTTP ${response.status}`);
+    }
+    const page = Array.isArray(response.data && response.data.data) ? response.data.data : [];
+    const matches = page.filter((agent) => agent && agent.name === name);
     if (matches.length === 0) {
       console.log(`No MTK Connect resource named ${name}, nothing to delete.`);
       return;
     }
 
     for (const listed of matches) {
-      let agent = listed;
+      let agent;
       try {
         agent = await readAgent(listed.id);
       } catch (err) {
-        console.log(`${name}: ${listed.id} detail read failed (${err.message}), using the list entry.`);
+        console.log(`${name}: ${listed.id} detail read failed (${err.message}), not deleted.`);
+        continue;
       }
       const type = resourceType(agent);
       if (!isTestbench(agent)) {
