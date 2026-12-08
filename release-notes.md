@@ -52,7 +52,7 @@ limitations under the License. -->
 
 <p><strong>Horizon SDV 5.0.0</strong> also delivers several feature improvements in Developer Portal application, MTKC implementation and important bug fixes including security fixes for vulnerable open-source modules used in Horizon.</p>
 
-<p><strong>Horizon SDV 5.0.0</strong> package offers fully verified and documented upgrade patch (from Rel.4.3.0 to Rel.5.0.0). (see details in /docs/guides/upgrade_guide_4_3_0_to_5_0_0.md)</p>
+<p><strong>Horizon SDV 5.0.0</strong> package offers fully verified and documented upgrade patch (from Rel.4.3.0 to Rel.5.0.0). (see details in <a href="docs/guides/upgrade_guide_4_3_0_to_5_0_0.md">/docs/guides/upgrade_guide_4_3_0_to_5_0_0.md</a>)</p>
 
 <h2>New Features</h2>
 
@@ -1332,7 +1332,7 @@ limitations under the License. -->
 
 <p>Horizon 4.3.0 also delivers feature improvements and security fixes for vulnerable open-source modules used in Horizon containers.</p>
 
-<p>Horizon SDV 4.3.0 package offers fully verified and documented upgrade patch (from Rel.4.2.0 to Rel.4.3.0). (see details in /docs/guides/upgrade_guide_4_2_0_to_4_3_0.md)</p>
+<p>Horizon SDV 4.3.0 package offers fully verified and documented upgrade patch (from Rel.4.2.0 to Rel.4.3.0). (see details in <a href="docs/guides/upgrade_guide_4_2_0_to_4_3_0.md">/docs/guides/upgrade_guide_4_2_0_to_4_3_0.md</a>)</p>
 
 <h2>New Features</h2>
 
@@ -1567,7 +1567,7 @@ limitations under the License. -->
 <li><p>Rel.4.3.0 provides updates in Horizon documentation.</p>
 
 <ul>
-<li><p>New <strong>Upgrade Guide</strong> (/docs/guides/upgrade_guide_4_2_0_to_4_3_0.md) for Rel.4.2.0 -&gt; Rel.4.3.0 upgrade.</p>
+<li><p>New <strong>Upgrade Guide</strong> (<a href="docs/guides/upgrade_guide_4_2_0_to_4_3_0.md">/docs/guides/upgrade_guide_4_2_0_to_4_3_0.md</a>) for Rel.4.2.0 -&gt; Rel.4.3.0 upgrade.</p>
 </li>
 
 <li><p>Developer Portal and Horizon CLI</p>
@@ -1790,7 +1790,7 @@ limitations under the License. -->
 
 <p>Horizon 4.2.0 also delivers several several feature improvements and important bug fixes including security fixes.</p>
 
-<p>Horizon SDV 4.1.0 package offers fully verified and documented upgrade patch (from Rel.4.1.0 to Rel.4.2.0). (see details in /docs/guides/upgrade_guide_4_1_0_to_4_2_0.md)</p>
+<p>Horizon SDV 4.1.0 package offers fully verified and documented upgrade patch (from Rel.4.1.0 to Rel.4.2.0). (see details in <a href="docs/guides/upgrade_guide_4_1_0_to_4_2_0.md">/docs/guides/upgrade_guide_4_1_0_to_4_2_0.md</a>)</p>
 
 <h2>New Features</h2>
 
@@ -2191,7 +2191,7 @@ limitations under the License. -->
 <li><p>Rel.4.2.0 provides updates in Horizon documentation.</p>
 
 <ul>
-<li><p>New <strong>Upgrade Guide</strong> (/docs/guides/upgrade_guide_4_1_0_to_4_2_0.md) for Rel.4.1.0 -&gt; Rel.4.2.0 upgrade.</p>
+<li><p>New <strong>Upgrade Guide</strong> (<a href="docs/guides/upgrade_guide_4_1_0_to_4_2_0.md">/docs/guides/upgrade_guide_4_1_0_to_4_2_0.md</a>) for Rel.4.1.0 -&gt; Rel.4.2.0 upgrade.</p>
 </li>
 
 <li><p>TAA-1901 Add &quot;Open in Cloud Shell&quot; to README.md. The root README includes an Open in Cloud Shell button that clones the official Horizon SDV repository and opens <code>docs/deployment_guide.md</code>.</p>
@@ -2791,7 +2791,7 @@ limitations under the License. -->
 <p><strong>Horizon SDV 4.1.0</strong> is the minor release which extends platform capabilities with the new workloads for <strong>Android SDV</strong> build and compatibility testing.</p>
 <p>Horizon 4.1.0 also delivers several critical bug fixes including security fixes for vulnerable open-source modules used in Horizon and vulnerabilities in application containers.</p>
 <p>Horizon Rel.4.1.0 also delivers also several feature improvements and critical bug fixes.</p>
-<p>Horizon SDV 4.1.0 package offers fully verified and documented upgrade patch (from Rel.4.0.0 to Rel.4.1.0). (see details in /docs/guides/upgrade_guide_4_0_0_to_4_1_0.md)</p>
+<p>Horizon SDV 4.1.0 package offers fully verified and documented upgrade patch (from Rel.4.0.0 to Rel.4.1.0). (see details in <a href="docs/guides/upgrade_guide_4_0_0_to_4_1_0.md">/docs/guides/upgrade_guide_4_0_0_to_4_1_0.md</a>)</p>
 
 <h2>New Features</h2>
 
@@ -3254,7 +3254,7 @@ limitations under the License. -->
 </ul>
 </li>
 
-<li><p>The new <strong>Upgrade Guide</strong> (/docs/guides/upgrade_guide_4_0_0_to_4_1_0.md) provide guideline for Rel.4.0.0 -&gt; Rel.4.1.0 upgrade. (TAA-1868)</p>
+<li><p>The new <strong>Upgrade Guide</strong> (<a href="docs/guides/upgrade_guide_4_0_0_to_4_1_0.md">/docs/guides/upgrade_guide_4_0_0_to_4_1_0.md</a>) provide guideline for Rel.4.0.0 -&gt; Rel.4.1.0 upgrade. (TAA-1868)</p>
 </li>
 
 <li><p>New <strong>Horizon modular architecture - Functional description/User Guide document</strong> (/docs/developer_portal_user_guide.md) (TAA-1826)</p>
@@ -4464,7 +4464,7 @@ limitations under the License. -->
 <p>Horizon SDV 4.0.0 is the new Horizon major release which extends platform capabilities with support for Agentic AI features and experimental implementation for new Horizon Modular Architecture designed based on ARGO application suite (Events/Workflows/CD). </p>
 <p>Horizon SDV solution in Rel.4.0.0 enables coexistence of know Horizon architecture with the new modular architecture which introduces Module Manager to manage Horizon entities defined as Modules. Google KCC solution is used to spin up dynamic GCP resources required for Horizon. This release introduce limited PoC/MVP implementation with open Horizon API and CLI  with support for the first Android Build Module. New Developer Portal Application can be used to manage Horizon services in the new architecture.  </p>
 <p>Horizon Rel.4.0.0 also delivers also several feature improvements and critical bug fixes.</p>
-<p>Horizon SDV 3.1.0 package offers fully verified and documented upgrade patch (from Rel.3.0.0 to Rel.3.1.0). (see details in /docs/guides/upgrade_guide_3_0_0_to_3_1_0.md)</p>
+<p>Horizon SDV 3.1.0 package offers fully verified and documented upgrade patch (from Rel.3.0.0 to Rel.3.1.0). (see details in <a href="docs/guides/upgrade_guide_3_0_0_to_3_1_0.md">/docs/guides/upgrade_guide_3_0_0_to_3_1_0.md</a>)</p>
 
 <h2>New Features</h2>
 
@@ -5047,10 +5047,10 @@ limitations under the License. -->
 <li><p>/docs/workloads/guides/pipeline_guide.md document updated with information how Keycloak Group and Roles improvements impacts workflows management and executions.  </p>
 </li>
 
-<li><p>Rel.4.0.0 provides with several updates in Horizon documentation including e.g. <strong>Horizon Deployment Guide</strong> (/docs/deployment_guide.md). </p>
+<li><p>Rel.4.0.0 provides with several updates in Horizon documentation including e.g. <strong>Horizon Deployment Guide</strong> (<a href="docs/deployment_guide.md">/docs/deployment_guide.md</a>). </p>
 </li>
 
-<li><p>The new Upgrade Guide (/docs/guides/upgrade_guide_3_1_0_to_4_0_0.md) provide guideline for   Rel.3.1.0 -&gt; Rel.4.0.0 upgrade. </p>
+<li><p>The new Upgrade Guide (<a href="docs/guides/upgrade_guide_3_1_0_to_4_0_0.md">/docs/guides/upgrade_guide_3_1_0_to_4_0_0.md</a>) provide guideline for   Rel.3.1.0 -&gt; Rel.4.0.0 upgrade. </p>
 </li>
 </ul>
 
@@ -7348,7 +7348,7 @@ limitations under the License. -->
 <h2>Summary</h2>
 <p>Horizon SDV 3.1.0 is the minor release which extends platform capabilities with support for Sub-environments and additional MCP server configuration for Android Studio and Android Studio for Platforms IDEs. Horizon 3.1.0 also delivers several critical bug fixes including security fixes for network configurations and vulnerabilities in application containers.</p>
 <p>Rel.3.1.0 defines rules for Partner Contributions Repository and recommended directory structure for third party modules provided from external Horizon Partners which are documented in <strong>contributing.md</strong> file located in the <strong>/doc</strong> directory of Horizon SDV repository. </p>
-<p>Horizon SDV 3.1.0 package offers fully verified and documented upgrade patch (from Rel.3.0.0 to Rel.3.1.0). (see details in /docs/guides/upgrade_guide_3_0_0_to_3_1_0.md)</p>
+<p>Horizon SDV 3.1.0 package offers fully verified and documented upgrade patch (from Rel.3.0.0 to Rel.3.1.0). (see details in <a href="docs/guides/upgrade_guide_3_0_0_to_3_1_0.md">/docs/guides/upgrade_guide_3_0_0_to_3_1_0.md</a>)</p>
 
 <h2>New Features</h2>
 
@@ -7583,13 +7583,13 @@ limitations under the License. -->
 <h2>Documentation update</h2>
 
 <ul>
-<li><p>Rel.3.1.0 provides with several updates in Horizon documentation including e.g. <strong>Horizon Deployment Guide</strong> (/docs/deployment_guide.md). </p>
+<li><p>Rel.3.1.0 provides with several updates in Horizon documentation including e.g. <strong>Horizon Deployment Guide</strong> (<a href="docs/deployment_guide.md">/docs/deployment_guide.md</a>). </p>
 </li>
 
 <li><p>The new<strong> contributing.md</strong> document  (/doc/contributing.md) defines rules for Partner Contributions Repository integration and recommended directory structure for third party modules provided from external Horizon Partners. </p>
 </li>
 
-<li><p>The new Upgrade Guide (/docs/guides/upgrade_guide_3_0_0_to_3_1_0.md) provide guideline for   Rel.3.0.0 -&gt; Rel.3.1.0 upgrade. </p>
+<li><p>The new Upgrade Guide (<a href="docs/guides/upgrade_guide_3_0_0_to_3_1_0.md">/docs/guides/upgrade_guide_3_0_0_to_3_1_0.md</a>) provide guideline for   Rel.3.0.0 -&gt; Rel.3.1.0 upgrade. </p>
 </li>
 </ul>
 

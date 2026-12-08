@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-apiVersion: "gerritoperator.google.com/v1beta15"
+apiVersion: {{ .Values.config.gerrit.apiVersion | quote }}
 kind: GerritCluster
 metadata:
   name: {{ .Values.config.namespacePrefix }}gerrit
@@ -22,7 +22,7 @@ metadata:
 spec:
   containerImages:
     gerritImages:
-      tag: v0.1-764-g2f33a537b8-3.11.1-489-g177cc22f91
+      tag: {{ .Values.config.gerrit.imageTag | quote }}
   eventsBroker:
     brokerType: NONE
   storage:
@@ -87,9 +87,14 @@ spec:
           - name: download-commands
           - name: delete-project
           - name: gitiles
-          - name: gerrit-oauth-provider
-            url: https://github.com/davido/gerrit-oauth-provider/releases/download/v3.5.1/gerrit-oauth-provider.jar
-            sha1: 8e3903ec02900fdec20208242959724cc10f240c
+          - name: {{ .Values.gerrit.plugins.oauth.name }}
+            url: {{ .Values.gerrit.plugins.oauth.url }}
+            sha1: {{ .Values.gerrit.plugins.oauth.sha1 }}
+          {{- range .Values.gerrit.plugins.mirrored }}
+          - name: {{ .name }}
+            url: {{ include "gerrit.pluginMirror.baseURL" $ }}/{{ .object }}
+            sha1: {{ .sha1 }}
+          {{- end }}
         configFiles:
           gerrit.config: |-
             [gerrit]
@@ -117,7 +122,7 @@ spec:
             [container]
               heapLimit = 4g
             [plugin "gerrit-oauth-provider-keycloak-oauth"]
-              root-url = https://{{ .Values.config.domain }}
+              root-url = https://{{ .Values.config.domain }}/auth
               realm = "horizon"
               client-id = "gerrit"
             [pack]

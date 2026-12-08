@@ -129,12 +129,18 @@ spec:
         description: "cacheman sync timeout in seconds; 0 disables the wait."
       - name: postRepoCommand
         value: {{ .Values.spec.postRepoCommand | quote }}
-        description: "Optional commands run after the mount and before the build (Jenkins POST_REPO_COMMAND). The build/soong sandbox fix ABFS needs is applied automatically per Android version (A15 cherry-picks plus soong.go sed, A16 soong.go patch); leave empty unless extra commands are needed."
+        description: "Optional commands run after the mount and before the build (Jenkins POST_REPO_COMMAND). The build/soong sandbox fix ABFS needs is applied automatically per Android version (A15 cherry-picks plus soong.go sed, A16 sandboxPath sed, A17 relative LOG_DIR). Android 17 also raises pogreb MaxValueLength. Leave empty unless extra commands are needed."
       - name: aaosParallelBuildJobs
         value: {{ .Values.spec.parallelBuildJobs | quote }}
         description: "Parallel build jobs (-j). Default: 16. Empty lets the build system decide. If the ABFS cacheman socket gets overloaded during the build, the value may be too high."
+{{- else }}
+      # Same slot the ABFS variant uses inside its parameter list. sensors.yaml
+      # maps this to index 11; keep it immediately before aiReviewRuntime.
+      - name: postRepoCommand
+        value: {{ .Values.spec.postRepoCommand | quote }}
+        description: "Optional additional commands post repo sync/fetch, git clone and prior to build/make. Single command line only, use logical operators to execute subsequent commands."
 {{- end }}
-      # Appended after the positional ABFS parameters so sensors.yaml can map it to index 11+len(abfs).
+      # Appended after the positional ABFS parameters so sensors.yaml can map it to index 11+len(tail params).
       - name: aiReviewRuntime
         value: {{ .Values.spec.aiReviewRuntime | default "agy" | quote }}
         enum:
@@ -149,8 +155,6 @@ spec:
         # so the autoscaler must leave it alone; the Jenkins job sets this to
         # "false" for the same reason.
         cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
-      labels:
-        aaos_abfs_pod: "true"
     nodeSelector:
       workloadLabel: android-abfs-build
       # The COS build pool carries the same workloadLabel and taint. Pin to the
@@ -167,8 +171,6 @@ spec:
     metadata:
       annotations:
         cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
-      labels:
-        aaos_pod: "true"
     nodeSelector:
       workloadLabel: android
     tolerations:
@@ -177,7 +179,7 @@ spec:
         value: android
         effect: NoSchedule
 {{- end }}
-    # Pod anti-affinity is applied only to build templates.
+    # Pod anti-affinity is applied to the build and gemini-review templates.
   # Per-workflow PVC (one per workflow execution).
   # Per-workflow mode keeps different workflows isolated even on same node.
   volumeClaimTemplates:

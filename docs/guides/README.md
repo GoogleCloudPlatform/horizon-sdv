@@ -29,6 +29,16 @@ Use these when moving between documented releases on an existing environment (no
 | 4.2.0 | 4.3.0 | [upgrade_guide_4_2_0_to_4_3_0.md](upgrade_guide_4_2_0_to_4_3_0.md) |
 | 4.3.0 | 5.0.0 | [upgrade_guide_4_3_0_to_5_0_0.md](upgrade_guide_4_3_0_to_5_0_0.md) |
 
+<a id="component-migrations"></a>
+
+## Component migrations
+
+Use these when a platform component moves version inside a release and the data has to be kept.
+
+| Component | From | To | Guide |
+|-----------|------|----|-------|
+| Gerrit | 3.11.1 | 3.14.2 | [gerrit_3_11_1_to_3_14_2_migration.md](gerrit_3_11_1_to_3_14_2_migration.md) |
+
 <a id="maintenance-guides"></a>
 
 ## Maintenance & security guides
