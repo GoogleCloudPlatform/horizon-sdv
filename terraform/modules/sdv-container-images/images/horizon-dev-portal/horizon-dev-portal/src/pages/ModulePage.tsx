@@ -1270,6 +1270,16 @@ function pickLogArtifactForNode(
   return undefined;
 }
 
+// gs:// becomes https://storage.cloud.google.com/; each path segment is encoded so #, ?, and % stay in the name.
+// Only gs:// and http(s) are returned. Anything else hides the GCS button.
+function gcsBrowserUrl(gcsUri: string): string | undefined {
+  if (gcsUri.startsWith('gs://')) {
+    const path = gcsUri.slice('gs://'.length).split('/').map(encodeURIComponent).join('/');
+    return `https://storage.cloud.google.com/${path}`;
+  }
+  return /^https?:\/\//.test(gcsUri) ? gcsUri : undefined;
+}
+
 /** Resolve archived GCS URI and Horizon download artifact for a workflow node. */
 function nodeArchivedLogLinks(
   n: { id: string; displayName?: string; templateName?: string },
@@ -1814,61 +1824,68 @@ function WorkflowDetailSections({
             </Typography>
           ) : (
             <Stack spacing={1}>
-              {fileArtifacts.map((a) => (
-                <Stack
-                  key={`${a.nodeId}-${a.name}-${a.templateName}`}
-                  direction="row"
-                  alignItems="center"
-                  spacing={1}
-                  flexWrap="wrap"
-                  useFlexGap
-                >
-                  <Typography variant="body2" fontWeight={500} component="span">
-                    {a.fileName ?? a.name}
-                  </Typography>
-                  {(a.displayName || a.templateName) && (
-                    <Chip size="small" variant="outlined" label={a.displayName || a.templateName} />
-                  )}
-                  {a.module && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={`MOD: ${a.module}`}
-                      color="primary"
-                    />
-                  )}
-                  {a.workflowTemplate && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={`WT: ${a.workflowTemplate}`}
-                      color="primary"
-                    />
-                  )}
-                  {a.gcsUri && (
-                    <Tooltip title="Open GCS URI">
-                      <Button
-                        size="small"
-                        startIcon={<CloudOutlinedIcon />}
-                        href={a.gcsUri}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        GCS
-                      </Button>
-                    </Tooltip>
-                  )}
-                  <Button
-                    size="small"
-                    variant="contained"
-                    disableElevation
-                    startIcon={<DownloadOutlinedIcon />}
-                    onClick={() => void downloadArtifact(wf, a)}
+              {fileArtifacts.map((a) => {
+                const artifactGcsHref = a.gcsUri ? gcsBrowserUrl(a.gcsUri) : undefined;
+                return (
+                  <Stack
+                    key={`${a.nodeId}-${a.name}-${a.templateName}`}
+                    direction="row"
+                    alignItems="center"
+                    spacing={1}
+                    flexWrap="wrap"
+                    useFlexGap
                   >
-                    Download
-                  </Button>
-                </Stack>
-              ))}
+                    <Typography variant="body2" fontWeight={500} component="span">
+                      {a.fileName ?? a.name}
+                    </Typography>
+                    {(a.displayName || a.templateName) && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={a.displayName || a.templateName}
+                      />
+                    )}
+                    {a.module && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`MOD: ${a.module}`}
+                        color="primary"
+                      />
+                    )}
+                    {a.workflowTemplate && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`WT: ${a.workflowTemplate}`}
+                        color="primary"
+                      />
+                    )}
+                    {artifactGcsHref && (
+                      <Tooltip title="Open GCS URI">
+                        <Button
+                          size="small"
+                          startIcon={<CloudOutlinedIcon />}
+                          href={artifactGcsHref}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          GCS
+                        </Button>
+                      </Tooltip>
+                    )}
+                    <Button
+                      size="small"
+                      variant="contained"
+                      disableElevation
+                      startIcon={<DownloadOutlinedIcon />}
+                      onClick={() => void downloadArtifact(wf, a)}
+                    >
+                      Download
+                    </Button>
+                  </Stack>
+                );
+              })}
             </Stack>
           )}
         </CardContent>
@@ -1929,6 +1946,7 @@ function WorkflowDetailSections({
                   archived,
                   logOutputArtifacts
                 );
+                const gcsHref = gcsUri ? gcsBrowserUrl(gcsUri) : undefined;
                 const stageLabel = n.displayName || n.id;
                 const archivedArtifactResolved = download
                   ? {
@@ -1992,12 +2010,12 @@ function WorkflowDetailSections({
                       )}
                     </TableCell>
                     <TableCell align="center">
-                      {gcsUri ? (
+                      {gcsHref ? (
                         <Tooltip title="Open in GCS">
                           <Button
                             size="small"
                             startIcon={<CloudOutlinedIcon />}
-                            href={gcsUri}
+                            href={gcsHref}
                             target="_blank"
                             rel="noreferrer"
                           >
