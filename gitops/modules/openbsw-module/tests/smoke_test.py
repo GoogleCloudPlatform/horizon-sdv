@@ -333,6 +333,8 @@ def check_workflows():
             own = term["labelSelector"]["matchExpressions"][1]
             if own != {"key": "workflows.argoproj.io/workflow", "operator": "NotIn", "values": ["{{workflow.name}}"]}:
                 fail(f"{name} anti-affinity must exclude only pods of other workflows, got {own}")
+            if term.get("namespaceSelector") != {}:
+                fail(f"{name} anti-affinity must match openbsw_pod in every namespace, got {term.get('namespaceSelector')}")
             prefer = defaults["affinity"]["podAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"][0]
             prefer_expr = prefer["podAffinityTerm"]["labelSelector"]["matchExpressions"][0]
             if prefer["podAffinityTerm"]["topologyKey"] != "kubernetes.io/hostname" or prefer_expr != {
@@ -430,6 +432,10 @@ def check_workflows():
     args = {p["name"]: p["value"] for p in image_tasks["build-image"]["arguments"]["parameters"]}
     if args.get("openbswPool") != "true":
         fail("openbsw-builder-image must pass openbswPool=true")
+    common = docs(run(["helm", "template", "common", str(COMMON_IMAGE_CHART), "--set", "cloud.project=p1"]))
+    build = next(t for doc in common if doc.get("kind") == "ClusterWorkflowTemplate" and doc["metadata"]["name"] == "common-docker-image-build" for t in doc["spec"]["templates"] if t["name"] == "build")
+    if "namespaceSelector: {}" not in build.get("podSpecPatch", "") or "openbsw_pod" not in build.get("podSpecPatch", ""):
+        fail("common-docker-image-build openbswPool anti-affinity must match openbsw_pod in every namespace")
     if args.get("dryRun") != "{{workflow.parameters.noPush}}":
         fail(f"openbsw-builder-image must pass dryRun={{{{workflow.parameters.noPush}}}}, got {args.get('dryRun')}")
     if "ai-review" not in run(["helm", "template", str(CHART / "argo-workflows"), "--set", "cloud.project=p1", *PIPELINE_REPO_SET]):

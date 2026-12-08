@@ -20,7 +20,8 @@ Include under spec.templateDefaults:
 {{ include "openbsw.templateDefaults" . | nindent 4 }}
 
 Every pod carries openbsw_pod and refuses a node that runs an openbsw_pod pod of another workflow
-(or of Jenkins, which has no workflows.argoproj.io/workflow label). Pods of the same workflow may
+(or of Jenkins, which has no workflows.argoproj.io/workflow label). namespaceSelector: {} matches
+that label in every namespace, so a Jenkins agent in jenkins counts. Pods of the same workflow may
 share a node, and prefer to: a workflow that runs steps in parallel (pod per step) then holds one
 machine, not one per step. Argo sets workflows.argoproj.io/workflow on every pod and substitutes
 {{workflow.name}} in the template before the pod is created.
@@ -49,6 +50,7 @@ affinity:
               operator: NotIn
               values:
                 - '{{ "{{" }}workflow.name{{ "}}" }}'
+        namespaceSelector: {}
         topologyKey: kubernetes.io/hostname
   podAffinity:
     preferredDuringSchedulingIgnoredDuringExecution:

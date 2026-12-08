@@ -165,6 +165,7 @@ spec:
                 - key: workflows.argoproj.io/workflow
                   operator: NotIn
                   values: ["{{workflow.name}}"]
+            namespaceSelector: {}
             topologyKey: kubernetes.io/hostname
       podAffinity:
         preferredDuringSchedulingIgnoredDuringExecution:
@@ -180,7 +181,7 @@ spec:
 
 `argo-workflows/templates/_helpers.tpl` defines `openbsw.templateDefaults` for that block. The same selector and tolerations are in the `openbsw-workflow-scheduling` ConfigMap.
 
-Every pod on the pool carries `openbsw_pod` and refuses a node that runs an `openbsw_pod` pod of another workflow (`workflows.argoproj.io/workflow` `NotIn` the own `{{workflow.name}}`). Pods of the same workflow may share a node and prefer it (`preferredDuringScheduling` pod affinity on the same label), so the pod-per-step steps of one build, including the parallel `check-image` and `prepare-pipeline-git-creds`, do not each hold a machine. Jenkins OpenBSW pods have no workflow label and the same `openbsw_pod` rule, so an Argo pod and a Jenkins pod still do not share a node. Resource requests and limits are capacity settings and do not reserve the node, so they keep working if the pool machine type changes. `safe-to-evict: "false"` stops a scale-down from killing a build, test or development instance.
+Every pod on the pool carries `openbsw_pod` and refuses a node that runs an `openbsw_pod` pod of another workflow (`workflows.argoproj.io/workflow` `NotIn` the own `{{workflow.name}}`). Pods of the same workflow may share a node and prefer it (`preferredDuringScheduling` pod affinity on the same label), so the pod-per-step steps of one build, including the parallel `check-image` and `prepare-pipeline-git-creds`, do not each hold a machine. Jenkins OpenBSW pods have no workflow label and the same `openbsw_pod` rule. `namespaceSelector: {}` matches that label in every namespace, including the `jenkins` namespace, so an Argo pod and a Jenkins pod do not share a node. Resource requests and limits are capacity settings and do not reserve the node, so they keep working if the pool machine type changes. `safe-to-evict: "false"` stops a scale-down from killing a build, test or development instance.
 
 The pod affinity only sees running pods, so it does not hold together steps that run one after another. In `openbsw-bsw-builder` each step therefore also gets a `podSpecPatch` with a preferred node affinity (weight 100) on `kubernetes.io/hostname`: `fetch-pipeline` prefers the node of `check-image` (`{{tasks.check-image.hostNodeName}}`), and every later step the node of `fetch-pipeline`. The preference is not required, so a step still runs when that node is gone or another workflow took it between two steps (the anti-affinity then keeps it off), instead of staying Pending.
 
