@@ -64,7 +64,7 @@ Once a release with RBAC is deployed, users get the access of their role. Prepar
 
 | Module | Admin-only templates |
 | --- | --- |
-| `workloads-android` | `cf-instance-template-x86-delete`, `cf-instance-template-arm64-delete`, `aaos-builder-runtime-image-delete`, `abfs-builder-runtime-image-delete` |
+| `workloads-android` | `cf-instance-template-x86-delete`, `cf-instance-template-arm64-delete`, `aaos-builder-runtime-image-delete`, `abfs-builder-runtime-image-delete`, `cf-instance-template-x86-update-ssh-keys`, `cf-instance-template-arm64-update-ssh-keys` |
 | `remotive-topology` | `remotive-instance-template-delete`, `remotive-builder-image` |
 | `abfs-data` | `abfs-license-import`, `abfs-license-clear`, `abfs-spanner-backup-schedule-manage` |
 | `cloud-workstations` | `cws-create-config`, `cws-update-config`, `cws-delete-config`, `cws-admin-create-workstation`, `cws-admin-delete-workstation`, `cws-admin-get-workstation`, `cws-admin-list-workstations`, `cws-admin-add-workstation-users`, `cws-admin-remove-workstation-users` |

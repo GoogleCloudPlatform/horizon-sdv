@@ -162,10 +162,12 @@ spec:
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.cron
+                value: "0 23 * * *"
               dest: spec.arguments.parameters.2.value
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.retentionDuration
+                value: "604800"
               dest: spec.arguments.parameters.3.value
             - src:
                 dependencyName: webhook-dep

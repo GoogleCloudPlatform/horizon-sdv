@@ -193,6 +193,10 @@ spec:
       - name: backupScheduleAction
         value: ""
         description: "CREATE, UPDATE or DELETE."
+        enum:
+        - "CREATE"
+        - "UPDATE"
+        - "DELETE"
       - name: backupScheduleId
         value: ""
         description: "Schedule identifier. Required."
