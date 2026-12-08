@@ -27,6 +27,7 @@ A release includes RBAC if `terraform/env/variables.tf` defines `sdv_enable_role
   - [Section #2b - Argo CD and Grafana are for administrators only](#section-2b---argo-cd-and-grafana-are-for-administrators-only)
   - [Section #2c - Submitter comes from the token](#section-2c---submitter-comes-from-the-token)
   - [Section #2d - Destructive options are separate templates](#section-2d---destructive-options-are-separate-templates)
+  - [Section #2e - Module Manager and the workflow webhook are closed to other callers](#section-2e---module-manager-and-the-workflow-webhook-are-closed-to-other-callers)
 - [Section #3 - Align terraform.tfvars](#section-3---align-terraformtfvars)
 - [Section #4 - Upgrade and check role checks](#section-4---upgrade-and-check-role-checks)
 - [Related documentation](#related-documentation)
@@ -47,7 +48,8 @@ The changes in [Section #2](#section-2---changes-that-apply-on-upgrade) close se
 | Horizon API, Module Manager and the Developer Portal proxy accept only tokens with `horizon-api` in the `aud` claim. | [Section #2a](#section-2a---sign-in-again). Every user signs in again once. |
 | Argo CD and Grafana accept only `administrators`. | [Section #2b](#section-2b---argo-cd-and-grafana-are-for-administrators-only). Add users who still need them to `administrators`. |
 | Horizon API sets the submitter from the token and ignores `submittedBy` and `X-Horizon-Submitted-By` from the client. | [Section #2c](#section-2c---submitter-comes-from-the-token). Integrations that submit on behalf of a user need `impersonate`. |
-| Deleting a shared instance template or builder image, and changing ABFS Spanner backup schedules, are separate templates. | [Section #2d](#section-2d---destructive-options-are-separate-templates). Update pipelines that pass `delete=true`. |
+| Deleting a shared instance template or builder image, refreshing SSH keys on a Cuttlefish instance template, and changing ABFS Spanner backup schedules, are separate templates. | [Section #2d](#section-2d---destructive-options-are-separate-templates). Update pipelines that pass `delete=true` or `updateSshAuthorizedKeys`. |
+| Module Manager accepts calls only from the Developer Portal, and the workflow webhook only from Horizon API and Argo Events, even with `sdv_enable_network_policies = false`. | [Section #2e](#section-2e---module-manager-and-the-workflow-webhook-are-closed-to-other-callers). Move other in-cluster callers to the portal proxy or Horizon API. |
 | New `terraform.tfvars` keys `sdv_enable_role_checks` (default `true`) and the optional default users per role. | [Section #3](#section-3---align-terraformtfvars). |
 
 ---
@@ -104,10 +106,22 @@ A role applies to a whole workflow template, so destructive options moved into t
 | Before | After |
 | --- | --- |
 | `cf-instance-template-x86` or `cf-instance-template-arm64` with `delete=true` | `cf-instance-template-x86-delete` or `cf-instance-template-arm64-delete` |
+| `cf-instance-template-x86` or `cf-instance-template-arm64` with `updateSshAuthorizedKeys=true` | `cf-instance-template-x86-update-ssh-keys` or `cf-instance-template-arm64-update-ssh-keys` |
 | `remotive-instance-template` with `delete=true` | `remotive-instance-template-delete` |
 | `abfs-spanner-backup-schedule` with `backupScheduleAction` `CREATE`, `UPDATE` or `DELETE` | `abfs-spanner-backup-schedule-manage`. `abfs-spanner-backup-schedule` only lists schedules. |
 
-The create templates no longer accept `delete`. Update Horizon CLI scripts and other integrations that submit these templates. Jenkins jobs still use `DELETE=true`.
+The create templates no longer accept `delete`, and the Cuttlefish create templates no longer accept `updateSshAuthorizedKeys`. Horizon API rejects a submit with either parameter with `400`. Update Horizon CLI scripts and other integrations that submit these templates. Jenkins jobs still use `DELETE=true`.
+
+### Section #2e - Module Manager and the workflow webhook are closed to other callers
+
+Two NetworkPolicies are now applied whether `sdv_enable_network_policies` is `true` or `false`, because neither service would otherwise be protected by the role checks:
+
+- **Module Manager** (`allow-module-manager-ingress` in the `module-manager` namespace): port `8082` accepts only the Developer Portal pods. Kubelet health probes on port `8081` still reach it from the node subnets.
+- **Workflow webhook** (`allow-webhook-ingress` in the `argo-events` namespace): the webhook EventSource on port `12000` accepts only pods in the `argo-events` and `horizon-api` namespaces. Before, this policy was applied only with network policies on.
+
+Module Manager also requires a token on every endpoint, including `/openapi.json` and `/swagger`.
+
+If a script, job or tool inside the cluster calls Module Manager or posts to the webhook directly, it stops working after the upgrade. Change it to go through the Developer Portal proxy (`/api/mm/`) or Horizon API (the `horizon` CLI, or `POST /v1/modules/{module}/workflowTemplates/{template}/submit`) with a token, so the role checks apply to it.
 
 ---
 
