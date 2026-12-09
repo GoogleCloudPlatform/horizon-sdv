@@ -37,12 +37,9 @@ config:
     # moves an existing site from schema 185 to 186, and all four indexes change
     # version. The site cannot go back to 3.11.1 or to a 3.14.x release build
     # afterwards.
-    # A cluster still storing gerritoperator.google.com/v1beta15 cannot jump
-    # straight to this operator. Step the operator and GerritCluster apiVersion
-    # first, leaving the Gerrit image unchanged, and clear the old version from
-    # each CRD's status.storedVersions between steps:
-    #   v0.1-811-gc554aa3c (c554aa3c427043d223a3e5078af4fdea3db296fc) / v1beta16
-    #   v0.1-832-g9cb5278d (9cb5278d6bece05af9aae4f5f8717b1f096a4d6f) / v1beta17
+    # Keep these pins on the final operator. deploy.sh --apply walks an existing
+    # cluster from v1beta15 through v1beta16 and v1beta17 before Argo CD syncs
+    # this chart, and a new cluster installs v1beta18 directly.
     # See docs/guides/gerrit_3_11_1_to_3_14_2_migration.md.
     gerrit:
       operator:

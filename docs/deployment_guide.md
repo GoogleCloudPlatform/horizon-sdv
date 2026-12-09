@@ -351,7 +351,7 @@ Steps to start the Terraform workflow.
   - `-d, --destroy` Deprovision all Terraform-managed infrastructure resources. Example: `./container-deploy.sh -d` or `./container-deploy.sh --destroy`
   - `-h, --help` Display the help message with available commands. Example: `./container-deploy.sh -h` or `./container-deploy.sh --help`
 
-3. The script `./container-deploy.sh` supports [**Google Cloud Shell**](https://docs.cloud.google.com/shell/docs/launching-cloud-shell), Linux or Windows (with [WSL](https://learn.microsoft.com/en-us/windows/wsl/install)).
+3. The script `./container-deploy.sh` supports [**Google Cloud Shell**](https://docs.cloud.google.com/shell/docs/launching-cloud-shell), Linux or Windows (with [WSL](https://learn.microsoft.com/en-us/windows/wsl/install)). On apply, an existing cluster has its Gerrit operator API walked forward to `v1beta18` before Terraform runs. A new project installs that version directly.
 
 > [!Note]
 > GCE Disks or other GCE resources provisioned by the GKE cluster will not be automatically removed while running
@@ -366,7 +366,7 @@ Steps to start the Terraform workflow.
 > [!Important]
 > Use this deployment method ONLY on **Linux** (Ubuntu or Debian based distros), not tested on WSL or other platforms.
 
-1. The below listed tools are required to be installed. kubectl is not required to run `./deploy.sh`. It is required later, in [Section #3c - Connect to GKE via Connect Gateway](#section-3c---connect-to-gke-via-connect-gateway).
+1. The below listed tools are required to be installed. kubectl is not required to run `./deploy.sh`. On apply, an existing cluster is reached through Connect Gateway. If its Gerrit operator API is older than `v1beta18`, apply walks it forward and marks Gerrit indexes not ready before Terraform runs, and downloads kubectl for that walk. A new project has no cluster yet, so the walk is skipped and the operator is installed at `v1beta18`. kubectl is required later, in [Section #3c - Connect to GKE via Connect Gateway](#section-3c---connect-to-gke-via-connect-gateway), for your own commands. See [Gerrit 3.11.1 to 3.14.2](guides/gerrit_3_11_1_to_3_14_2_migration.md).
    1. [Terraform](https://developer.hashicorp.com/terraform/tutorials/aws-get-started/install-cli)
    2. Docker - [Linux](https://docs.docker.com/engine/install/)
    3. [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk)

@@ -177,6 +177,10 @@ If the mirror stays in `ImagePullBackOff`, the image was not pushed. Run the dep
 
 ## Section #2 - Step the operator API version
 
+`./deploy.sh -a` and `./container-deploy.sh -a` run this walk when the cluster already exists. They call `tools/scripts/gerrit/migrate-gerrit-operator-api.sh` before Terraform. The pins in `gitops/values.yaml` stay on `v1beta18` and the 3.14.2 image. The script pauses auto-sync of `gerrit-operator` and every `gerrit` application, installs each operator below, rewrites every object, and clears the old stored version. It then marks indexes not ready and turns auto-sync back on, so Argo CD applies this chart. A new cluster has no Gerrit custom resource definitions, so the script returns immediately and the operator is installed at `v1beta18`. The same apply also repairs a cluster whose operator sync is already failing because `status.storedVersions` is still an older beta.
+
+The steps below are that walk, for a cluster you are repairing by hand.
+
 The operator custom resource definitions use no conversion webhook. Each operator serves two API versions. The newer one is stored. Kubernetes rejects a definition update that drops a version still listed in `status.storedVersions`, so every object must be rewritten and the old version cleared before the next step.
 
 Keep `config.chartVersions.gerrit.imageTag` on `v0.1-764-g2f33a537b8-3.11.1-489-g177cc22f91` for both steps.
@@ -227,7 +231,7 @@ If Argo CD reports the operator definitions as invalid, with a stored version th
 
 ## Section #3 - Switch to the 3.14.2 image
 
-Mark every index not ready, immediately before pushing the commit below. `gerrit-init` rebuilds only indexes that are not ready. It reads this file on the site volume:
+Apply marks every index not ready while `gerrit-0` is still on 3.11.1, after the operator storage version is `v1beta18` and before it turns auto-sync back on. Auto-sync then applies the 3.14.2 image. The commands below are that mark, for a cluster you are repairing by hand. `gerrit-init` rebuilds only indexes that are not ready. It reads this file on the site volume:
 
 ```bash
 kubectl -n gerrit exec gerrit-0 -c gerrit -- df -h /var/gerrit
@@ -321,3 +325,4 @@ Only a failure in step 1 of [Section #3](#section-3---switch-to-the-3142-image) 
 - `versions.yaml` (`images.gerrit-plugin-mirror`) and `terraform/modules/base`: image version and the nginx build-arg.
 - `gitops/templates/gerrit.yaml`: the Gerrit application and the network policies, including those of the mirror.
 - `gitops/templates/gerrit-operator.yaml`: the operator Application.
+- `tools/scripts/gerrit/migrate-gerrit-operator-api.sh`: the walk `./deploy.sh -a` runs on an existing cluster.
