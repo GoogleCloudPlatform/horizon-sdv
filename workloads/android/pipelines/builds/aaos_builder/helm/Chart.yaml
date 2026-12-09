@@ -19,5 +19,5 @@ apiVersion: v2
 name: aaos-builder
 description: Helm chart for AAOS builder workflow + sample CR; values-abfs.yaml renders the ABFS builder
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "1.0"

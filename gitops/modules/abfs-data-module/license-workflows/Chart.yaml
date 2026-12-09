@@ -15,5 +15,5 @@
 apiVersion: v2
 name: abfs-data-license-workflows
 description: Argo WorkflowTemplates for ABFS license Secret import/change/clear
-version: 0.1.0
+version: 0.1.1
 type: application

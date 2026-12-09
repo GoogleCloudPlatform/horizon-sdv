@@ -75,6 +75,8 @@ ABFS is split into three modules plus the Android workloads. Each module is an A
 
 `abfs-client-module-cos` (COS nodes with casfs shipped in the image) exists in the repository but is not registered in the catalog: it needs GKE ≥ 1.36 with COS 129 LTS carrying casfs 0.1.14 and was not tested.
 
+The casfs installer (DaemonSet and script) is implemented once, in the library chart `gitops/modules/abfs-common/casfs-installer`, and used by `abfs-service-module` and `abfs-client-ubuntu`. It installs the module on Ubuntu pools (prebuilt package or source build). `abfs-client-module-cos` has no installer, because COS ships casfs in the node image. See its [README](../../../gitops/modules/abfs-common/casfs-installer/README.md).
+
 Module READMEs: [abfs-data](../../../gitops/modules/abfs-data-module/README.md), [abfs-service-module](../../../gitops/modules/abfs-service-module/README.md), [abfs-client-ubuntu](../../../gitops/modules/abfs-client-module-ubuntu/README.md).
 
 ### How the modules interact <a name="interaction"></a>
@@ -131,7 +133,7 @@ Before you attempt to enable the ABFS modules, ensure `workloads-common` and `wo
    kubectl get application -n argocd | grep abfs-client-ubuntu
    kubectl get containernodepool abfs-build-node-pool-ubuntu -n abfs-client-module-ubuntu-overview
    ```
-5. **Check the ABFS workflows are visible**: `abfs-license-import`, `abfs-license-clear`, `abfs-uploader-config-select`, `abfs-spanner-backup-schedule` on the `abfs-data` page, `abfs-smoke-test` on `abfs-service-module`, `aaos-builder-abfs` and `abfs-builder-runtime-image` on `workloads-android`.
+5. **Check the ABFS workflows are visible**: `abfs-license-import`, `abfs-license-clear`, `abfs-uploader-config-select`, `abfs-spanner-backup-schedule` on the `abfs-data` page, `aaos-builder-abfs` and `abfs-builder-runtime-image` on `workloads-android`.
 
 Seeding starts as soon as the uploaders are Ready, for the row that is active in the uploader table (default `Android17_r1`, see [Seed Spanner](#seed)). Seeding time depends on what was seeded before (see [Seed Spanner](#seed)); builds for that revision work only after seeding completed.
 
@@ -172,20 +174,27 @@ Seeding is driven by the uploader table, ConfigMap `horizon/abfs-uploader-config
 
 Manifest URL `https://android.googlesource.com/platform/manifest`, file `default.xml`. The build parameter `UPLOADER_MANIFEST_SERVER` / `abfs.uploaderManifestServer` (`android.googlesource.com`) must stay the host the uploaders seed from.
 
+Predefined rows seed with Gerrit change refs skipped. Their `fetch-ref-spec` is `refs/*:refs/*`, `^refs/changes/*`, `^refs/cache-automerge/*`. A leading `^` excludes that ref. Change refs dominate seed time, so `enableGerritSupport` defaults to `false`. Set it to `true` on the selected predefined row to fetch Gerrit changes and skip only `^refs/changes/*/meta` and `^refs/changes/*/robot-comments` (plus `^refs/cache-automerge/*`). The flag is stored on that row and shown again the next time the form opens. `AndroidCustom` has no flag; its `fetch-ref-spec` is the one in `Configuration`.
+
 **Switch or add a revision.**
 
-1. Portal → `abfs-data` → Workflow Templates → `abfs-uploader-config-select`.
-2. `Android_Versions`: pick a predefined row, or `AndroidCustom` and edit `Configuration` (a YAML block with `name: AndroidCustom` and `repo: {url, branch, file, fetch-ref-spec}`). For predefined rows `Configuration` is read-only. The custom block is saved and shown again the next time the form is opened.
-3. Submit. The workflow patches the ConfigMap, then, when `abfs-service-module` is enabled, deletes uploader pod `-0` and restarts the StatefulSet. Pod `-0` publishes the new ABFS ref through a fresh `abfs-pusher-config-sync` Job, every uploader waits until the ref matches the active row, and seeding of the new manifest starts. The workflow waits up to 90 minutes for the ref and the rollout, then exits.
+1. Portal → `abfs-data` → Workflow Templates → `abfs-uploader-config-select`. The form opens on the Android version saved by the previous submit and, for a predefined row, on that row's `enableGerritSupport` value.
+2. `Android_Versions`: pick a predefined row, or `AndroidCustom` and edit `Configuration` (a YAML block with `name: AndroidCustom` and `repo: {url, branch, file, fetch-ref-spec}`). For predefined rows `Configuration` is read-only and follows `enableGerritSupport` (`false` or `true`). `AndroidCustom` hides that dropdown. With no saved custom repo the box shows the Android15 predefined config with Gerrit changes skipped, and a note under the box lists the refspecs that fetch or skip Gerrit changes. The custom block is saved and shown again the next time the form is opened.
+3. Submit. The workflow patches the ConfigMap. When `abfs-service-module` is enabled, it deletes uploader pod `-0` and restarts the StatefulSet if the selection changes the active row, the predefined `fetch-ref-spec` (`enableGerritSupport`), or the `AndroidCustom` repo. Pod `-0` then publishes the new ABFS ref through a fresh `abfs-pusher-config-sync` Job, every uploader waits until the ref matches the active row, and seeding of the new manifest starts. The workflow waits up to 90 minutes for the ref and the rollout, then waits until the uploaders have pushed every project of the new row (up to 3 hours) and marks the row `synced`. **A Succeeded workflow means the seed has finished**: about one hour for a release that is new to the uploaders, a few minutes for one already on their disks. A workflow that fails on the time limit leaves the row `synced: false`. Submitting the row that is already active, with the same `enableGerritSupport` and the same `AndroidCustom` repo, leaves the uploaders running and only checks the seed.
 4. Monitor:
    ```bash
    kubectl logs -n abfs job/abfs-pusher-config-sync
    kubectl rollout status statefulset/abfs-gerrit-uploader -n abfs
    kubectl logs -n abfs abfs-gerrit-uploader-0 -c abfs-uploader --tail=100
+   kubectl get configmap abfs-uploader-config -n horizon -o jsonpath='{.data.seed-status}'
    ```
-   The current implementation seeds a single branch/revision at a time. If the `AndroidLatest` row is seeded first, later seeds are faster because most of the sources of the new branch already reside on the ABFS server. Previously seeded revisions stay in Spanner/GCS and remain buildable. Selecting a row that is already active changes nothing and does not restart the uploaders.
+   Seed progress is in the workflow log (one line per minute, `seed <row>: <done>/<total> projects`), in key `seed-status` of the ConfigMap, and on the `abfs-data` overview page under **Status → Seed** (`In progress (870/1329 projects)`, `Finished (…)`, `Not confirmed …`, `Not finished …`). The row is marked `synced` only by this workflow, after it has seen the full project list of the row.
 
-The predefined rows are fixed when `abfs-data` is installed: the parent Application ignores `data` of the ConfigMap (so a row made active from the portal is not reverted by a sync), which also means a row added to `uploaderConfig.entries` later never reaches a running installation. For a manifest that is not in the list, select the `AndroidCustom` row and edit its `Configuration`. If the ConfigMap is absent (abfs-data disabled) the uploaders fall back to `pusher.fallbackRepo` in `abfs-service-module/abfs/values.yaml` and log a WARNING.
+   The current implementation seeds a single branch/revision at a time. If the `AndroidLatest` row is seeded first, later seeds are faster because most of the sources of the new branch already reside on the ABFS server. Previously seeded revisions stay in Spanner/GCS and remain buildable. Selecting the row that is already active restarts the uploaders when `enableGerritSupport` changes that row's `fetch-ref-spec`, or when the `AndroidCustom` repo in `Configuration` changes. The same row with those settings unchanged does not restart the uploaders: the workflow only checks the seed again (about 4 minutes when everything is pushed) and refreshes the `Seed` line. That check can confirm a row only if an earlier run of the workflow has seeded it; a row that was never confirmed (for example the active row after an upgrade from a release without this signal, shown as `Not confirmed`) needs one restart by the workflow: select another row and then this row again.
+
+   The seed is followed only by this workflow. Right after `abfs-data` is enabled no row is `synced`, and the uploaders start seeding the active row when `abfs-service-module` is enabled: submit the workflow with the active row within about 15 minutes after the uploaders have started to see when that first seed has finished (later the uploader logs no longer show the full project list and the result is `Not confirmed`). A later restart of the uploaders that the workflow did not start (module re-enable, node replacement, scale down and up) is not followed either; the overview then keeps the last result. The uploaders catch up by themselves, within minutes when their disks still hold the release. To confirm it, submit the workflow with the active row and leave `enableGerritSupport` and `Configuration` unchanged, so the uploaders are not restarted.
+
+The predefined rows are fixed when `abfs-data` is installed: the parent Application ignores `data` of the ConfigMap and the WorkflowTemplate values of `Android_Versions`, `enableGerritSupport`, and `Configuration` (so a choice made from the portal is not reverted by a sync), which also means a row added to `uploaderConfig.entries` later never reaches a running installation. For a manifest that is not in the list, select the `AndroidCustom` row and edit its `Configuration`. If the ConfigMap is absent (abfs-data disabled) the uploaders fall back to `pusher.fallbackRepo` in `abfs-service-module/abfs/values.yaml` (the same refspec as Gerrit support off) and log a WARNING.
 
 ### Prepare the Docker image template <a name="image"></a>
 
@@ -209,9 +218,10 @@ Prerequisites: all three ABFS modules enabled, the builder image pushed, and the
 | `postRepoCommand` | empty | Extra commands after mount. The build/soong sandbox fix is applied automatically per revision (table below). |
 | `parallelBuildJobs` | `16` | Lower it if cacheman reports `resource temporarily unavailable`. Clear it to let the build system use as many jobs as it wants (limited by the number of available cores). |
 | `abfs.server` | `abfs-server.abfs.svc.cluster.local:50051` | In-cluster Service of the server. |
-| `abfs.clientFlags` | `--disable-tls=true --auth-type none` | Must match how the server listens (no TLS, no auth in this chart). |
+| `abfs.clientFlags` | `--disable-tls=true --auth-type gcpsa --auth-audience abfs-user` | Must match how the server listens: no TLS, client authentication on (`auth.enabled` in `abfs-service-module`, see the module README). With `auth.enabled: false` use `--disable-tls=true --auth-type none`. |
 | `abfs.version` / `abfs.casfsVersion` / `abfs.repository` | `0.1.14` / `0.1.14` / `abfs-apt-alpha-public` | Client package to install. Kernel driver package to install. Apt repository to fetch these packages from. |
-| `abfs.cachedBuild`, `abfs.cleanCache`, `abfs.cachemanTimeout` | `false`, `false`, `180` | Keep the cacheman cache on the per-workflow PVC (`750Gi`, class `reclaimable-storage-class-android-abfs`). |
+| `abfs.cachedBuild`, `abfs.cleanCache`, `abfs.cachemanTimeout` | `false`, `false`, `180` | Keep the cacheman cache on the per-workflow PVC (size `aaosCacheStorageSize`, class `reclaimable-storage-class-android-abfs`). |
+| `aaosCacheStorageSize` | `375Gi` | Size of the per-workflow cache PVC. ABFS streams the sources, so the cache holds only the build output. A full build uses about 175 GiB, so the default can hold the cache of two full builds. The class keeps its disks (`Retain`) and a new PVC first binds a free disk of this size. With `abfs.cachedBuild`, a reused disk may still hold the cache of previous Android builds. The cache retains as long as it does not reach 85% of the `aaosCacheStorageSize`, otherwise the whole cache from the PVC gets wiped out to prevent failure of current build. Cache removal is the same watermark as applied on each AAOS Build in aaos_environment.sh. To keep more revisions cached, raise `spec.aaosCacheStorageSize` in `values-abfs.yaml`. |
 
 Soong runs `soong_build` in an nsjail sandbox where the ABFS mount is read-only and `out` is writable only at `/src/out`; `aaos_environment.sh` fixes `build/soong` per `AAOS_REVISION`:
 
@@ -273,10 +283,25 @@ Disable in reverse order: `abfs-client-ubuntu` → `abfs-service-module` → `ab
 What remains after each disable:
 
 - **abfs-client-ubuntu**: nothing in the cluster; the GKE node pool is deleted by KCC.
-- **abfs-service-module**: pods, Jobs and the two data node pools are removed; uploader PVCs are deleted (`uploader.dataDisk.deletePvcWhenDisabled: true`). Spanner/GCS content is untouched.
+- **abfs-service-module**: pods, Jobs and the two data node pools are removed; uploader PVCs are deleted (`uploader.dataDisk.deletePvcWhenDisabled: true`, the default), so the next enable seeds again (about an hour per release). With `false` in the module values the three 1 Ti SSD disks stay and keep billing, and the next enable reuses them. Spanner/GCS content is untouched.
 - **abfs-data**: Secret, workflows, uploader table and the KCC CRs are pruned. The Spanner instance and database and the GCS bucket are **abandoned** in GCP (data kept, still billed); delete them with `gcloud` when ABFS is retired for good. The license service account is soft-deleted (recoverable ~30 days, see [Import the ABFS license](#license)).
 
-After a disable, confirm the GKE pools are gone (`gcloud container node-pools list --cluster <cluster> --region <region>`). A pool can be left behind when the CRs are removed while KCC is still reconciling. For the two data pools the service module's PreSync Job deletes such an orphan GKE pool before the next create; if it is still there the `ContainerNodePool` reports `UpdateFailed ... already exists` (the pool keeps working, but the status stays red) and the fix is `gcloud container node-pools delete` followed by an Argo sync. The build pool has no such hook: delete an orphan `abfs-build-node-pool-ubuntu` by hand before re-enabling `abfs-client-ubuntu`.
+Config Connector (KCC) deletes a GKE node pool together with its `ContainerNodePool`. In earlier releases the ABFS `ContainerNodePool` objects carried the full cluster path (`projects/.../clusters/<name>`) in `clusterRef.external`. KCC then looked up a wrong pool: some minutes after create the object reported `UpdateFailed ... already exists` although the pool worked, and on disable KCC removed the object but left the GKE pool. The objects now carry the cluster name only. Hook Jobs (namespace `workflows`) handle the upgrade and remove a pool that is still left behind:
+
+| When | Hook | What it does |
+|------|------|--------------|
+| First sync of the node-pool Applications after an upgrade from such a release | PreSync | `clusterRef` cannot be changed on an existing `ContainerNodePool`. An object that still has the full cluster path is deleted together with its GKE pool, once, and the sync creates both again. `abfs-server`, the uploaders and running ABFS builds restart, so upgrade outside build hours. Going back to the earlier chart needs the modules disabled first. |
+| Disable of `abfs-client-ubuntu` or `abfs-service-module` | PostDelete | Deletes with `gcloud` the GKE pool(s) of the module that are still there once their `ContainerNodePool` is gone. It never fails, so it cannot block the disable; when the delete takes longer than its wait (15–20 minutes) it logs a warning and the delete finishes in the background. |
+| Enable of `abfs-client-ubuntu` | PreSync | A build pool that exists without a `ContainerNodePool` is deleted first, so the sync creates a fresh one. A pool whose `ContainerNodePool` carries the cluster name is never touched. |
+| Every sync of the service node pools | PreSync / PostSync licence Job | Removes a data pool that exists without its `ContainerNodePool`. A pool whose GKE metadata already carries the licence of the Secret is kept, also when its `ContainerNodePool` shows `UpdateFailed`. |
+
+Safety rules of the hooks:
+
+- A pool is deleted only when every check worked. When `gcloud` or `kubectl` fails (anything other than "not found"), the PreSync hook stops with `ERROR: cannot read ...` and deletes nothing; the sync fails and is retried with the next sync. Look at the Job log (`kubectl logs -n workflows job/<name>`; the Jobs are `abfs-license-metadata-presync`, `abfs-license-metadata-postsync`, `<pool>-orphan-presync`), fix the cause (usually a short API outage or missing rights of the workflow service account) and sync the node-pool Application again.
+- A build pool is deleted only if it carries the node label `workloadLabel` of the module (`android-abfs-build`). A pool with the same name but without that label is left alone: the enable then stops with `does not carry workloadLabel`, and the pool has to be renamed or deleted by hand.
+- The licence Secret: "no licence in the Secret" and "the Secret could not be read" are different. Only the first one removes the licence from the pools.
+
+After a disable, `gcloud container node-pools list --cluster <cluster> --region <region>` shows whether the pools are gone. If a PostDelete hook logged a warning and a pool is still there later, the next enable removes it; `gcloud container node-pools delete <pool>` does the same by hand.
 
 ### Update the ABFS version <a name="update"></a>
 
@@ -285,7 +310,7 @@ ABFS versions are pinned in Git; a new release from Google means a change in:
 | Setting | File |
 |---------|------|
 | Server/uploader image tag | `gitops/modules/abfs-service-module/abfs/values.yaml` `image.tag` |
-| casfs source for the data pools | same file, `casfs.daemonset.sourceUrl` (`gs://cos-localmirror/distfiles/casfs-<version>.tar.gz`) |
+| casfs source for the data pools | same file, `casfs.daemonset.version` and `casfs.daemonset.sourceUrl` (tarball `<sourceUrl>/casfs-<version>.tar.gz`) |
 | casfs version / apt repository for the build pool | `gitops/modules/abfs-client-module-ubuntu/values.yaml` `casfs.daemonset.version`, `aptRepository`, `image.tag` |
 | Client package for Argo builds | `workloads/android/pipelines/builds/aaos_builder/helm/values-abfs.yaml` `abfs.version`, `abfs.casfsVersion`, `abfs.repository` |
 | Client package for Jenkins builds | **Seed Workloads** `ABFS_VERSION`, `ABFS_CASFS_VERSION`, `ABFS_REPOSITORY`; re-run the seed |
@@ -295,10 +320,10 @@ Every ABFS build writes `abfs_repository_list.txt` (listing of the apt repositor
 ## Known issues <a name="knownissues"></a>
 
 - **Resource temporarily unavailable** in ninja right after the modules were (re-)enabled: casfs blob fetches time out while the uploaders re-verify their refs. Resubmit the build with the same parameters, or lower `parallelBuildJobs`.
-- **Builds of unseeded revisions** fail at `abfs mount`. Seed the row first (`abfs-data` → `abfs-uploader-config-select`) and wait for the uploaders to finish.
+- **Builds of unseeded revisions** fail at `abfs mount`. Seed the row first (`abfs-data` → `abfs-uploader-config-select`) and wait until that workflow has Succeeded (overview: `Seed: Finished`).
 - **Soong sandbox fix is selected from `AAOS_REVISION`** (table under [Perform an AAOS build with ABFS](#build)); branch names get none. If a build panics with `read-only file system` under `out/soong`, pass the fix through `postRepoCommand` / `POST_REPO_COMMAND`.
 - **License changes recreate the data node pools** (see [Import the ABFS license](#license)); plan them outside build hours.
-- **Node pools can be left behind on disable**: if the `ContainerNodePool` CRs are pruned while KCC is still reconciling, the GKE pool stays. For the two data pools the service module's PreSync Job deletes such an orphan before the next create (until then the CR reports `UpdateFailed ... already exists`); the build pool `abfs-build-node-pool-ubuntu` has to be deleted by hand with `gcloud container node-pools delete` before `abfs-client-ubuntu` is enabled again. See [Disable ABFS](#disable).
+- **The ABFS node pools are recreated once by the upgrade** from a release whose `ContainerNodePool` objects have the full cluster path in `clusterRef.external` (those objects show `UpdateFailed ... already exists` while the GKE pools work). The first sync of the node-pool Applications replaces the objects and the pools; see [Disable ABFS](#disable).
 - **Portal Custom Git ref does not switch pipeline scripts**: `aaos-builder-abfs` clones `aaos_environment.sh` and friends from the platform branch set in Terraform. Test script changes by merging to that branch or by passing the commands through `postRepoCommand`.
 - **AI review on ABFS builds still runs on Gemini CLI**: the other workflows default to the Antigravity SDK and keep Gemini CLI only until it is decommissioned; the ABFS Argo workflows migrate to the Antigravity SDK in the next release. The review also has no access to the mount (`/abfs`), so its findings are of little use for ABFS-specific failures; read the raw build log.
 - **ABFS UI** (`abfs-ui`) is disabled in the chart (`ui.enabled: false`) until it is functional.

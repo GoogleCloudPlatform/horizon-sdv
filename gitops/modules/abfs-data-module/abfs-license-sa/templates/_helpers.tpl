@@ -14,9 +14,9 @@
 # limitations under the License.
 
 {{- define "abfsLicenseSa.ensureKubectl" -}}
-# google-cloud-cli images no longer ship kubectl (unlike legacy cloud-sdk tags).
+# The image must include kubectl (cloudSdkImage of abfs-data-module). Nothing is installed at run time.
 if ! command -v kubectl >/dev/null 2>&1; then
-  echo "Installing kubectl (gcloud components)..."
-  gcloud components install kubectl --quiet
+  echo "ERROR: kubectl is not available in the image; use a google-cloud-cli image that includes kubectl" >&2
+  exit 1
 fi
 {{- end -}}

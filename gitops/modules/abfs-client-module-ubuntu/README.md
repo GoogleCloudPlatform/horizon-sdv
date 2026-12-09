@@ -28,7 +28,7 @@ The platform-level picture and procedures are in [docs/workloads/android/abfs.md
 | **STATUS** | horizon-verified |
 | **OWNER** | Accenture |
 | **CONTACT** | module: [horizon-sdv@accenture.com](mailto:horizon-sdv@accenture.com), ABFS technology: [horizon-sdv@google.com](mailto:horizon-sdv@google.com) |
-| **CHART VERSION** | 0.1.0 |
+| **CHART VERSION** | 0.1.1 |
 | **CONTAINS_COMMERCIAL** | no |
 
 ## Catalog
@@ -46,7 +46,7 @@ Enable order: `abfs-data` → license → `abfs-service-module` → **abfs-clien
 | Resource | Where | Purpose |
 |----------|-------|---------|
 | Child Application `mod-abfs-client-ubuntu-node-pool` (chart `node-pool/`) | `argocd` | KCC `ContainerNodePool` **`abfs-build-node-pool-ubuntu`** |
-| DaemonSet `abfs-casfs-installer-client` + ConfigMap (`install_casfs_client.sh`) | `module-manager` (destination namespace of the parent module Application) | Loads `casfs` on each node of the pool |
+| DaemonSet `abfs-casfs-installer-client` + ConfigMap (`install.sh`) | `module-manager` (destination namespace of the parent module Application) | Loads `casfs` on each node of the pool |
 | Overview Deployment/Service | `abfs-client-module-ubuntu-overview` | Portal overview page |
 
 ### Node pool
@@ -64,9 +64,11 @@ Build pods select the pool with the `nodeSelector` / `tolerations` above (`value
 
 ### casfs installer
 
+The DaemonSet and its script are the shared library chart [`abfs-common/casfs-installer`](../abfs-common/casfs-installer/README.md), which `abfs-service-module` uses as well; this module only sets `casfs.*` in `values.yaml`.
+
 `casfs.provider: daemonset`. The script, run privileged with the host filesystem mounted, first looks for the prebuilt package `casfs-kmod-<kernel>_<casfs.daemonset.version>` in Artifact Registry `abfs-binaries/us/abfs-apt-alpha-public` and installs it; if the package is missing or does not load, it downloads `casfs-<version>.tar.gz` from `casfs.daemonset.sourceUrl` (`gs://cos-localmirror/distfiles`) and builds the module for the running kernel with the node toolchain (`make ko KERNEL_RELEASE=$(uname -r)`), then `modprobe casfs`. The build pod waits up to 600 s for `/sys/module/casfs` (`abfs_wait_for_casfs` in `aaos_initialise.sh`) before installing the ABFS client.
 
-Versions to keep aligned on an ABFS release: `casfs.daemonset.version` and `image.tag` here (0.1.14), `casfs.daemonset.sourceUrl` in `abfs-service-module/abfs/values.yaml`, and the client package versions in the builder chart (`values-abfs.yaml`) and Jenkins seed.
+Versions to keep aligned on an ABFS release: `casfs.daemonset.version` and `image.tag` here (0.1.14), `casfs.daemonset.version` in `abfs-service-module/abfs/values.yaml`, and the client package versions in the builder chart (`values-abfs.yaml`) and Jenkins seed.
 
 ### COS variant
 
@@ -97,4 +99,10 @@ Then submit a build: Developer Portal → `workloads-android` → Workflow Templ
 
 ## After disable
 
-The DaemonSet, overview and the `ContainerNodePool` CR are pruned and KCC deletes the GKE pool. Running builds on the pool are killed. If the GKE pool survives (CR removed while KCC was reconciling), delete it with `gcloud container node-pools delete abfs-build-node-pool-ubuntu` before re-enabling, otherwise the CR reports `already exists`.
+The DaemonSet, overview and the `ContainerNodePool` CR are pruned, and Config Connector deletes the GKE pool with the CR. Running builds on the pool are killed. Two hook Jobs of the node-pool Application (namespace `workflows`) remove with `gcloud` a pool that Config Connector did not delete:
+
+- PostDelete `abfs-build-node-pool-ubuntu-orphan-postdelete`: deletes the GKE pool after the disable if it is still there. It never fails and stops waiting after 15 minutes.
+- PreSync `abfs-build-node-pool-ubuntu-orphan-presync`: on enable, deletes a pool that exists without a `ContainerNodePool`, so the sync creates a fresh one. A pool whose CR carries the cluster name in `clusterRef.external` is never touched.
+- Upgrade: a CR written by an earlier release has the full cluster path (`projects/.../clusters/<name>`) in `clusterRef.external`. Config Connector looked up a wrong pool through it (`UpdateFailed ... already exists`, GKE pool left behind on disable) and the field cannot be changed. On the first sync after the upgrade the PreSync Job deletes that CR and its pool once and the sync creates both again; running builds on the pool are killed.
+
+Both delete only a pool that carries the node label `workloadLabel: android-abfs-build`. A pool with the same name without that label is left alone and the enable stops with `does not carry workloadLabel`: rename or delete that pool by hand. When `gcloud` or `kubectl` fails, the PreSync Job stops with `ERROR: cannot read ...` and deletes nothing; check `kubectl logs -n workflows job/abfs-build-node-pool-ubuntu-orphan-presync`, fix the cause and sync `mod-abfs-client-ubuntu-node-pool` again.
