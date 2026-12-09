@@ -350,6 +350,7 @@
           "namespace": { "type": "string" },
           "requiredRole": { "type": "string" },
           "requiredRoleReason": { "type": "string" },
+          "submitWarning": { "type": "string" },
           "parameters": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/CatalogParameter" }

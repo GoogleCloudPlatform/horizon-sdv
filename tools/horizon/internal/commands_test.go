@@ -358,12 +358,12 @@ func TestPrintHelpers(t *testing.T) {
 		t.Fatalf("empty catalog = %q", out)
 	}
 	out = captureStdout(t, func() {
-		err := printCatalogText([]byte(`{"entries":[{"module":"mod","templateName":"tmpl","namespace":"ns","requiredRole":"admin","requiredRoleReason":"Deletes shared state.","parameters":[{"name":"image","default":"latest","description":"which image"}]}]}`))
+		err := printCatalogText([]byte(`{"entries":[{"module":"mod","templateName":"tmpl","namespace":"ns","requiredRole":"admin","requiredRoleReason":"Deletes shared state.","submitWarning":"Do not run two at once.","parameters":[{"name":"image","default":"latest","description":"which image"}]}]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
 	})
-	for _, part := range []string{"Catalog (1 entry)", "mod / tmpl", "namespace: ns", "required role: admin (Deletes shared state.)", `image (default: "latest")`, "which image"} {
+	for _, part := range []string{"Catalog (1 entry)", "mod / tmpl", "namespace: ns", "required role: admin (Deletes shared state.)", "submit warning: Do not run two at once.", `image (default: "latest")`, "which image"} {
 		if !strings.Contains(out, part) {
 			t.Fatalf("missing %q in %q", part, out)
 		}

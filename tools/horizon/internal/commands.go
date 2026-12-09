@@ -832,6 +832,7 @@ func printCatalogText(b []byte) error {
 			Namespace          string `json:"namespace"`
 			RequiredRole       string `json:"requiredRole,omitempty"`
 			RequiredRoleReason string `json:"requiredRoleReason,omitempty"`
+			SubmitWarning      string `json:"submitWarning,omitempty"`
 			Parameters         []struct {
 				Name        string `json:"name"`
 				Default     string `json:"default,omitempty"`
@@ -863,6 +864,9 @@ func printCatalogText(b []byte) error {
 			} else {
 				fmt.Printf("    required role: %s\n", role)
 			}
+		}
+		if warning := strings.TrimSpace(e.SubmitWarning); warning != "" {
+			fmt.Printf("    submit warning: %s\n", warning)
 		}
 		if len(e.Parameters) == 0 {
 			fmt.Println("    parameters: (none)")

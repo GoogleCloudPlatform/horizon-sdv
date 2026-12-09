@@ -39,16 +39,20 @@ const (
 	labelExposeVal               = "true"
 	annotationRequiredRole       = "horizon-sdv.io/required-role"
 	annotationRequiredRoleReason = "horizon-sdv.io/required-role-reason"
+	annotationSubmitWarning      = "horizon-sdv.io/submit-warning"
 	defaultRequiredRole          = "developer"
 )
 
 type Entry struct {
-	Module             string      `json:"module"`
-	TemplateName       string      `json:"templateName"`
-	Namespace          string      `json:"namespace"`
-	RequiredRole       string      `json:"requiredRole"`
-	RequiredRoleReason string      `json:"requiredRoleReason,omitempty"`
-	Parameters         []Parameter `json:"parameters"`
+	Module             string `json:"module"`
+	TemplateName       string `json:"templateName"`
+	Namespace          string `json:"namespace"`
+	RequiredRole       string `json:"requiredRole"`
+	RequiredRoleReason string `json:"requiredRoleReason,omitempty"`
+	// SubmitWarning is the portal submit-dialog warning, from horizon-sdv.io/submit-warning.
+	// Empty when the template sets none.
+	SubmitWarning string      `json:"submitWarning,omitempty"`
+	Parameters    []Parameter `json:"parameters"`
 }
 
 type Parameter struct {
@@ -186,6 +190,7 @@ func (c *Catalog) ingestExposedTemplate(next map[string]Entry, enabledModules ma
 		Namespace:          entryNamespace,
 		RequiredRole:       role,
 		RequiredRoleReason: strings.TrimSpace(annotations[annotationRequiredRoleReason]),
+		SubmitWarning:      strings.TrimSpace(annotations[annotationSubmitWarning]),
 		Parameters:         params,
 	}
 	next[key(mod, name)] = e
@@ -503,6 +508,10 @@ func openapiComponentSchemas() map[string]interface{} {
 				"requiredRoleReason": map[string]interface{}{
 					"type":        "string",
 					"description": "Why the template needs `requiredRole`, from its `horizon-sdv.io/required-role-reason` annotation. It is the reason in the 403 body. Omitted when the template gives none.",
+				},
+				"submitWarning": map[string]interface{}{
+					"type":        "string",
+					"description": "Text the Developer Portal shows above the submit form, from the template's `horizon-sdv.io/submit-warning` annotation. Omitted when the template gives none.",
 				},
 				"parameters": map[string]interface{}{
 					"type": "array",
