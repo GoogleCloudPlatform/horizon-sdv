@@ -27,8 +27,12 @@ var spec = smv1.VolumeSpec{CapacityGb: 2048, Zone: "europe-west1-d", Network: "s
 
 func TestFilestoreInstanceAbandonAndShape(t *testing.T) {
 	u := FilestoreInstance("horizon", "proj", spec)
-	if u.GetAnnotations()["cnrm.cloud.google.com/deletion-policy"] != "abandon" {
+	ann := u.GetAnnotations()
+	if ann["cnrm.cloud.google.com/deletion-policy"] != "abandon" {
 		t.Fatal("instance must be abandoned on CR delete")
+	}
+	if ann["cnrm.cloud.google.com/state-into-spec"] != StateIntoSpecMerge {
+		t.Fatalf("state-into-spec %q", ann["cnrm.cloud.google.com/state-into-spec"])
 	}
 	if id, _, _ := unstructured.NestedString(u.Object, "spec", "resourceID"); id != "sdv-storage-mirror" {
 		t.Fatalf("resourceID %q", id)
@@ -67,9 +71,29 @@ func TestInstanceIPAndReady(t *testing.T) {
 		t.Fatalf("not ready reason %q message %q", r, m)
 	}
 	_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}, "status", "conditions")
+	_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"ipAddresses": []interface{}{"10.2.3.4"}}}, "status", "networks")
+	if InstanceIP(u) != "10.2.3.4" || !InstanceReady(u) {
+		t.Fatal("status.networks ip or ready")
+	}
+	_ = unstructured.SetNestedSlice(u.Object, []interface{}{}, "status", "networks")
 	_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"ipAddresses": []interface{}{"10.1.2.3"}}}, "status", "observedState", "networks")
 	if InstanceIP(u) != "10.1.2.3" || !InstanceReady(u) {
-		t.Fatal("ip or ready")
+		t.Fatal("observedState ip or ready")
+	}
+}
+
+func TestSyncFilestoreAnnotations(t *testing.T) {
+	desired := FilestoreInstance("horizon", "proj", spec)
+	cur := desired.DeepCopy()
+	cur.SetAnnotations(map[string]string{"cnrm.cloud.google.com/deletion-policy": "abandon"})
+	if !SyncFilestoreAnnotations(cur, desired) {
+		t.Fatal("expected project-id and state-into-spec to be merged")
+	}
+	if cur.GetAnnotations()["cnrm.cloud.google.com/state-into-spec"] != StateIntoSpecMerge {
+		t.Fatalf("annotations %+v", cur.GetAnnotations())
+	}
+	if SyncFilestoreAnnotations(cur, desired) {
+		t.Fatal("second sync should be a no-op")
 	}
 }
 

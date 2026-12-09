@@ -177,7 +177,10 @@ repo mirror.
 
 Namespaces carry the environment prefix (`<prefix>horizon`, `<prefix>workflows`); it is empty in the main environment.
 If the volume stays in `Provisioning`, the `VolumeReady` condition shows Config Connector's reason and message; the
-`FilestoreInstance` itself has the full error.
+`FilestoreInstance` itself has the full error. After the Filestore instance is `Ready=True` in GCP but the condition
+still says it is waiting for an IP, check `status.observedState.networks` and `status.networks` for `ipAddresses` on
+`filestoreinstance/storage-mirror`. The controller sets `cnrm.cloud.google.com/state-into-spec: merge` on that object
+(cluster default is `Absent` in `config-connector-init`) so Config Connector can publish the NFS IP.
 
 ```bash
 kubectl get storagemirrorconfig default -n horizon -o yaml

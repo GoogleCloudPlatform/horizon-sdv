@@ -292,6 +292,27 @@ func TestWorkflowWithoutCRIsNotAdopted(t *testing.T) {
 	}
 }
 
+func TestConfigReconcileSyncsFilestoreAnnotations(t *testing.T) {
+	legacy := volume.FilestoreInstance("horizon", "proj", config().Spec.Volume)
+	legacy.SetAnnotations(map[string]string{"cnrm.cloud.google.com/deletion-policy": "abandon"})
+	c := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(config(), legacy).
+		WithStatusSubresource(&smv1.StorageMirrorConfig{}).Build()
+	r := &ConfigReconciler{Client: c, Namespace: "horizon", WorkflowNamespace: "workflows", ProjectID: "proj", Dispatcher: &fakeDispatcher{}, Now: func() time.Time { return now }}
+	req := ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "horizon", Name: "default"}}
+	if _, err := r.Reconcile(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	fs := &unstructured.Unstructured{}
+	fs.SetGroupVersionKind(volume.FilestoreGVK)
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: volume.FilestoreInstanceName}, fs); err != nil {
+		t.Fatal(err)
+	}
+	ann := fs.GetAnnotations()
+	if ann["cnrm.cloud.google.com/state-into-spec"] != volume.StateIntoSpecMerge || ann["cnrm.cloud.google.com/project-id"] != "proj" {
+		t.Fatalf("patched annotations %+v", ann)
+	}
+}
+
 func TestConfigReconcileCreatesInstanceThenClaims(t *testing.T) {
 	jenkinsPVC := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "sdv-mirror-filestore-pvc", Namespace: "jenkins"}}
 	c := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(config(), jenkinsPVC).
@@ -309,6 +330,9 @@ func TestConfigReconcileCreatesInstanceThenClaims(t *testing.T) {
 	}
 	if p, _, _ := unstructured.NestedString(fs.Object, "spec", "projectRef", "external"); p != "proj" {
 		t.Fatalf("projectRef.external %q", p)
+	}
+	if fs.GetAnnotations()["cnrm.cloud.google.com/state-into-spec"] != volume.StateIntoSpecMerge {
+		t.Fatalf("state-into-spec annotation %+v", fs.GetAnnotations())
 	}
 	var pvs corev1.PersistentVolumeList
 	_ = c.List(context.Background(), &pvs)

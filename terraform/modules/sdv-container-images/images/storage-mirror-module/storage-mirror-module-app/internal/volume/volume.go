@@ -37,6 +37,10 @@ const (
 	AccessRW = "rw"
 	AccessRO = "ro"
 
+	// StateIntoSpecMerge is the KCC annotation so server-side fields (including network IPs) are written to spec/status.
+	// Cluster defaults of absent can leave status.networks empty even when the GCP instance is READY (TAA-2522).
+	StateIntoSpecMerge = "merge"
+
 	// ClaimRequestGb is the storage request of every consumer claim. The claims bind by volumeName to a static PV,
 	// so the request is only a lower bound for binding; Kubernetes does not resize statically bound claims. The PV
 	// carries the share size and follows resizes.
@@ -102,6 +106,7 @@ func FilestoreInstance(namespace, projectID string, v smv1.VolumeSpec) *unstruct
 	u.SetAnnotations(map[string]string{
 		"cnrm.cloud.google.com/project-id":      projectID,
 		"cnrm.cloud.google.com/deletion-policy": "abandon",
+		"cnrm.cloud.google.com/state-into-spec": StateIntoSpecMerge,
 	})
 	network := map[string]interface{}{
 		"networkRef": map[string]interface{}{"external": fmt.Sprintf("projects/%s/global/networks/%s", projectID, v.Network)},
@@ -125,6 +130,29 @@ func FilestoreInstance(namespace, projectID string, v smv1.VolumeSpec) *unstruct
 		"networks":   []interface{}{network},
 	}
 	return u
+}
+
+// SyncFilestoreAnnotations copies controller-owned KCC annotations from desired onto cur. It returns true if cur changed.
+func SyncFilestoreAnnotations(cur, desired *unstructured.Unstructured) bool {
+	want := desired.GetAnnotations()
+	if len(want) == 0 {
+		return false
+	}
+	have := cur.GetAnnotations()
+	changed := false
+	for k, v := range want {
+		if have[k] != v {
+			if have == nil {
+				have = map[string]string{}
+			}
+			have[k] = v
+			changed = true
+		}
+	}
+	if changed {
+		cur.SetAnnotations(have)
+	}
+	return changed
 }
 
 // InstanceCapacityGb reads spec.fileShares[0].capacityGb.

@@ -204,19 +204,27 @@ func (r *ConfigReconciler) ensureInstance(ctx context.Context, cfg *smv1.Storage
 	if err != nil {
 		return nil, err
 	}
+	metaChanged := volume.SyncFilestoreAnnotations(cur, desired)
 	have := volume.InstanceCapacityGb(cur)
 	want := cfg.Spec.Volume.CapacityGb
+	capacityChanged := false
 	switch {
 	case want > have:
 		volume.SetInstanceCapacityGb(cur, want)
-		if err := r.Update(ctx, cur); err != nil {
-			return nil, fmt.Errorf("resize FilestoreInstance: %w", err)
-		}
+		capacityChanged = true
 		cond(st, "ResizeAccepted", metav1.ConditionTrue, "Resizing", fmt.Sprintf("%d -> %d GiB", have, want), cfg.Generation)
 	case want < have:
 		cond(st, "ResizeAccepted", metav1.ConditionFalse, "ResizeRejected", fmt.Sprintf("shrinking from %d to %d GiB is not supported", have, want), cfg.Generation)
 	default:
 		cond(st, "ResizeAccepted", metav1.ConditionTrue, "Steady", "", cfg.Generation)
+	}
+	if metaChanged || capacityChanged {
+		if err := r.Update(ctx, cur); err != nil {
+			if capacityChanged {
+				return nil, fmt.Errorf("resize FilestoreInstance: %w", err)
+			}
+			return nil, fmt.Errorf("update FilestoreInstance: %w", err)
+		}
 	}
 	return cur, nil
 }

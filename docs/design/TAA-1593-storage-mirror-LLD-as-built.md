@@ -507,21 +507,27 @@ Reconcile (`CTL/internal/controller/config_controller.go:110-187`):
 4. Catalog: volume-init and usage (section 5.8).
 5. Requeue after 1 minute while `VolumeInitialized` is not True, else after 5 minutes.
 
-`ensureInstance` (`CTL/internal/controller/config_controller.go:189-222`): `ValidateCapacity`
-(`CTL/internal/volume/volume.go:290-308`: 1024..102400; below 10240 a multiple of 256 and at most 9984; from 10240 a
+`ensureInstance` (`CTL/internal/controller/config_controller.go:189-230`): `ValidateCapacity`
+(`CTL/internal/volume/volume.go:319-336`: 1024..102400; below 10240 a multiple of 256 and at most 9984; from 10240 a
 multiple of 2560). Missing instance → create. Larger `capacityGb` → update `spec.fileShares[0].capacityGb`
-(`ResizeAccepted=True/Resizing`); smaller → `ResizeRejected`, no update.
+(`ResizeAccepted=True/Resizing`); smaller → `ResizeRejected`, no update. Patches controller-owned KCC annotations when
+they drift (`SyncFilestoreAnnotations`, `CTL/internal/volume/volume.go:135-156`).
 
-FilestoreInstance object (`CTL/internal/volume/volume.go:95-128`): `filestore.cnrm.cloud.google.com/v1beta1`, name
-`storage-mirror` in the controller namespace, annotations `cnrm.cloud.google.com/project-id` and
-`cnrm.cloud.google.com/deletion-policy: abandon`, spec `projectRef.external=<GOOGLE_CLOUD_PROJECT>`, `resourceID`, `location=zone`, `tier`,
-`fileShares[{name, capacityGb}]`, `networks[{networkRef.external, modes:[MODE_IPV4], reservedIpRange?}]`. The IP is read
-from the first `ipAddresses` entry under `status.observedState.networks`, `status.networks` or `spec.networks`
-(`CTL/internal/volume/volume.go:186-207`). **Verified by test** `TestFilestoreInstanceAbandonAndShape`,
-`TestInstanceIPAndReady`, `TestConfigReconcileCreatesInstanceThenClaims` (also asserts `projectRef` and the
+FilestoreInstance object (`CTL/internal/volume/volume.go:99-133`): `filestore.cnrm.cloud.google.com/v1beta1`, name
+`storage-mirror` in the controller namespace, annotations `cnrm.cloud.google.com/project-id`,
+`cnrm.cloud.google.com/deletion-policy: abandon`, and `cnrm.cloud.google.com/state-into-spec: merge`. Horizon sets
+cluster `stateIntoSpec: Absent` (`gitops/templates/config-connector-init.yaml:203`); the per-resource `merge` annotation
+is a deliberate exception so KCC populates `status.networks[].ipAddresses` for Filestore (GCP Cloud Assist and sbx QA;
+runtime confirmation pending after deploy). Spec: `projectRef.external=<GOOGLE_CLOUD_PROJECT>`, `resourceID`,
+`location=zone`, `tier`, `fileShares[{name, capacityGb}]`,
+`networks[{networkRef.external, modes:[MODE_IPV4], reservedIpRange?}]`. The IP is read from the first `ipAddresses`
+entry under `status.observedState.networks`, `status.networks` or `spec.networks`
+(`CTL/internal/volume/volume.go:216-235`). **Verified by test** `TestFilestoreInstanceAbandonAndShape`,
+`TestInstanceIPAndReady`, `TestSyncFilestoreAnnotations`, `TestConfigReconcileSyncsFilestoreAnnotations`,
+`TestConfigReconcileCreatesInstanceThenClaims` (also asserts `projectRef`, `state-into-spec` and the
 `InstanceNotReady` condition). `FilestoreInstance` does not take the project from the `project-id` annotation: without
 `spec.projectRef` Config Connector used the namespace name (`horizon`) as the project and failed with a 403 on SBX
-(TAA-2522); `projectRef` fixes this. Against real Config Connector beyond that: **not verified at runtime**.
+(TAA-2522); `projectRef` fixes that part.
 
 Consumers (`CTL/internal/volume/volume.go:76-93`):
 
