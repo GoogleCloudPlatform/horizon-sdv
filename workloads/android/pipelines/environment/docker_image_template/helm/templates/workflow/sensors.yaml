@@ -44,7 +44,7 @@ spec:
               apiVersion: argoproj.io/v1alpha1
               kind: Workflow
               metadata:
-                generateName: webhook-aaos-rti-
+                generateName: webhook-aaos-builder-runtime-image-
                 namespace: {{ include "aaos-builder-runtime-image.workflowNamespace" . | quote }}
               spec:
                 workflowTemplateRef:
@@ -152,7 +152,7 @@ spec:
               apiVersion: argoproj.io/v1alpha1
               kind: Workflow
               metadata:
-                generateName: webhook-aaos-rti-del-
+                generateName: webhook-aaos-builder-runtime-image-delete-
                 namespace: {{ include "aaos-builder-runtime-image.workflowNamespace" . | quote }}
               spec:
                 workflowTemplateRef:
