@@ -96,8 +96,8 @@ Jenkins job details: [BSW Builder](../../../workloads/openbsw/pipelines/builds/b
 2. `prepare-pipeline-git-creds` (when `config.scm.authMethod` is `app` or `userpass`), in parallel with `check-image`. `fetch-pipeline` waits for both.
 3. `fetch-pipeline`: copies the Horizon repo (the module's own `repo.url` / `repo.revision`, the same ones the chart is synced from, so templates and scripts stay on one revision) onto the per-workflow volume `bsw-workspace` (`standard-rwo`, 50Gi, deleted on completion). The volume is ReadWriteOnce. The later steps prefer the node `fetch-pipeline` ran on (see Scheduling), so it normally stays attached to one node.
 4. `build`: `bsw_initialise.sh`, then each Jenkins stage via `bsw_build.sh` in one pod, as user `builder`.
-5. `ai-review`: on build failure when `enableGeminiAiAssistant` is `true`. Runs `workloads/common/agentic-ai/gemini/run_ai_review.sh` with `AI_REVIEW_RUNTIME=aiReviewRuntime` (default `agy`, the Google Antigravity SDK, as for the AAOS builder). Skill: `workloads/common/agentic-ai/antigravity/skills/openbsw/SKILL.md`.
-6. `storage`: `bsw_storage.sh` to `gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>` unless `storageBucketDestination` is set.
+5. `ai-review`: on build failure when `enableGeminiAiAssistant` is `true`. Runs `workloads/common/agentic-ai/gemini/run_ai_review.sh` with `AI_REVIEW_RUNTIME=aiReviewRuntime` (default `agy`, the Google Antigravity SDK, as for the AAOS builder). Skill: `workloads/common/agentic-ai/antigravity/skills/openbsw/SKILL.md`. Because this step runs as the elevated account, its scripts, prompts and skills come from its own git checkout of the pipeline repo (`/pipeline-repo`), not from `/horizon` on `bsw-workspace`, which the `build` step writes to and runs user-supplied commands on. The checkout is at the commit `fetch-pipeline` cloned, so a branch that moves during a long build does not change the scripts. `bsw-workspace` is only data for this step (`bsw-build.log` in, `gemini-assist/` and `traces/` out in `/horizon`; the OpenBSW build directory is mounted read-only). With `app` and `enableGeminiAiAssistant` set, `refresh-pipeline-git-creds-after-build` mints the git credentials again before it, because a GitHub App token expires after about an hour (a `userpass` password does not). `ai-review` does not require that refresh to succeed, so a failed refresh cannot stop `storage` from uploading the build output.
+6. `storage`: `bsw_storage.sh` to `gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>` unless `storageBucketDestination` is set. A custom `storageBucketDestination` must be a subfolder of `gs://<project>-openbsw/`, because `storage.sh` deletes the destination before it uploads.
 7. `retain`: keeps a pod with the workspace for `instanceRetentionTime` minutes.
 8. `fail-if-build-or-storage-failed`: marks the workflow Failed after retain when the build or the storage upload failed. It runs a small image, so a fresh node does not pull the builder image just to exit.
 
@@ -290,12 +290,18 @@ kubectl -n argo-events get sensors webhook-openbsw-bsw-builder webhook-openbsw-b
 kubectl -n workflows get secret workflow-mtk-connect-apikey
 # expect: listed. The POSIX, dev instance and delete templates need it
 
+horizon workflow submit --module openbsw --template openbsw-builder-image \
+  --params-json '{"noPush":"false"}'
+# expect: a workflow named webhook-openbsw-builder-image-* that publishes the argowf-latest image.
+#         Run it once before the first build: openbsw-bsw-builder never builds the image
+
 horizon workflow submit --module openbsw --template openbsw-bsw-builder
-# expect: a workflow named openbsw-bsw-builder-*. The first run also builds the argowf-latest image
+# expect: a workflow named webhook-openbsw-bsw-builder-*. Its check-image step fails with a hint
+#         to run openbsw-builder-image when the imageTag image has not been published
 
 horizon workflow submit --module openbsw --template openbsw-posix-test \
-  --params-json '{"openbswDownloadUrl":"gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<run>"}'
-# expect: testbench OpenBSW/Tests/POSIX-openbsw-posix-test-* in MTK Connect, removed after the keep-alive
+  --params-json '{"openbswDownloadUrl":"gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>/posix"}'
+# expect: testbench OpenBSW/Tests/POSIX-webhook-openbsw-posix-test-* in MTK Connect, removed after the keep-alive
 ```
 
 ## After disable

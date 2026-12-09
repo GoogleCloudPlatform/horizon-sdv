@@ -56,6 +56,12 @@ spec:
         cloud:
           project: {{ .Values.config.projectID | quote }}
           region: {{ .Values.config.region | quote }}
+        # Shared Alpine image (versions.yaml tools.alpine) for the fail-workflow step. Must be forwarded
+        # here; this child chart does not inherit root config.
+        config:
+          alpine:
+            image: {{ .Values.config.alpine.image | quote }}
+            tag: {{ .Values.config.alpine.tag | quote }}
         # Scripts are cloned from the same repo and revision this chart is synced from,
         # so the WorkflowTemplates and the scripts they call cannot drift apart.
         pipelineRepo:
@@ -68,8 +74,12 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
+    # automated.prune only: self-heal defaults to false and must not be set explicitly. This child carries
+    # the resources finalizer and Module Manager deletes only the parent on disable, without pausing
+    # self-heal first. Self-heal while the finalizer deletes the child can re-queue a sync on an
+    # Application that is still deleting (Deleting-to-Sync wedge on disable and re-enable). Argo CD also
+    # does not reliably persist selfHeal:false, so the field is omitted, as in workloads-android.
     automated:
       prune: true
-      selfHeal: true
 {{- end }}
 {{- end }}

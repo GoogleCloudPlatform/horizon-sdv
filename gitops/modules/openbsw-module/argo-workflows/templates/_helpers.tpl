@@ -271,13 +271,13 @@ True when the pipeline repo needs per-workflow credentials (GitHub App or user/p
 
 {{/*
 DAG task (or step) that mints the per-workflow {{workflow.uid}}-pipeline-git-creds Secret.
-Usage: include "openbsw.prepareGitCredsTask" (dict "root" . "depends" "<expression>" "when" "<expression>")
-depends and when are optional. The MTK Connect exit handlers set when, and mint again because a
+Usage: include "openbsw.prepareGitCredsTask" (dict "root" . "name" "<task name>" "depends" "<expression>" "when" "<expression>")
+name, depends and when are optional (name defaults to prepare-pipeline-git-creds, for a second mint in one DAG). The MTK Connect exit handlers set when, and mint again because a
 GitHub App token expires after an hour.
 */}}
 {{- define "openbsw.prepareGitCredsTask" -}}
 {{- $root := .root -}}
-- name: prepare-pipeline-git-creds
+- name: {{ .name | default "prepare-pipeline-git-creds" }}
 {{- with .depends }}
   depends: {{ . | quote }}
 {{- end }}
@@ -303,22 +303,32 @@ Argo git artifact for the Horizon monorepo, with HTTPS credentials when needed.
 Usage: include "openbsw.pipelineRepoGitArtifact" . | nindent N  (under an artifact entry)
 */}}
 {{- define "openbsw.pipelineRepoGitArtifact" -}}
+{{- include "openbsw.pipelineRepoGitArtifactAt" (dict "root" . "revision" (required "pipelineRepo.revision is required (parent Application repo.revision)" .Values.pipelineRepo.revision)) -}}
+{{- end -}}
+
+{{/*
+Same, at an explicit revision (a commit pinned by fetch-pipeline, so a later step uses the scripts
+the build ran with).
+Usage: include "openbsw.pipelineRepoGitArtifactAt" (dict "root" . "revision" "<revision>") | nindent N
+*/}}
+{{- define "openbsw.pipelineRepoGitArtifactAt" -}}
+{{- $root := .root -}}
 git:
-  repo: {{ required "pipelineRepo.url is required (parent Application repo.url)" .Values.pipelineRepo.url | quote }}
-  revision: {{ required "pipelineRepo.revision is required (parent Application repo.revision)" .Values.pipelineRepo.revision | quote }}
-{{- if eq (include "openbsw.useUmbrellaCreds" .) "true" }}
+  repo: {{ required "pipelineRepo.url is required (parent Application repo.url)" $root.Values.pipelineRepo.url | quote }}
+  revision: {{ .revision | quote }}
+{{- if eq (include "openbsw.useUmbrellaCreds" $root) "true" }}
   usernameSecret:
     name: "{{ "{{" }}workflow.uid{{ "}}" }}-pipeline-git-creds"
     key: username
   passwordSecret:
     name: "{{ "{{" }}workflow.uid{{ "}}" }}-pipeline-git-creds"
     key: password
-{{- else if .Values.pipelineRepo.secret }}
+{{- else if $root.Values.pipelineRepo.secret }}
   usernameSecret:
-    name: {{ .Values.pipelineRepo.secret | quote }}
+    name: {{ $root.Values.pipelineRepo.secret | quote }}
     key: username
   passwordSecret:
-    name: {{ .Values.pipelineRepo.secret | quote }}
+    name: {{ $root.Values.pipelineRepo.secret | quote }}
     key: password
 {{- end }}
 {{- end -}}

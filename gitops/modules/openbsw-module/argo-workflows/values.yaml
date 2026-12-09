@@ -40,6 +40,13 @@ git:
 cloud:
   project: ""
   region: ""
+# Shared Alpine image (versions.yaml tools.alpine, platform config.alpine) for the fail-workflow step.
+# Set by the parent Application. Required when rendering WorkflowTemplates, empty here for helm lint
+# of the chart defaults.
+config:
+  alpine:
+    image: ""
+    tag: ""
 # Horizon monorepo cloned by the workflows (the scripts under workloads/openbsw/ run from it).
 # Set by the parent Application to its own repo.url and repo.revision. Required when rendering
 # WorkflowTemplates, empty here for helm lint of the chart defaults.
@@ -192,9 +199,8 @@ bswBuilder:
   # check-image runs before the builder image exists, so it uses the Cloud SDK.
   # :slim is the moving tag. A node that does not already have it pulls the current image.
   checkImage: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
-  # fail-workflow only prints a line and exits 1. A small image avoids pulling the builder
-  # image onto a node that has not run a build step.
-  failImage: alpine:3.24.4
+  # fail-workflow only prints a line and exits 1. It uses the shared Alpine image (config.alpine),
+  # a small image that avoids pulling the builder image onto a node that has not run a build step.
   # Sized for c2d-highcpu-8 (sdv-openbsw-build-node-pool, 16Gi). The Argo wait sidecar
   # requests another 2Gi, and GKE system DaemonSets take about 1.5Gi, so the build
   # container itself must stay at 8Gi/10Gi or the pod never fits and the pool will not scale.
@@ -333,7 +339,7 @@ bswBuilder:
       description: "GCS_BUCKET stores artifacts in Cloud Storage. Empty stores nothing."
     - name: storageBucketDestination
       value: ""
-      description: "Optional gs:// destination. Empty: gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>."
+      description: "Optional gs:// destination, a subfolder of gs://<project>-openbsw/ (it is deleted before upload). Empty: gs://<project>-openbsw/OpenBSW/Builds/BSW_Builder/<date>-<time>_<workflow>."
     - name: storageLabels
       value: ""
       description: "Optional labels for stored artifacts, comma or space separated (e.g. Release=X.Y.Z,Workload=OpenBSW)."

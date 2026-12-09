@@ -69,9 +69,15 @@ JENKINS_JOBS = {
     "openbsw-dev-instance": "environment/dev_instance",
     "openbsw-delete-mtkc-testbench": "environment/delete_mtkc_testbench",
 }
+ALPINE_SET = [
+    "--set", "config.alpine.image=alpine",
+    "--set", "config.alpine.tag=3.99",
+]
+# Values the parent Application sets that WorkflowTemplates need.
 PIPELINE_REPO_SET = [
     "--set", "pipelineRepo.url=https://example.com/horizon-sdv.git",
     "--set", "pipelineRepo.revision=main",
+    *ALPINE_SET,
 ]
 
 
@@ -274,6 +280,8 @@ def check_applications():
     automated = app["spec"]["syncPolicy"]["automated"]
     if automated.get("prune") is not True:
         fail("child Application must prune on delete")
+    if "selfHeal" in automated:
+        fail("child Application must not set selfHeal: Module Manager deletes only the parent, so self-heal can wedge the finalizer delete")
     if app["spec"]["source"]["path"] != "gitops/modules/openbsw-module/argo-workflows":
         fail("child Application source path")
     if app["spec"]["destination"]["namespace"] != "workflows":
@@ -286,6 +294,9 @@ def check_applications():
     pipeline_repo = child_values["pipelineRepo"]
     if pipeline_repo["url"] != lint_repo["url"] or pipeline_repo["revision"] != lint_repo["revision"]:
         fail(f"pipelineRepo must be repo.url@repo.revision so templates and scripts share a revision, got {pipeline_repo}")
+    lint_alpine = yaml.safe_load(LINT_VALUES.read_text())["config"]["alpine"]
+    if child_values["config"]["alpine"] != {"image": lint_alpine["image"], "tag": lint_alpine["tag"]}:
+        fail(f"child Application must forward config.alpine (versions.yaml tools.alpine), got {child_values['config']}")
     print("enable/disable Applications: child is rendered with prune and the resources finalizer")
 
 
@@ -301,6 +312,7 @@ def check_workflows():
         "--set", "pipelineRepo.url=https://example.com/horizon-sdv.git",
         "--set", "pipelineRepo.revision=main",
         "--set", "git.authMethod=app",
+        *ALPINE_SET,
     ]))
     templates = {doc["metadata"]["name"]: doc for doc in by_kind(rendered, "WorkflowTemplate")}
     sensors = {doc["metadata"]["name"]: doc for doc in by_kind(rendered, "Sensor")}
@@ -397,7 +409,7 @@ def check_workflows():
     steps = {t["name"]: t for t in templates["openbsw-bsw-builder"]["spec"]["templates"]}
     # Steps run one after another, so each one prefers the node of an earlier step (hostNodeName).
     for task_name, task in main.items():
-        if task_name in ("check-image", "prepare-pipeline-git-creds"):
+        if task_name in ("check-image", "prepare-pipeline-git-creds", "refresh-pipeline-git-creds-after-build"):
             continue
         anchor = "check-image" if task_name == "fetch-pipeline" else "fetch-pipeline"
         node_args = [p["value"] for p in task.get("arguments", {}).get("parameters", []) if p["name"] == "node"]
@@ -415,17 +427,71 @@ def check_workflows():
         fail("check-image must set resources")
     if "openbsw-builder-image" not in check_image["source"] or "noPush=false" not in check_image["source"] or "exit 1" not in check_image["source"]:
         fail("check-image must fail with a hint to run openbsw-builder-image with noPush=false")
+    if "{{" in check_image["source"]:
+        fail("check-image must not put workflow parameters into the script text; pass them as env")
     if "forceImageBuild" in str(templates["openbsw-bsw-builder"]["spec"]["arguments"]["parameters"]):
         fail("forceImageBuild was removed from openbsw-bsw-builder")
     fail_step = steps["fail-workflow"]["container"]
     if "openbsw-builder" in fail_step["image"] or "resources" not in fail_step:
         fail(f"fail-workflow must use a small image and set resources, got {fail_step['image']}")
+    if fail_step["image"] != "alpine:3.99":
+        fail(f"fail-workflow must use config.alpine (image:tag) so platform Alpine updates apply, got {fail_step['image']}")
 
     params = {p["name"]: p for p in templates["openbsw-bsw-builder"]["spec"]["arguments"]["parameters"]}
     if params["aiReviewRuntime"]["value"] != "agy":
         fail("openbsw-bsw-builder aiReviewRuntime must default to agy")
     if steps["ai-review"].get("serviceAccountName") != "workflow-executor-elevated":
         fail("ai-review must run as workflow-executor-elevated (Vertex AI)")
+    # The elevated pod must not run scripts from the volume the build step writes to.
+    review = steps["ai-review"]
+    review_env = {e["name"]: e["value"] for e in review["container"]["env"]}
+    repo_artifacts = [a for a in review["inputs"]["artifacts"] if a["name"] == "pipeline-repo" and "git" in a]
+    if len(repo_artifacts) != 1:
+        fail("ai-review must clone the pipeline repo as its own git artifact")
+    repo_path = repo_artifacts[0]["path"]
+    mounts = [m["mountPath"] for m in review["container"]["volumeMounts"]]
+    if repo_path in mounts or any(repo_path.startswith(m.rstrip("/") + "/") for m in mounts):
+        fail(f"ai-review pipeline-repo ({repo_path}) must not be on a volume mount")
+    if review_env["PIPELINE_REPO_ROOT"] != repo_path:
+        fail("ai-review must run its scripts from the pipeline-repo artifact (PIPELINE_REPO_ROOT)")
+    for key in ("GEMINI_PROMPT_FILE", "GEMINI_PROMPT_FILE_2", "GEMINI_PROMPT_FILE_3", "GEMINI_SKILLS_YAML"):
+        if not review_env[key].startswith(repo_path + "/"):
+            fail(f"ai-review {key} must point into the pipeline-repo artifact, got {review_env[key]}")
+    refresh = "refresh-pipeline-git-creds-after-build"
+    review_depends = main["ai-review"]["depends"]
+    if refresh not in review_depends:
+        fail("ai-review must wait for a fresh git token (refresh-pipeline-git-creds-after-build)")
+    # An unmet depends marks ai-review Omitted, which storage does not wait for: a failed or skipped
+    # refresh must not stop the build output upload.
+    for state in ("Succeeded", "Failed", "Errored", "Skipped"):
+        if f"{refresh}.{state}" not in review_depends:
+            fail(f"ai-review must not depend on the token refresh succeeding (missing {refresh}.{state})")
+    if "enableGeminiAiAssistant" not in main[refresh].get("when", ""):
+        fail("the token refresh must only run when the AI assistant is enabled")
+    if main[refresh].get("depends") != "build.Failed || build.Errored":
+        fail("the token refresh must only run after a failed build")
+    # Only a GitHub App token expires: userpass and none must not get a refresh pod.
+    for auth in ("userpass", "none"):
+        other = docs(run(["helm", "template", str(CHART / "argo-workflows"), "--set", "cloud.project=p1",
+                          *PIPELINE_REPO_SET, "--set", f"git.authMethod={auth}"]))
+        other_bsw = next(d for d in other if d.get("kind") == "WorkflowTemplate" and d["metadata"]["name"] == "openbsw-bsw-builder")
+        other_main = dag_tasks(other_bsw, "main")
+        if refresh in other_main or refresh in other_main["ai-review"]["depends"]:
+            fail(f"git.authMethod={auth} must not add the token refresh (only app tokens expire)")
+    # ai-review clones the commit fetch-pipeline cloned, so the scripts match the build even if the branch moves.
+    revision_args = {p["name"]: p["value"] for p in main["ai-review"]["arguments"]["parameters"]}
+    if revision_args.get("revision") != "{{tasks.fetch-pipeline.outputs.parameters.revision}}":
+        fail(f"ai-review must receive the commit fetch-pipeline cloned, got {revision_args}")
+    if repo_artifacts[0]["git"]["revision"] != "{{inputs.parameters.revision}}":
+        fail("ai-review must clone the pipeline repo at the revision it receives")
+    fetch_outputs = {p["name"]: p for p in steps["fetch-pipeline"]["outputs"]["parameters"]}
+    if "revision" not in fetch_outputs:
+        fail("fetch-pipeline must output the commit it cloned")
+    data_mounts = {m["mountPath"]: m for m in review["container"]["volumeMounts"]}
+    if not data_mounts["/home/builder/bsw-builds"].get("readOnly"):
+        fail("ai-review must mount the OpenBSW build directory read-only")
+    if data_mounts["/horizon"].get("readOnly"):
+        fail("ai-review writes its output to /horizon")
     image_params = {p["name"]: p["value"] for p in image_spec["arguments"]["parameters"]}
     if image_params.get("noPush") != "true" or "dryRun" in image_params:
         fail("openbsw-builder-image must expose noPush, default true (Jenkins NO_PUSH)")
@@ -440,7 +506,7 @@ def check_workflows():
         fail(f"openbsw-builder-image must pass dryRun={{{{workflow.parameters.noPush}}}}, got {args.get('dryRun')}")
     if "ai-review" not in run(["helm", "template", str(CHART / "argo-workflows"), "--set", "cloud.project=p1", *PIPELINE_REPO_SET]):
         fail("openbsw-bsw-builder must render the ai-review step")
-    for missing in ("pipelineRepo.url", "pipelineRepo.revision"):
+    for missing in ("pipelineRepo.url", "pipelineRepo.revision", "config.alpine.image", "config.alpine.tag"):
         unset = subprocess.run(
             ["helm", "template", str(CHART / "argo-workflows"), "--set", "cloud.project=p1", *PIPELINE_REPO_SET, "--set", f"{missing}="],
             cwd=ROOT, text=True, capture_output=True,
@@ -450,6 +516,7 @@ def check_workflows():
     check_mtk(templates, creds=True)
     check_jenkins_parameters(templates)
     check_gemini_command_line(steps["ai-review"]["container"])
+    check_storage_destination(steps["storage"]["container"])
     print("WorkflowTemplates and Sensors: ok")
 
 
@@ -495,6 +562,43 @@ def check_gemini_command_line(container):
         )
         if (result.returncode == 0 and "accepted" in result.stdout) != accepted:
             fail(f"ai-review with {runtime} and geminiCommandLine={command_line!r} must be {'accepted' if accepted else 'rejected'}")
+
+
+def check_storage_destination(container):
+    """storage.sh deletes the destination as workflow-executor, so only subfolders of the module bucket pass."""
+    if container_env(container)["STORAGE_BUCKET_DESTINATION"].get("value") != "{{workflow.parameters.storageBucketDestination}}":
+        fail("storage STORAGE_BUCKET_DESTINATION must come from the storageBucketDestination parameter")
+    script = container["args"][0].replace(
+        '"${PIPELINE_REPO_ROOT}"/workloads/openbsw/pipelines/builds/bsw_builder/bsw_storage.sh', "echo accepted")
+    bucket = "gs://p1-openbsw"
+    cases = [
+        ("", True),
+        (f"{bucket}/OpenBSW/Builds/BSW_Builder/run-1", True),
+        (f"{bucket}/team/a.b_c-d/", True),
+        (f"{bucket}", False),
+        (f"{bucket}/", False),
+        ("gs://p1-openbsw-other/x", False),
+        ("gs://other-bucket/x", False),
+        ("gs://p1-openbsw", False),
+        (f"{bucket}//x", False),
+        (f"{bucket}/../x", False),
+        (f"{bucket}/a/../../x", False),
+        (f"{bucket}/./x", False),
+        (f"{bucket}/x y", False),
+        (f"{bucket}/x*", False),
+        (f"{bucket}/$(id)", False),
+        (f"{bucket}/x\nid", False),
+        ("/tmp/x", False),
+    ]
+    for destination, accepted in cases:
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env={"PATH": os.environ["PATH"], "STORAGE_BUCKET_DESTINATION": destination,
+                 "OPENBSW_ARTIFACT_ROOT_NAME": "p1-openbsw", "WORKFLOW_NAME": "wf"},
+            text=True, capture_output=True,
+        )
+        if (result.returncode == 0 and "accepted" in result.stdout) != accepted:
+            fail(f"storage with storageBucketDestination={destination!r} must be {'accepted' if accepted else 'rejected'}")
 
 
 def container_env(container):
@@ -590,6 +694,7 @@ def render_workflow_resources(auth_method):
         "--set", "pipelineRepo.url=https://example.com/horizon-sdv.git",
         "--set", "pipelineRepo.revision=main",
         "--set", f"git.authMethod={auth_method}",
+        *ALPINE_SET,
     ]))
     common = docs(run(["helm", "template", "common", str(COMMON_IMAGE_CHART), "--set", "cloud.project=p1"]))
     creds = docs(run(["helm", "template", "creds", str(GIT_CREDS_CHART), "--set", "scm.authMethod=app"]))

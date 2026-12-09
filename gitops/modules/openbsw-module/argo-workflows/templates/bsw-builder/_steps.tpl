@@ -21,7 +21,9 @@ Templates of openbsw-bsw-builder (port of workloads/openbsw/pipelines/builds/bsw
                         published by openbsw-builder-image with noPush=false
   fetch-pipeline        Horizon checkout onto the bsw-workspace volume
   build                 Jenkins stages Initialise .. Build NXP S32K148 Target
-  ai-review             on build failure: workloads/common/agentic-ai/gemini/run_ai_review.sh (agy by default)
+  ai-review             on build failure: workloads/common/agentic-ai/gemini/run_ai_review.sh (agy by default),
+                        run from its own git checkout of the pipeline repo, not from the shared /horizon volume
+                        (it runs as the elevated account)
   storage               bsw_storage.sh
   retain                optional sleep with the workspace mounted (Jenkins "Retain instance")
   fail-if-build-or-storage-failed  marks the workflow Failed after retain when the build or storage failed
@@ -99,6 +101,8 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 
 {{- define "openbsw.bswBuilder.template.main" -}}
 {{- $creds := eq (include "openbsw.useUmbrellaCreds" .) "true" -}}
+{{- /* Only a GitHub App token expires; a userpass password is copied once and stays valid. */ -}}
+{{- $refresh := eq (include "openbsw.scmAuthMethod" .) "app" -}}
 - name: main
   dag:
     tasks:
@@ -121,10 +125,33 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         template: build
 {{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
         depends: fetch-pipeline.Succeeded
+{{- if $refresh }}
+      # The token minted at the start expires after about an hour, and the build can take longer.
+      # ai-review clones the pipeline repo itself, so mint again before it (same Secret name).
+      # Only when ai-review will run, so a failed build with the AI assistant off is unchanged.
+{{- $reviewOn := printf "'%sworkflow.parameters.enableGeminiAiAssistant%s' == 'true'" "{{" "}}" }}
+{{- include "openbsw.prepareGitCredsTask" (dict "root" . "name" "refresh-pipeline-git-creds-after-build" "depends" "build.Failed || build.Errored" "when" $reviewOn) | nindent 6 }}
+{{- end }}
       - name: ai-review
         template: ai-review
-{{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
-        depends: build.Failed || build.Errored
+        arguments:
+          parameters:
+            - name: node
+              value: '{{ "{{" }}tasks.fetch-pipeline.hostNodeName{{ "}}" }}'
+            # The commit fetch-pipeline cloned, so the review runs the scripts the build ran with.
+            - name: revision
+              value: '{{ "{{" }}tasks.fetch-pipeline.outputs.parameters.revision{{ "}}" }}'
+        # The refresh is only a dependency for ordering. If it fails or is skipped, ai-review still
+        # runs (or fails or skips) and storage still uploads the build output: an unmet depends
+        # would mark ai-review Omitted, which storage does not wait for.
+        depends: >-
+{{- if $refresh }}
+          (refresh-pipeline-git-creds-after-build.Succeeded ||
+          refresh-pipeline-git-creds-after-build.Failed ||
+          refresh-pipeline-git-creds-after-build.Errored ||
+          refresh-pipeline-git-creds-after-build.Skipped) &&
+{{- end }}
+          (build.Failed || build.Errored)
         when: >-
           '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == "true"
       - name: storage
@@ -177,6 +204,10 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
     env:
       - name: IMAGE
         value: {{ include "openbsw.bswBuilder.image" . | quote }}
+      # imageTag is user input: pass it as env, never into the script text (the hint below is a
+      # double-quoted echo, so $(...) in a tag would run when the lookup fails).
+      - name: IMAGE_TAG
+        value: '{{ "{{" }}workflow.parameters.imageTag{{ "}}" }}'
       - name: CLOUD_PROJECT
         value: {{ .Values.cloud.project | quote }}
     source: |
@@ -185,7 +216,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
       else
         cat /tmp/image_check.out || true
         echo "ERROR: image not found (or check failed): ${IMAGE}" >&2
-        echo "Run the openbsw-builder-image workflow with noPush=false and imageTag={{ "{{" }}workflow.parameters.imageTag{{ "}}" }} to publish it, then run this workflow again." >&2
+        echo "Run the openbsw-builder-image workflow with noPush=false and imageTag=${IMAGE_TAG} to publish it, then run this workflow again." >&2
         exit 1
       fi
 {{- end -}}
@@ -201,13 +232,25 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         path: /tmp/pipeline-repo-staging
 {{- include "openbsw.pipelineRepoGitArtifact" . | nindent 8 }}
 {{- include "openbsw.sameNodePodSpecPatch" . | nindent 2 }}
+  outputs:
+    parameters:
+      # The commit that was cloned. ai-review clones its own copy at this commit, so a branch that
+      # moves during a long build does not change the scripts it runs.
+      - name: revision
+        valueFrom:
+          path: /tmp/pipeline-revision
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: /tmp
     command: [bash, -euo, pipefail, -c]
+    env:
+      - name: PIPELINE_REVISION
+        value: {{ required "pipelineRepo.revision is required (parent Application repo.revision)" .Values.pipelineRepo.revision | quote }}
     args:
       - |
         mkdir -p /bsw-workspace/horizon /bsw-workspace/bsw-builds
+        # Fall back to the configured revision if the commit cannot be read (same as before the pin).
+        printf '%s' "$(git -C /tmp/pipeline-repo-staging rev-parse HEAD 2>/dev/null || printf '%s' "${PIPELINE_REVISION}")" > /tmp/pipeline-revision
         cp -a /tmp/pipeline-repo-staging/. /bsw-workspace/horizon/
         chown -R 1000:1000 /bsw-workspace/horizon /bsw-workspace/bsw-builds
         test -d /bsw-workspace/horizon/workloads/openbsw
@@ -298,10 +341,25 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 
 {{- define "openbsw.bswBuilder.template.ai-review" -}}
 {{- $ws := include "openbsw.bswBuilder.workspacePath" . -}}
-{{- $prompts := printf "%s/workloads/openbsw/pipelines/builds/bsw_builder/prompt/sequenced" $ws -}}
+{{- $repo := "/pipeline-repo" -}}
+{{- $prompts := printf "%s/workloads/openbsw/pipelines/builds/bsw_builder/prompt/sequenced" $repo -}}
 - name: ai-review
   serviceAccountName: {{ required "aiReviewServiceAccountName is required" .Values.aiReviewServiceAccountName | quote }}
-{{- include "openbsw.sameNode" . | nindent 2 }}
+  # This pod runs as the elevated account, so it must not execute anything from the bsw-workspace
+  # volume: the build step writes to it, and runs OpenBSW code and user-supplied commands. The
+  # scripts, prompts and skills come from their own checkout of the pipeline repo instead (as the
+  # AAOS builder gemini-review step does). The volume stays mounted only as data: bsw-build.log
+  # in, gemini-assist/ and traces/ out.
+  inputs:
+    parameters:
+      - name: node
+      - name: revision
+    artifacts:
+      - name: pipeline-repo
+        # Not a volume mount path (Argo rejects that), and not under /horizon.
+        path: {{ $repo | quote }}
+{{- include "openbsw.pipelineRepoGitArtifactAt" (dict "root" . "revision" (printf "%sinputs.parameters.revision%s" "{{" "}}")) | nindent 8 }}
+{{- include "openbsw.sameNodePodSpecPatch" . | nindent 2 }}
   container:
     image: {{ include "openbsw.bswBuilder.image" . | quote }}
     workingDir: {{ $ws | quote }}
@@ -313,7 +371,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
       - name: WORKSPACE
         value: {{ $ws | quote }}
       - name: PIPELINE_REPO_ROOT
-        value: {{ $ws | quote }}
+        value: {{ $repo | quote }}
       - name: GEMINI_ANALYSIS_PATH
         value: {{ $ws | quote }}
       - name: GEMINI_SKIP_MOVE_ARTIFACTS
@@ -347,7 +405,16 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
     resources:
 {{- include "openbsw.stepResources" (dict "root" . "step" "aiReview") | nindent 6 }}
     volumeMounts:
-{{- include "openbsw.bswBuilder.workspaceMounts" . | nindent 6 }}
+      # Output goes to /horizon. The OpenBSW build directory is only read (the skill reads it if the
+      # tool policy allows), so a read-only mount stops this elevated pod from changing what the
+      # build produced.
+      - name: bsw-workspace
+        subPath: horizon
+        mountPath: {{ $ws | quote }}
+      - name: bsw-workspace
+        subPath: bsw-builds
+        mountPath: /home/builder/bsw-builds
+        readOnly: true
     args:
       - |
         # gemini_analysis.sh evals GEMINI_COMMAND_LINE, and this pod runs as the elevated account,
@@ -378,6 +445,18 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 {{- include "openbsw.bswBuilder.workspaceMounts" . | nindent 6 }}
     args:
       - |
+        # storage.sh runs "gcloud storage rm -r" on the destination first, as the workflow account, so a
+        # custom destination must be a subfolder of the module bucket (as for the posix-test download URL).
+        if [[ -n "${STORAGE_BUCKET_DESTINATION}" ]]; then
+          dest="${STORAGE_BUCKET_DESTINATION%/}"
+          prefix="gs://${OPENBSW_ARTIFACT_ROOT_NAME}/"
+          path="${dest#"${prefix}"}"
+          if [[ "${dest}" != "${prefix}"* || ! "${path}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ \
+                || "/${path}/" == */./* || "/${path}/" == */../* ]]; then
+            echo "ERROR: storageBucketDestination must be a subfolder of ${prefix} (letters, digits and . _ - /), or empty." >&2
+            exit 1
+          fi
+        fi
         # Default destination: gs://<root>/<JOB_NAME>/<date>-<time>_<workflow.name>
         export OPENBSW_BUILD_NUMBER="$(date +%Y-%m-%d-%H%M%S)_${WORKFLOW_NAME}"
         "${PIPELINE_REPO_ROOT}"/workloads/openbsw/pipelines/builds/bsw_builder/bsw_storage.sh
@@ -414,7 +493,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 - name: fail-workflow
 {{- include "openbsw.sameNode" . | nindent 2 }}
   container:
-    image: {{ .Values.bswBuilder.failImage | quote }}
+    image: {{ printf "%s:%s" (required "config.alpine.image is required (parent Application config.alpine)" .Values.config.alpine.image) (required "config.alpine.tag is required (parent Application config.alpine)" .Values.config.alpine.tag) | quote }}
     command: [sh, -c]
     resources:
 {{- include "openbsw.stepResources" (dict "root" . "step" "failWorkflow") | nindent 6 }}
