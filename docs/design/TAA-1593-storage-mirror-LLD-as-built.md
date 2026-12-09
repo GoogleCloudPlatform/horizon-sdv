@@ -1260,7 +1260,7 @@ values for `helm lint` / `helm template`; a render without values is not expecte
 | `mirror.volume.*` | `resourceID sdv-storage-mirror`, `existingInstance ""`, `capacityGb 2048`, `tier ZONAL`, `zone ""`, `reservedIpRange ""`, `shareName mirror`, `allowDestroy false` | `StorageMirrorConfig.spec.volume` (`CH/values.yaml:58-70`) |
 | `mirror.layout.mountPath` | `/mnt/mirror-filestore-pvc` | child `mountPath` only (`CH/values.yaml:71-73`) |
 | `mirror.layout.rootSubdir` | `horizon-mirrors` | `spec.layout.rootSubdir` and child `rootSubdir` (`CH/values.yaml:74`) |
-| `mirror.defaults.repo.*` | `https://android.googlesource.com/platform/manifest`, `android-16.0.0_r3`, `default.xml`, 3, `20h` | spec.defaults and child defaults (`CH/values.yaml:75-81`) |
+| `mirror.defaults.repo.*` | `https://android.googlesource.com/platform/manifest`, `android-17.0.0_r1`, `default.xml`, 3, `20h` | spec.defaults and child defaults (`CH/values.yaml:75-81`) |
 | `mirror.defaults.git.*` | branches `["*"]`, excludeRefs `refs/pull/*`, `refs/changes/*`, `refs/merge-requests/*`, `6h` | same (`CH/values.yaml:82-85`) |
 | `mirror.defaults.lfs` | `Disabled` | same (`CH/values.yaml:86`) |
 | `mirror.schedules` | `[]` | spec.schedules (`CH/values.yaml:87-90`) |

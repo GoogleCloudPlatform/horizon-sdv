@@ -130,7 +130,7 @@ Jobs are defined by Job DSL under `workloads/android/pipelines/environment/mirro
 |---|---|---|
 | Docker Image Template | `NO_PUSH` (true), `IMAGE_TAG` (latest) | `docker_image_template/groovy/job.groovy:15-67` |
 | Create Mirror Infra | `IMAGE_TAG`, `MIRROR_VOLUME_CAPACITY_GB` (2048; minimum 1024, steps of 256, increase only) | `create_mirror_infra/groovy/job.groovy:61-83` |
-| Sync Mirror | `SYNC_ALL_EXISTING_MIRRORS` (false), `MIRROR_DIR`, `MIRROR_MANIFEST_URL` (`https://android.googlesource.com/platform/manifest`), `MIRROR_MANIFEST_REF` (`android-16.0.0_r3`), `MIRROR_MANIFEST_FILE` (`default.xml`), `REPO_SYNC_JOBS` (seed value, 3), `REPO_SYNC_TIMEOUT` (20h); since 2026-11-27 also `RUN_GARBAGE_COLLECTOR` (false, section 19) | `sync_mirror/groovy/job.groovy:61-153`, `workloads/seed/Jenkinsfile:93-99` |
+| Sync Mirror | `SYNC_ALL_EXISTING_MIRRORS` (false), `MIRROR_DIR`, `MIRROR_MANIFEST_URL` (`https://android.googlesource.com/platform/manifest`), `MIRROR_MANIFEST_REF` (`android-17.0.0_r1` since #193, previously `android-16.0.0_r3`), `MIRROR_MANIFEST_FILE` (`default.xml`), `REPO_SYNC_JOBS` (seed value, 3), `REPO_SYNC_TIMEOUT` (20h); since 2026-11-27 also `RUN_GARBAGE_COLLECTOR` (false, section 19) | `sync_mirror/groovy/job.groovy:61-153`, `workloads/seed/Jenkinsfile:93-99` |
 | Delete Mirror | `CONFIRM_DELETE`, `MIRROR_DIR_TO_DELETE`, `DELETE_ENTIRE_MIRROR_SETUP` | `delete_mirror/groovy/job.groovy:57-102` |
 
 - Every write job blocks the others globally: `blockOn('Android/Environment/Mirror/.*(Create|Delete|Sync).*')`
@@ -638,7 +638,7 @@ spec:
   defaults:
     repo:
       manifestUrl: https://android.googlesource.com/platform/manifest   # parity with job.groovy:102 (Q2)
-      manifestRef: android-16.0.0_r3                                    # "default branch" for repo kind
+      manifestRef: android-17.0.0_r1                                    # "default branch" for repo kind
       manifestFile: default.xml
       syncJobs: 3                  # seed REPO_SYNC_JOBS default
       syncTimeout: 20h
@@ -694,7 +694,7 @@ spec:
   directory: aosp-16               # defaults to metadata.name; immutable
   repo:
     manifestUrl: https://android.googlesource.com/platform/manifest     # immutable (parity)
-    manifestRef: android-16.0.0_r3
+    manifestRef: android-17.0.0_r1
     manifestFile: default.xml
     syncJobs: 4
   # git:                           # when kind: Git
@@ -816,7 +816,7 @@ as `created_by` and in audit logs. `/health` on `:8080` is unauthenticated.
 
 ```json
 { "name": "aosp-16", "kind": "repo",
-  "repo": { "manifestUrl": "...", "manifestRef": "android-16.0.0_r3", "manifestFile": "default.xml", "syncJobs": 4 },
+  "repo": { "manifestUrl": "...", "manifestRef": "android-17.0.0_r1", "manifestFile": "default.xml", "syncJobs": 4 },
   "lfs": "inherit", "schedule": "inherit", "sync": true }
 ```
 
@@ -1276,7 +1276,7 @@ Order: S1 → (S2, S4, S13 in parallel) → S3 → S5 → S6 → (S7 → S8), S9
 | # | Question | Options | Default |
 |---|---|---|---|
 | Q1 | (closed) Who may run mutating mirror operations? | n/a | **Realm role `horizon-storage-mirror-admin`, provisioned by `keycloak-post-horizon-api` for `administrators` and `realm_admin`, enforced by default; `mirrorAdminRole: ""` opts out** |
-| Q2 | Default manifest URL: `platform/manifest` (job default) or `mirror/manifest` (folder help, full AOSP mirror)? | either | **`platform/manifest` + `android-16.0.0_r3` (job parity, ~1.9 TiB)** |
+| Q2 | Default manifest URL: `platform/manifest` (job default) or `mirror/manifest` (folder help, full AOSP mirror)? | either | **`platform/manifest` + `android-16.0.0_r3` (job parity, ~1.9 TiB); follows the job default, `android-17.0.0_r1` since #193** |
 | Q3 | Should sub-environments mount the main volume read-only? | no / RO PV per sub-environment | **No in v1; the design allows adding `consumers.extra[]` later** |
 | Q4 | Developer Portal mirror page? | none / module overview with links / full page | **Overview HTML with CLI and API usage; portal page is a follow-up** |
 | Q5 | (closed) Where do the project buckets live? | n/a | **storage-gcs module via Config Connector (`abandon` + `Delete=false`); on a fresh install they exist only once storage-gcs is enabled (section 12.2 lists the consumers)** |

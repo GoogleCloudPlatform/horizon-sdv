@@ -29,7 +29,7 @@ gcpServiceAccount: gke-argo-workflows-sa
 defaults:
   repo:
     manifestUrl: https://android.googlesource.com/platform/manifest
-    manifestRef: android-16.0.0_r3
+    manifestRef: android-17.0.0_r1
     manifestFile: default.xml
     syncJobs: 3
     syncTimeout: 20h
