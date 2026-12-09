@@ -350,23 +350,6 @@ export function isYamlWorkflowParam(value: string): boolean {
   return value.includes('\n');
 }
 
-const CF_INSTANCE_TEMPLATE_SUBMIT_WARNING =
-  'WARNING Never run parallel with Jenkins Instance Template creation jobs';
-
-export function cfInstanceTemplateSubmitWarning(templateName: string): string | undefined {
-  if (
-    templateName === 'cf-instance-template-x86' ||
-    templateName === 'cf-instance-template-arm64' ||
-    templateName === 'cf-instance-template-x86-delete' ||
-    templateName === 'cf-instance-template-arm64-delete' ||
-    templateName === 'cf-instance-template-x86-update-ssh-keys' ||
-    templateName === 'cf-instance-template-arm64-update-ssh-keys'
-  ) {
-    return CF_INSTANCE_TEMPLATE_SUBMIT_WARNING;
-  }
-  return undefined;
-}
-
 type WorkflowFormParam = { name: string; default?: string; description?: string; enum?: string[] };
 
 /**

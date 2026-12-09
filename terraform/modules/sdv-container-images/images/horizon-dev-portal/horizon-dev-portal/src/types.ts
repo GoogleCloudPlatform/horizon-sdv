@@ -99,6 +99,8 @@ export interface CatalogEntry {
   requiredRole?: string;
   /** Why the template needs requiredRole. Omitted when the template gives none. */
   requiredRoleReason?: string;
+  /** Shown above the submit form. From horizon-sdv.io/submit-warning. Omitted when the template gives none. */
+  submitWarning?: string;
 }
 
 export interface CatalogResponse {

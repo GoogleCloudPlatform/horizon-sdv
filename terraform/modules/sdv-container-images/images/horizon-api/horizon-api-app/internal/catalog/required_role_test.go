@@ -139,6 +139,32 @@ func TestRequiredRoleChangesOnRebuildOnly(t *testing.T) {
 	}
 }
 
+func TestRebuildReadsSubmitWarning(t *testing.T) {
+	const warning = "WARNING Never run parallel with Jenkins Instance Template creation jobs"
+	for _, kind := range []string{"WorkflowTemplate", "ClusterWorkflowTemplate"} {
+		t.Run(kind, func(t *testing.T) {
+			c, _ := rebuiltCatalog(t, exposedTemplate(kind, "tpl", map[string]string{
+				"horizon-sdv.io/submit-warning": " " + warning + "\n",
+			}))
+			e, ok := c.Get("sample", "tpl")
+			if !ok {
+				t.Fatal("template is not in the catalog")
+			}
+			if e.SubmitWarning != warning {
+				t.Errorf("submit warning %q, want %q", e.SubmitWarning, warning)
+			}
+		})
+	}
+	c, _ := rebuiltCatalog(t, exposedTemplate("WorkflowTemplate", "tpl", nil))
+	e, ok := c.Get("sample", "tpl")
+	if !ok {
+		t.Fatal("template is not in the catalog")
+	}
+	if e.SubmitWarning != "" {
+		t.Errorf("submit warning %q, want none", e.SubmitWarning)
+	}
+}
+
 func TestOpenAPICatalogEntryHasRequiredRole(t *testing.T) {
 	t.Parallel()
 	b, err := OpenAPISpec(nil, RetentionOpenAPI{})
@@ -159,12 +185,12 @@ func TestOpenAPICatalogEntryHasRequiredRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := doc.Components.Schemas.CatalogEntry
-	for _, name := range []string{"requiredRole", "requiredRoleReason"} {
+	for _, name := range []string{"requiredRole", "requiredRoleReason", "submitWarning"} {
 		if _, ok := entry.Properties[name]; !ok {
 			t.Errorf("CatalogEntry has no property %s", name)
 		}
 	}
-	if !slices.Contains(entry.Required, "requiredRole") || slices.Contains(entry.Required, "requiredRoleReason") {
-		t.Errorf("CatalogEntry required = %v, want requiredRole and not requiredRoleReason", entry.Required)
+	if !slices.Contains(entry.Required, "requiredRole") || slices.Contains(entry.Required, "requiredRoleReason") || slices.Contains(entry.Required, "submitWarning") {
+		t.Errorf("CatalogEntry required = %v, want requiredRole and not requiredRoleReason or submitWarning", entry.Required)
 	}
 }

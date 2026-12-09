@@ -121,7 +121,6 @@ import {
   argoWorkflowUiUrl,
   type TabKey,
   submittedWorkflowParamValue,
-  cfInstanceTemplateSubmitWarning,
 } from './modulePageLogic';
 
 function useCatalogEntries(module: string | undefined) {
@@ -965,7 +964,7 @@ function SubmitDialog({
   const hasYamlField = entry.parameters.some(
     (p) => p.name !== 'submittedBy' && isYamlWorkflowParam(params[p.name] ?? p.default ?? '')
   );
-  const submitWarning = cfInstanceTemplateSubmitWarning(entry.templateName);
+  const submitWarning = entry.submitWarning?.trim();
   const versionParam = entry.parameters.find((item) =>
     dropdownOptions(item).some((option) => isCustomChoice(option))
   );

@@ -48,6 +48,7 @@ metadata:
     horizon-sdv.io/required-role: developer
     horizon-sdv.io/required-role-reason: "Creates a Cuttlefish instance template."
 {{- end }}
+    horizon-sdv.io/submit-warning: "WARNING Never run parallel with Jenkins Instance Template creation jobs"
 spec:
   entrypoint: main
 {{- if $umbrellaCreds }}

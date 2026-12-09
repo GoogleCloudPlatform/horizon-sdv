@@ -21,7 +21,6 @@ import {
   argoBrowserBaseUrl,
   argoWorkflowUiUrl,
   buildWorkflowLogUrl,
-  cfInstanceTemplateSubmitWarning,
   configForChoice,
   dropdownChoice,
   dropdownLabel,
@@ -306,22 +305,6 @@ describe('workflow parameters', () => {
   it('treats a multi-line value as YAML', () => {
     expect(isYamlWorkflowParam('a: 1\nb: 2')).toBe(true);
     expect(isYamlWorkflowParam('plain')).toBe(false);
-  });
-
-  it('warns only on the Cuttlefish instance template workflows', () => {
-    const warning = 'WARNING Never run parallel with Jenkins Instance Template creation jobs';
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-x86')).toBe(warning);
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-arm64')).toBe(warning);
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-x86-delete')).toBe(warning);
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-arm64-delete')).toBe(warning);
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-x86-update-ssh-keys')).toBe(
-      warning
-    );
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template-arm64-update-ssh-keys')).toBe(
-      warning
-    );
-    expect(cfInstanceTemplateSubmitWarning('cf-instance-template')).toBeUndefined();
-    expect(cfInstanceTemplateSubmitWarning('android-build')).toBeUndefined();
   });
 });
 
