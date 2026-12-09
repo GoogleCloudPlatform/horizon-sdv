@@ -229,6 +229,8 @@ module "sdv_container_images" {
           "keycloak-post-jenkins",
           "keycloak-post-mcp-gateway-registry",
         ], name) ? { NODE_VERSION = local.nodejs_version } : {},
+        # Runtime stage of gerrit-plugin-mirror. tools.nginx.tag, not tools.alpine.tag.
+        name == "gerrit-plugin-mirror" ? { NGINX_VERSION = local.common_nginx_version } : {},
         try(image.build_args, {}),
         name == "horizon-dev-portal" ? { HORIZON_CLI_VERSION = local.horizon_core_version } : {}
       )

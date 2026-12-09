@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Plugin list, fetch script and nginx configuration of gerrit-plugin-mirror (plugin-mirror.yaml).
+# nginx configuration of gerrit-plugin-mirror (plugin-mirror.yaml).
+# The JARs are in the image under /srv/plugins. This file only publishes them.
 # The Deployment carries a checksum of this file, so any change here restarts the mirror.
 apiVersion: v1
 kind: ConfigMap
@@ -24,36 +25,6 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 data:
-  # One "<object> <sha1>" per line.
-  plugins.txt: |
-{{ include "gerrit.pluginMirror.list" . | trim | indent 4 }}
-  fetch.sh: |
-    #!/bin/sh
-    set -eu
-    token="$(curl -fsS --retry 10 --retry-connrefused --retry-delay 3 \
-      -H 'Metadata-Flavor: Google' "${TOKEN_URL}" \
-      | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
-    if [ -z "${token}" ]; then
-      echo "ERROR: no access token from the metadata server" >&2
-      exit 1
-    fi
-    while read -r object sha1 || [ -n "${object:-}" ]; do
-      [ -n "${object}" ] || continue
-      case "${object}" in
-        /*|*..*) echo "ERROR: invalid object path ${object}" >&2; exit 1 ;;
-      esac
-      dest="/srv/plugins/${object}"
-      mkdir -p "$(dirname "${dest}")"
-      curl -fsS --retry 5 --retry-delay 3 -H "Authorization: Bearer ${token}" \
-        -o "${dest}.part" "${STORAGE_URL}/${BUCKET}/${object}"
-      actual="$(sha1sum "${dest}.part" | cut -d ' ' -f 1)"
-      if [ "${actual}" != "${sha1}" ]; then
-        echo "ERROR: sha1 of gs://${BUCKET}/${object} is ${actual}, expected ${sha1}" >&2
-        exit 1
-      fi
-      mv "${dest}.part" "${dest}"
-      echo "Fetched gs://${BUCKET}/${object} (sha1 ${sha1})"
-    done < /etc/plugin-mirror/plugins.txt
   default.conf: |
     server {
       listen 8080;

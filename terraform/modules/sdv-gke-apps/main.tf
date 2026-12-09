@@ -555,6 +555,7 @@ resource "kubectl_manifest" "argocd_application" {
                 storageGcsModule: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/storage-gcs-module-app:${var.images["storage-gcs-module-app"].version}
                 cloudWorkstationsModule: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/cloud-workstations-module-app:${var.images["cloud-workstations-module-app"].version}
                 horizonApi: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/horizon-api-app:${var.images["horizon-api-app"].version}
+                gerritPluginMirror: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/gerrit-plugin-mirror:${var.images["gerrit-plugin-mirror"].version}
               modules:
                 mtk-connect:
                   containerImage: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/mtk-connect-module-app:${var.images["mtk-connect-module-app"].version}

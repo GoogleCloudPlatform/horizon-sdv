@@ -24,7 +24,7 @@ This procedure was run end to end. The expected log lines below are the ones rec
 - [What the refdb does in Horizon](#what-the-refdb-does-in-horizon)
 - [Pins](#pins)
 - [Prerequisites](#prerequisites)
-- [Section #1 - Build, upload and serve zookeeper-refdb](#section-1---build-upload-and-serve-zookeeper-refdb)
+- [Section #1 - Build and serve zookeeper-refdb](#section-1---build-and-serve-zookeeper-refdb)
 - [Section #2 - Step the operator API version](#section-2---step-the-operator-api-version)
 - [Section #3 - Switch to the 3.14.2 image](#section-3---switch-to-the-3142-image)
 - [Section #4 - Verification](#section-4---verification)
@@ -87,9 +87,8 @@ The operator and the Gerrit image for the final step come from the same k8s-gerr
 
 - Argo CD shows `gerrit-operator` and `gerrit` as `Synced` and `Healthy` on the 3.11.1 pins.
 - You can change `gitops/values.yaml` on the branch the root app tracks. The Gerrit application follows the root app's branch.
-- Terraform has been applied with this change, so the service account `gke-gerrit-plugins-sa` exists with object read on the bucket `<project>-gerrit-plugins`.
+- Terraform has been applied with this change, so Artifact Registry contains `gerrit-plugin-mirror` and the Gerrit application values point at it.
 - `kubectl` 1.24 or newer, for `--subresource=status`.
-- `gcloud` with permission to write objects to `<project>-gerrit-plugins`.
 - A backup of these volumes, taken while Gerrit is stopped or idle. This is the only way back after [Section #3](#section-3---switch-to-the-3142-image):
   - PersistentVolumeClaim `gerrit-shared-git` in namespace `gerrit`: repositories, on Filestore
   - the Gerrit site PersistentVolumeClaim of `gerrit-0` in namespace `gerrit`: `etc`, `index`, and caches
@@ -119,27 +118,17 @@ done
 
 Every `storedVersions` value must be `["v1beta15"]` before [Section #2](#section-2---step-the-operator-api-version). If one still lists `v1beta14`, run the rewrite in step 2.3 with `v1beta15` first.
 
-## Section #1 - Build, upload and serve zookeeper-refdb
+## Section #1 - Build and serve zookeeper-refdb
 
-`gerrit-init` downloads plugins with a plain HTTP GET and cannot authenticate. Horizon therefore keeps plugin JARs in the private bucket `<project>-gerrit-plugins` and serves them inside the cluster:
+`gerrit-init` downloads plugins with a plain HTTP GET and cannot authenticate. The k8s-gerrit image does not ship `zookeeper-refdb`. Horizon builds that JAR into the `gerrit-plugin-mirror` image and serves it inside the cluster:
 
-- The root application creates the bucket (`gitops/templates/gerrit-plugins-bucket.yaml`, main environment only). Public access is prevented and object versioning is on.
-- The `gerrit-plugin-mirror` Deployment in namespace `gerrit` runs as `gke-gerrit-plugins-sa` through Workload Identity. Its init container downloads every object listed in `gerrit.plugins.mirrored` in `gitops/apps/gerrit/values.yaml`, and stops unless the sha1 matches. nginx then serves the files read-only on port 8080, to Gerrit pods only.
+- Terraform (`module.sdv_container_images`) builds `gerrit-plugin-mirror` from `terraform/modules/sdv-container-images/images/gerrit/gerrit-plugin-mirror` and pushes it to Artifact Registry. The Dockerfile checks out the three commits below, runs `bazelisk build plugins/zookeeper-refdb`, repacks the JAR, and fails unless the sha1 is the one in `gerrit.plugins.mirrored`.
+- The `gerrit-plugin-mirror` Deployment in namespace `gerrit` runs that image. nginx serves the JAR read-only on port 8080, to Gerrit pods only. There is no init container, no bucket, and no Workload Identity on the mirror.
 - The `GerritCluster` gets `http://gerrit-plugin-mirror.gerrit.svc.cluster.local:8080/<object>` and the same sha1. `gerrit-init` checks the sha1 again.
 
 The Apache 2.0 repository at `https://gerrit.googlesource.com/plugins/zookeeper-refdb` has no `stable-3.13` or `stable-3.14` branch. `stable-3.12` is the newest Apache branch. The plugin builds inside a Gerrit source tree and compiles against `global-refdb`. Both are Apache 2.0 on `stable-3.12`.
 
-`tools/scripts/gerrit/gerrit-plugins.sh` builds the JAR, uploads it and checks the bucket. It needs Docker, `gcloud`, and write access to the bucket:
-
-```bash
-tools/scripts/gerrit/gerrit-plugins.sh build                       # ~/.cache/horizon-sdv/gerrit-plugins/zookeeper-refdb.jar
-tools/scripts/gerrit/gerrit-plugins.sh upload --project <project id>
-tools/scripts/gerrit/gerrit-plugins.sh check --project <project id>
-```
-
-`build` runs in the `eclipse-temurin:21-jdk` image, pinned by digest, with Bazelisk v1.25.0, pinned by sha256. It checks out the three commits below and runs `bazelisk build plugins/zookeeper-refdb`. A first build takes about 4 minutes. Gerrit's plugin rule sets every entry of the JAR to the build time, so the script then repacks the JAR with the same content, a fixed time, and a fixed entry order. `build` stops unless the sha1 is the one in `gerrit.plugins.mirrored`.
-
-`upload` refuses a JAR whose sha1 differs from `values.yaml`. It never overwrites an object: if the object exists with another sha1, it stops. `check` downloads every listed object and compares its sha1, the same check the mirror makes when it starts.
+The image build runs in `eclipse-temurin:21-jdk`, pinned by digest, with Bazelisk v1.25.0, pinned by sha256. A first build takes about 4 minutes. Gerrit's plugin rule sets every entry of the JAR to the build time, so the image build then repacks the JAR with the same content, a fixed time, and a fixed entry order. The build stops unless the sha1 is the one in `gerrit.plugins.mirrored`. The runtime stage is `nginx` at `tools.nginx.tag` from `versions.yaml`, and the JAR is copied to `/srv/plugins/<object>`. That object path is also the URL path. The two must match.
 
 The build gave:
 
@@ -159,16 +148,9 @@ Without the repack, every build has a new sha1. The 30 Nov 2026 JAR tested on SB
 
 That JAR was tested locally in the target image `k8sgerrit/gerrit:v0.1-838-gfcfe8f33e2-3.14.2-867-ge39fb28ce8`, against a ZooKeeper 3.9 container, with the configuration the operator writes. It loaded, logged `Shared ref-db engine: Zookeeper`, and connected. With the high-availability `ValidationModule` from the same k8s-gerrit build added, creating an account wrote the `All-Users` refs and their locks to ZooKeeper without errors. That second check covers the code path Horizon does not use today. The same two checks passed in the current image, `k8sgerrit/gerrit:v0.1-764-g2f33a537b8-3.11.1-489-g177cc22f91`, so the plugin can be switched before the Gerrit upgrade.
 
-Upload the JAR to the object path that `gitops/apps/gerrit/values.yaml` lists, then check it:
+A new plugin version is a new object path and sha1 in `gerrit.plugins.mirrored`, the same path, commits, and sha1 in the Dockerfile, and a new `images.gerrit-plugin-mirror` in `versions.yaml`. One apply builds the image, pushes it, and rolls the mirror.
 
-```bash
-tools/scripts/gerrit/gerrit-plugins.sh upload --project <project id>
-tools/scripts/gerrit/gerrit-plugins.sh check --project <project id>
-```
-
-The bucket exists only after the root application has synced. The JAR can be built before that, and uploaded once the bucket is there.
-
-Do not overwrite an object that is in use. A new build goes to a new path, with its sha1, in `gerrit.plugins.mirrored`. A JAR that was built elsewhere can be uploaded with `upload --name zookeeper-refdb --file <jar>`; its sha1 still has to match.
+An environment that already has the bucket `<project>-gerrit-plugins` can leave it. The Config Connector resource used `deletion-policy: abandon`, so removing the manifest does not delete the bucket. Delete the bucket manually once nothing references it.
 
 The first commit switches to the mirrored plugin while Gerrit stays on 3.11.1. Push this change with the Gerrit pins in `config.chartVersions.gerrit` of `gitops/values.yaml` set back to the values Horizon runs today:
 
@@ -179,16 +161,19 @@ The first commit switches to the mirrored plugin while Gerrit stays on 3.11.1. P
 | `apiVersion` | `gerritoperator.google.com/v1beta15` |
 | `imageTag` | `v0.1-764-g2f33a537b8-3.11.1-489-g177cc22f91` |
 
-Argo CD creates the bucket from the root application, then syncs the Gerrit application: the mirror at wave 3, the `GerritCluster` at wave 4 once the mirror is Ready. `gerrit-0` restarts, downloads the plugin from the mirror, and logs `Plugins were installed or updated. Initializing.` in `gerrit-init`.
+Terraform apply builds and pushes `gerrit-plugin-mirror`. Argo CD then syncs the Gerrit application: the mirror at wave 3, the `GerritCluster` at wave 4 once the mirror is Ready. `gerrit-0` restarts, downloads the plugin from the mirror, and logs `Plugins were installed or updated. Initializing.` in `gerrit-init`.
 
 ```bash
-kubectl -n gerrit logs deploy/gerrit-plugin-mirror -c fetch
+kubectl -n gerrit get pods
+kubectl -n gerrit port-forward deploy/gerrit-plugin-mirror 8080:8080
+curl -fsS http://localhost:8080/healthz
+curl -fsS http://localhost:8080/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar | sha1sum
 kubectl -n gerrit logs gerrit-0 -c gerrit | grep -E "zookeeper-refdb|Shared ref-db engine"
 ```
 
-The mirror logs `Fetched gs://<project>-gerrit-plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar`. Gerrit logs `Loaded plugin zookeeper-refdb, version v3.3.0-44-g04b3cb4`.
+`/healthz` returns `ok`. The JAR sha1 is `eea1b3fc362cc8cdeddc006601ec868d0d48be22`. Gerrit logs `Loaded plugin zookeeper-refdb, version v3.3.0-44-g04b3cb4`.
 
-If the mirror pod stays in `Init`, read the `fetch` log. `curl: (22) ... 404` means the object is not at that path. `403` means Terraform has not granted `gke-gerrit-plugins-sa` read on the bucket. `ERROR: no access token from the metadata server` means the Workload Identity binding or the network policy to the metadata server is missing. A sha1 error means the uploaded file is not the one in `values.yaml`.
+If the mirror stays in `ImagePullBackOff`, the image was not pushed. Run the deployment apply again. A 404 from the mirror means the object path in the image does not match `gerrit.plugins.mirrored`. A sha1 error in `gerrit-init` means the JAR in the image is not the one in `values.yaml`.
 
 ## Section #2 - Step the operator API version
 
@@ -313,7 +298,7 @@ Tell users about these two changes:
 
 | Item | Result |
 | --- | --- |
-| Section #1, mirrored `zookeeper-refdb` on 3.11.1 | The bucket was created by Argo CD. The mirror fetched the JAR through Workload Identity, and a wrong sha1 stopped it as expected. Gerrit 3.11.1 logged `Loaded plugin zookeeper-refdb, version v3.3.0-44-g04b3cb4` and `Shared ref-db engine: Zookeeper`. A pod in another namespace could not reach the mirror. |
+| Section #1, mirrored `zookeeper-refdb` on 3.11.1 | Gerrit 3.11.1 logged `Loaded plugin zookeeper-refdb, version v3.3.0-44-g04b3cb4` and `Shared ref-db engine: Zookeeper`. A pod in another namespace could not reach the mirror. The same JAR is now built into the `gerrit-plugin-mirror` image; `gerrit-init` still checks the sha1. |
 | Section #2, steps A and B | Both passed. On a busy node the operator restarted several times while generating its keystore, before it was Ready. |
 | Section #3, `gerrit-init` | About 22 seconds in total, of which the offline reindex took about 9 seconds. Gerrit was unavailable for 1 to 2 minutes, including the pod restart. The reindex time grows with the number of changes. |
 | Section #4 | Indexes `accounts_0015`, `changes_0090`, `groups_0012`, and `projects_0010`, all ready. Keycloak login, a change created on 3.11.1, a search, a comment, and a new patch set pushed over HTTPS all worked. All six plugins loaded. `gerrit-post` ran again on 3.14.2 and completed. |
@@ -322,7 +307,7 @@ Tell users about these two changes:
 
 ## When to stop
 
-Stop and record the log, without changing licence, when `zookeeper-refdb` fails to load. Typical signs in the `gerrit-init` or `gerrit` log are `NoSuchMethodError`, `AbstractMethodError`, or `ClassNotFoundException` from `com.googlesource.gerrit.plugins.validation.dfsrefdb.zookeeper`. The plugin source targets Gerrit 3.12, and the image is a later Gerrit `master` build. The local tests in [Section #1](#section-1---build-upload-and-serve-zookeeper-refdb) did not show these errors. If the plugin fails after the first commit of Section #1, Gerrit is still on 3.11.1: revert that commit and the image provides its own `zookeeper-refdb` again.
+Stop and record the log, without changing licence, when `zookeeper-refdb` fails to load. Typical signs in the `gerrit-init` or `gerrit` log are `NoSuchMethodError`, `AbstractMethodError`, or `ClassNotFoundException` from `com.googlesource.gerrit.plugins.validation.dfsrefdb.zookeeper`. The plugin source targets Gerrit 3.12, and the image is a later Gerrit `master` build. The local tests in [Section #1](#section-1---build-and-serve-zookeeper-refdb) did not show these errors. If the plugin fails after the first commit of Section #1, Gerrit is still on 3.11.1: revert that commit and the image provides its own `zookeeper-refdb` again.
 
 Only a failure in step 1 of [Section #3](#section-3---switch-to-the-3142-image) leaves the site at schema 185. Then put the 3.11.1 image pin back and keep the PVCs. Once `gerrit.war init` has run, treat the site as migrated. Do not start a 3.11.1 pod on it. The way back is to restore all three volumes from the backup taken in [Prerequisites](#prerequisites).
 
@@ -332,8 +317,7 @@ Only a failure in step 1 of [Section #3](#section-3---switch-to-the-3142-image) 
 - `gitops/apps/gerrit/values.yaml`: `gerrit-oauth-provider` URL and sha1, and the mirrored plugins (`gerrit.plugins.mirrored`: object path and sha1).
 - `gitops/apps/gerrit/templates/gerrit.yaml`: the `GerritCluster`.
 - `gitops/apps/gerrit/templates/plugin-mirror.yaml` and `plugin-mirror-configmap.yaml`: the plugin mirror.
-- `gitops/templates/gerrit-plugins-bucket.yaml`: the private plugin bucket.
-- `tools/scripts/gerrit/gerrit-plugins.sh`: builds, uploads and checks the mirrored plugins.
+- `terraform/modules/sdv-container-images/images/gerrit/gerrit-plugin-mirror`: the image that builds and serves the JAR.
+- `versions.yaml` (`images.gerrit-plugin-mirror`) and `terraform/modules/base`: image version and the nginx build-arg.
 - `gitops/templates/gerrit.yaml`: the Gerrit application and the network policies, including those of the mirror.
 - `gitops/templates/gerrit-operator.yaml`: the operator Application.
-- `terraform/env/main.tf` (`sa17`) and `terraform/env/locals.tf` (`gerrit_plugins`): `gke-gerrit-plugins-sa` and its read access to the bucket.
