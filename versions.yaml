@@ -29,7 +29,9 @@
 #
 # tools.nginx.tag is the nginx image tag used by the token-injector and the module-overview-http
 # templates, and the NGINX_VERSION build-arg of gerrit-plugin-mirror. Terraform exposes it to
-# GitOps as config.nginx.tag (locals.tf common_nginx_version).
+# GitOps as config.nginx.tag (locals.tf common_nginx_version). Bumping this tag also requires
+# a bump of images.gerrit-plugin-mirror. The mirror bakes the tag in at build time and is
+# deployed as gerrit-plugin-mirror:<images.gerrit-plugin-mirror>.
 # Image tags and Helm chart versions are the images and charts maps below.
 
 components:
@@ -43,6 +45,9 @@ components:
 tools:
   # Docker Hub nginx tag (image name "nginx" is set in terraform/modules/sdv-gke-apps/main.tf).
   # Keep it quoted: unquoted values such as 1.30 would be parsed as numbers (1.3).
+  # gerrit-plugin-mirror bakes this tag in at build time and is deployed as
+  # gerrit-plugin-mirror:<images.gerrit-plugin-mirror>. A bump of nginx.tag also
+  # requires a bump of images.gerrit-plugin-mirror, or the mirror stays on the previous nginx.
   nginx:
     # HORIZON_VERSION_NGINX
     tag: "1.31.2-alpine3.23"

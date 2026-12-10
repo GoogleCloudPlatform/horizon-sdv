@@ -77,12 +77,13 @@ RUN set -eu \
 ARG NGINX_VERSION
 FROM --platform=linux/amd64 nginx:${NGINX_VERSION}
 
-# Owned by root and readable by the nginx user (UID 101). The Deployment
-# runs as that user with a read-only root filesystem, so this path must
-# stay on the image and must not be hidden by a volume.
+# Owned by root and readable by nginx (UID 101). The image user matches the
+# Deployment, which runs as that UID with a read-only root filesystem, so this
+# path must stay on the image and must not be hidden by a volume.
 COPY --from=builder /src/zookeeper-refdb.jar /srv/plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar
 RUN chown root:root /srv/plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar \
  && chmod 644 /srv/plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar \
  && chmod 755 /srv /srv/plugins /srv/plugins/zookeeper-refdb /srv/plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4
 
+USER nginx
 EXPOSE 8080
