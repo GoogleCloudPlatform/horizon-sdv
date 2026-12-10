@@ -86,7 +86,7 @@ The READMEs linked below describe the Jenkins jobs. Portal names and defaults ar
 | `submittedBy` | Horizon API sets the signed-in user | Jenkins records the user who started the job |
 | `geminiCommandLine` | `gemini --yolo --output-format json`. The model comes from chart value `bswBuilder.geminiModel` (`GEMINI_MODEL`). Only `gemini` followed by plain options is accepted, because the command line is evaluated in the elevated `ai-review` pod | `gemini --model <GEMINI_MODEL> --yolo --output-format json`, any command line |
 
-Jenkins `BUILDKIT_RELEASE_TAG` and `DOCKER_CREDENTIALS_URL` are `buildkitReleaseTag` (default `v0.24.0`) and `dockerCredentialsUrl` on `openbsw-builder-image`. Both pass through to `common-docker-image-build`. An empty `dockerCredentialsUrl` uses the workloads-common default.
+Jenkins `BUILDKIT_RELEASE_TAG` is `buildkitReleaseTag` (default `v0.24.0`) and passes through to `common-docker-image-build`. Jenkins `DOCKER_CREDENTIALS_URL` is not a workflow parameter. `common-docker-image-build` reads the helper archive URL and its SHA-256 from the workloads-common chart and checks the digest before extracting the archive.
 
 Jenkins job details: [BSW Builder](../../../workloads/openbsw/pipelines/builds/bsw_builder/README.md), [Docker Image Template](../../../workloads/openbsw/pipelines/environment/docker_image_template/README.md), [POSIX](../../../workloads/openbsw/pipelines/tests/posix/README.md), [Development Instance](../../../workloads/openbsw/pipelines/environment/dev_instance/README.md), and [Delete MTK Connect Testbench](../../../workloads/openbsw/pipelines/environment/delete_mtkc_testbench/README.md).
 

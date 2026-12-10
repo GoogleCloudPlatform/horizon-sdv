@@ -12,6 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+{{- $dockerCredentialsUrl := default .Values.defaults.dockerCredentialsUrl .Values.spec.dockerCredentialsUrl -}}
+{{- $dockerCredentialsSha256 := default .Values.defaults.dockerCredentialsSha256 .Values.spec.dockerCredentialsSha256 -}}
+{{- if hasPrefix "https://" $dockerCredentialsUrl -}}
+{{- if or (not (hasPrefix "https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/" $dockerCredentialsUrl)) (not (hasSuffix ".tar.gz" $dockerCredentialsUrl)) (not (contains "/docker-credential-gcr_linux_amd64-" $dockerCredentialsUrl)) (contains ".." $dockerCredentialsUrl) (contains "?" $dockerCredentialsUrl) (contains "#" $dockerCredentialsUrl) (contains "@" $dockerCredentialsUrl) (contains " " $dockerCredentialsUrl) -}}
+{{- fail "dockerCredentialsUrl must be an official docker-credential-gcr linux/amd64 GitHub release archive (https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/<tag>/docker-credential-gcr_linux_amd64-<version>.tar.gz), a file:// path, or an absolute path" -}}
+{{- end -}}
+{{- if not (regexMatch "^[0-9a-f]{64}$" $dockerCredentialsSha256) -}}
+{{- fail "dockerCredentialsSha256 must be the 64-character lowercase hex SHA-256 of that release archive" -}}
+{{- end -}}
+{{- else if not (or (hasPrefix "file://" $dockerCredentialsUrl) (hasPrefix "/" $dockerCredentialsUrl)) -}}
+{{- fail "dockerCredentialsUrl must be an official docker-credential-gcr linux/amd64 GitHub release archive, a file:// path, or an absolute path" -}}
+{{- end -}}
+
 # Description:
 # ClusterWorkflowTemplate for shared docker image builds.
 # Argo Events: Sensor webhook-common-docker-image-build (templates/sensors.yaml). Horizon: horizon-sdv.io/expose / module labels on metadata.
@@ -44,8 +57,6 @@ spec:
             value: ""
           - name: dryRun
             value: "false"
-          - name: dockerCredentialsUrl
-            value: {{ default .Values.defaults.dockerCredentialsUrl .Values.spec.dockerCredentialsUrl | quote }}
           - name: buildkitReleaseTag
             value: v0.24.0
           - name: dockerfileDir
@@ -109,8 +120,11 @@ spec:
             value: "{{ "{{" }}inputs.parameters.imageTag{{ "}}" }}"
           - name: NO_PUSH
             value: "{{ "{{" }}inputs.parameters.dryRun{{ "}}" }}"
+          # Chart values, not workflow parameters. Submitters cannot point this step at another archive.
           - name: DOCKER_CREDENTIALS_URL
-            value: "{{ "{{" }}inputs.parameters.dockerCredentialsUrl{{ "}}" }}"
+            value: {{ $dockerCredentialsUrl | quote }}
+          - name: DOCKER_CREDENTIALS_SHA256
+            value: {{ $dockerCredentialsSha256 | quote }}
           - name: DOCKERFILE_DIR
             value: "{{ "{{" }}inputs.parameters.dockerfileDir{{ "}}" }}"
           - name: BUILD_ARGS
@@ -148,28 +162,53 @@ spec:
               1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) PUSH="false" ;;
             esac
             echo "common-docker-image-build: dryRun(NO_PUSH)='${NO_PUSH}' -> push='${PUSH}'"
-            if [ -z "${DOCKER_CREDENTIALS_URL}" ]; then
-              DOCKER_CREDENTIALS_URL="{{ default .Values.defaults.dockerCredentialsUrl .Values.spec.dockerCredentialsUrl }}"
-            fi
-            if [ "${DOCKER_CREDENTIALS_URL#file://}" != "${DOCKER_CREDENTIALS_URL}" ]; then
-              CRED_PATH="${DOCKER_CREDENTIALS_URL#file://}"
-              if [ ! -f "${CRED_PATH}" ]; then
-                echo "docker-credential-gcr not found at ${CRED_PATH}"
+            # URL and digest come from the chart. A remote archive is fetched only from the
+            # official docker-credential-gcr release path, and only after its SHA-256 matches.
+            case "${DOCKER_CREDENTIALS_URL}" in
+              file://*)
+                CRED_PATH="${DOCKER_CREDENTIALS_URL#file://}"
+                if [ ! -f "${CRED_PATH}" ]; then
+                  echo "docker-credential-gcr not found at ${CRED_PATH}"
+                  exit 1
+                fi
+                cp "${CRED_PATH}" /usr/bin/docker-credential-gcr
+                ;;
+              /*)
+                if [ ! -f "${DOCKER_CREDENTIALS_URL}" ]; then
+                  echo "docker-credential-gcr not found at ${DOCKER_CREDENTIALS_URL}"
+                  exit 1
+                fi
+                cp "${DOCKER_CREDENTIALS_URL}" /usr/bin/docker-credential-gcr
+                ;;
+              https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/*/docker-credential-gcr_linux_amd64-*.tar.gz)
+                case "${DOCKER_CREDENTIALS_SHA256}" in
+                  *[!0-9a-f]*|"")
+                    echo "docker-credential-gcr SHA-256 pin must be 64 lowercase hex characters"
+                    exit 1
+                    ;;
+                esac
+                if [ "${#DOCKER_CREDENTIALS_SHA256}" -ne 64 ]; then
+                  echo "docker-credential-gcr SHA-256 pin must be 64 lowercase hex characters"
+                  exit 1
+                fi
+                wget -nv -O /tmp/docker-credential-gcr.tgz "${DOCKER_CREDENTIALS_URL}"
+                if ! printf '%s  %s\n' "${DOCKER_CREDENTIALS_SHA256}" /tmp/docker-credential-gcr.tgz | sha256sum -c -; then
+                  echo "docker-credential-gcr archive SHA-256 does not match the pinned value"
+                  exit 1
+                fi
+                tar -zxf /tmp/docker-credential-gcr.tgz -C /tmp docker-credential-gcr
+                if [ ! -f /tmp/docker-credential-gcr ]; then
+                  echo "archive did not contain docker-credential-gcr"
+                  exit 1
+                fi
+                mv /tmp/docker-credential-gcr /usr/bin/docker-credential-gcr
+                rm -f /tmp/docker-credential-gcr.tgz
+                ;;
+              *)
+                echo "refusing docker credentials URL: only an official docker-credential-gcr GitHub release archive, file://, or an absolute path is allowed"
                 exit 1
-              fi
-              cp "${CRED_PATH}" /usr/bin/docker-credential-gcr
-            elif [ "${DOCKER_CREDENTIALS_URL#/}" != "${DOCKER_CREDENTIALS_URL}" ]; then
-              if [ ! -f "${DOCKER_CREDENTIALS_URL}" ]; then
-                echo "docker-credential-gcr not found at ${DOCKER_CREDENTIALS_URL}"
-                exit 1
-              fi
-              cp "${DOCKER_CREDENTIALS_URL}" /usr/bin/docker-credential-gcr
-            else
-              wget -nv -O /tmp/docker-credential-gcr.tgz "${DOCKER_CREDENTIALS_URL}"
-              tar -zxf /tmp/docker-credential-gcr.tgz -C /tmp
-              chmod +x /tmp/docker-credential-gcr && mv /tmp/docker-credential-gcr /usr/bin/
-              rm -f /tmp/docker-credential-gcr*.tar.gz
-            fi
+                ;;
+            esac
             chmod +x /usr/bin/docker-credential-gcr
             docker-credential-gcr configure-docker --registries="${REGISTRY}"
             if [ -z "${IMAGE_TAG}" ]; then

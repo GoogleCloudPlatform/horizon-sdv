@@ -61,8 +61,6 @@ DAG template of openbsw-builder-image. Calls ClusterWorkflowTemplate common-dock
               value: '{{ "{{" }}workflow.parameters.noPush{{ "}}" }}'
             - name: buildkitReleaseTag
               value: '{{ "{{" }}workflow.parameters.buildkitReleaseTag{{ "}}" }}'
-            - name: dockerCredentialsUrl
-              value: '{{ "{{" }}workflow.parameters.dockerCredentialsUrl{{ "}}" }}'
             - name: buildArgs
               value: |
 {{- range .Values.builderImage.parameters }}

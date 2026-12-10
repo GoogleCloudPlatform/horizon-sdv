@@ -94,13 +94,12 @@ builderImage:
       # argowf-latest keeps Argo builds from overwriting the Jenkins tag (ubuntu.noble-20251001).
       value: argowf-latest
       description: "Image tag to build and push. Allowed characters: a-z 0-9 _ - . /"
-    # Jenkins BUILDKIT_RELEASE_TAG and DOCKER_CREDENTIALS_URL, passed to common-docker-image-build.
+    # Jenkins BUILDKIT_RELEASE_TAG, passed to common-docker-image-build.
+    # DOCKER_CREDENTIALS_URL is not a workflow parameter. common-docker-image-build reads the
+    # pinned archive URL and SHA-256 from the workloads-common chart (TAA-2502).
     - name: buildkitReleaseTag
       value: v0.24.0
       description: "moby/buildkit image tag used for the build."
-    - name: dockerCredentialsUrl
-      value: ""
-      description: "docker-credential-gcr release archive URL. Empty uses the workloads-common default."
     - name: openbswGitUrl
       buildArg: OPENBSW_GIT_URL
       value: https://github.com/eclipse-openbsw/openbsw.git

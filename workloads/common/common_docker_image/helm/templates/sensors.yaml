@@ -59,7 +59,6 @@ spec:
                     - name: dockerArtifactPathName
                     - name: imageTag
                     - name: dryRun
-                    - name: dockerCredentialsUrl
                     - name: buildkitReleaseTag
                     - name: dockerfileDir
                     - name: buildArgs
@@ -100,25 +99,21 @@ spec:
               dest: spec.arguments.parameters.5.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.dockerCredentialsUrl
+                dataKey: body.buildkitReleaseTag
               dest: spec.arguments.parameters.6.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.buildkitReleaseTag
+                dataKey: body.dockerfileDir
               dest: spec.arguments.parameters.7.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.dockerfileDir
+                dataKey: body.buildArgs
               dest: spec.arguments.parameters.8.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.buildArgs
+                dataKey: body.platform
               dest: spec.arguments.parameters.9.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.platform
-              dest: spec.arguments.parameters.10.value
-            - src:
-                dependencyName: webhook-dep
                 dataKey: body.registryAuthInsecure
-              dest: spec.arguments.parameters.11.value
+              dest: spec.arguments.parameters.10.value
