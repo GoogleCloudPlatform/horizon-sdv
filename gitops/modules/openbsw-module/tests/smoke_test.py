@@ -61,13 +61,19 @@ DEFAULT_POOL_TEMPLATES = {"openbsw-delete-mtkc-testbench"}
 MTK_SESSIONS = {"openbsw-posix-test": "test", "openbsw-dev-instance": "instance"}
 MTK_SECRET = "workflow-mtk-connect-apikey"
 SUBMITTED_BY_NAME_DEST = r"metadata.annotations.horizon-sdv\.io/submitted-by-name"
-# Jenkins job.groovy for each WorkflowTemplate. Every Jenkins parameter must exist as its camelCase name.
+# Jenkins job.groovy for each WorkflowTemplate. Every Jenkins parameter must exist as its camelCase name,
+# except JENKINS_PARAMS_NOT_EXPOSED. Those stay on the Jenkins job and are not workflow parameters.
 JENKINS_JOBS = {
     "openbsw-bsw-builder": "builds/bsw_builder",
     "openbsw-builder-image": "environment/docker_image_template",
     "openbsw-posix-test": "tests/posix",
     "openbsw-dev-instance": "environment/dev_instance",
     "openbsw-delete-mtkc-testbench": "environment/delete_mtkc_testbench",
+}
+# Submitters must not choose these. DOCKER_CREDENTIALS_URL is downloaded and executed, so
+# common-docker-image-build reads the pinned archive URL and SHA-256 from the chart (TAA-2502).
+JENKINS_PARAMS_NOT_EXPOSED = {
+    "openbsw-builder-image": {"DOCKER_CREDENTIALS_URL"},
 }
 ALPINE_SET = [
     "--set", "config.alpine.image=alpine",
@@ -504,6 +510,9 @@ def check_workflows():
         fail("common-docker-image-build openbswPool anti-affinity must match openbsw_pod in every namespace")
     if args.get("dryRun") != "{{workflow.parameters.noPush}}":
         fail(f"openbsw-builder-image must pass dryRun={{{{workflow.parameters.noPush}}}}, got {args.get('dryRun')}")
+    if "dockerCredentialsUrl" in image_params or "dockerCredentialsUrl" in args:
+        fail("openbsw-builder-image must not accept or pass dockerCredentialsUrl")
+    check_docker_credentials(build, common)
     if "ai-review" not in run(["helm", "template", str(CHART / "argo-workflows"), "--set", "cloud.project=p1", *PIPELINE_REPO_SET]):
         fail("openbsw-bsw-builder must render the ai-review step")
     for missing in ("pipelineRepo.url", "pipelineRepo.revision", "config.alpine.image", "config.alpine.tag"):
@@ -530,10 +539,55 @@ def check_jenkins_parameters(templates):
         groovy = (ROOT / "workloads/openbsw/pipelines" / job / "groovy/job.groovy").read_text()
         jenkins = [p for kind, p in re.findall(r"(\w+)\s*\{\s*name\('([A-Za-z0-9_]+)'\)", groovy) if kind != "separator"]
         argo = {p["name"] for p in templates[name]["spec"]["arguments"]["parameters"]}
-        missing = [p for p in jenkins if jenkins_camel(p) not in argo]
+        hidden = JENKINS_PARAMS_NOT_EXPOSED.get(name, set())
+        missing = [p for p in jenkins if p not in hidden and jenkins_camel(p) not in argo]
+        exposed = [p for p in hidden if jenkins_camel(p) in argo]
         if not jenkins or missing:
             fail(f"{name} must expose every Jenkins parameter of {job} in camelCase; missing {missing}")
+        if exposed:
+            fail(f"{name} must not expose {exposed}; those values are pinned in the chart")
     print("Jenkins parameters: all exposed as workflow parameters")
+
+
+def check_docker_credentials(build, common_docs):
+    """The credential helper archive is a chart pin. Submitters cannot replace it."""
+    pinned_url = "https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v2.1.29/docker-credential-gcr_linux_amd64-2.1.29.tar.gz"
+    pinned_sha = "9e676f2233b93e763276101dd8530e634aebf5d31d5581f64e7ffa978aefa0d8"
+    names = [p["name"] for p in build["inputs"]["parameters"]]
+    if "dockerCredentialsUrl" in names:
+        fail("common-docker-image-build must not take dockerCredentialsUrl from the submitter")
+    env = container_env(build["container"])
+    if env["DOCKER_CREDENTIALS_URL"].get("value") != pinned_url:
+        fail(f"DOCKER_CREDENTIALS_URL must be the pinned release, got {env['DOCKER_CREDENTIALS_URL'].get('value')}")
+    if env["DOCKER_CREDENTIALS_SHA256"].get("value") != pinned_sha:
+        fail("DOCKER_CREDENTIALS_SHA256 must be the pinned digest of that release")
+    script = build["container"]["args"][0]
+    if "sha256sum -c -" not in script or "does not match the pinned value" not in script:
+        fail("common-docker-image-build must fail when the archive SHA-256 does not match")
+    if "inputs.parameters.dockerCredentialsUrl" in script:
+        fail("common-docker-image-build must not read dockerCredentialsUrl from workflow inputs")
+    sensor = next(d for d in common_docs if d.get("kind") == "Sensor")
+    trigger = sensor_trigger(sensor)
+    names = [p["name"] for p in trigger["source"]["resource"]["spec"]["arguments"]["parameters"]]
+    if "dockerCredentialsUrl" in names:
+        fail("webhook-common-docker-image-build must not submit dockerCredentialsUrl")
+    for mapping in trigger["parameters"]:
+        if mapping["src"].get("dataKey") == "body.dockerCredentialsUrl":
+            fail("webhook-common-docker-image-build must not map body.dockerCredentialsUrl")
+        if not mapping["dest"].startswith("spec.arguments.parameters."):
+            continue
+        index = int(mapping["dest"].split(".")[3])
+        key = mapping["src"]["dataKey"].removeprefix("body.")
+        if names[index] != key:
+            fail(f"webhook-common-docker-image-build maps body.{key} to parameter {names[index]}")
+    rejected = subprocess.run(
+        ["helm", "template", "common", str(COMMON_IMAGE_CHART),
+         "--set", "spec.dockerCredentialsUrl=http://attacker.example.com/exploit.tar.gz"],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    if rejected.returncode == 0 or "official docker-credential-gcr" not in rejected.stderr:
+        fail("a non-official dockerCredentialsUrl must fail helm render")
+    print("docker-credential-gcr pin: ok")
 
 
 def check_gemini_command_line(container):

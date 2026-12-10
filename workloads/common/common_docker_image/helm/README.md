@@ -84,8 +84,9 @@ prefixes them with `localRepoMountPath`.
 - `localRepoHostPath`: hostPath for local clusters (empty on GKE)
 - `localRepoPvcName`: PVC for local repo on GKE
 - `localRepoMountPath`: Mount path for local repo
-- `spec.dockerCredentialsUrl`: URL or local path to docker-credential-gcr (supports https://, file://, or absolute path); empty uses `defaults.dockerCredentialsUrl`
-- `defaults.dockerCredentialsUrl`: Fallback URL when `spec.dockerCredentialsUrl` is empty
+- `spec.dockerCredentialsUrl`: official `docker-credential-gcr` linux/amd64 GitHub release archive, `file://`, or an absolute path. Empty uses `defaults.dockerCredentialsUrl`. This is not a workflow parameter, and the webhook sensor does not accept it.
+- `spec.dockerCredentialsSha256`: lowercase SHA-256 of that archive when the URL is remote. Empty uses `defaults.dockerCredentialsSha256`. The build fails when the downloaded archive does not match. Update it together with a new release URL.
+- `defaults.dockerCredentialsUrl` / `defaults.dockerCredentialsSha256`: pinned release used when the spec values are empty
 
 GCP project, region, image path, and git clone are **not** configured here; callers (e.g. aaos-builder-runtime-image) pass parameters and supply **`/workspace`**.
 
