@@ -96,6 +96,10 @@ describe('bundleClient', () => {
     await expect(loadDocsImageUrl('docs/images/diagram.svg')).resolves.toBe('blob:mock-url');
     const lastBlob = createSpy.mock.calls[1][0] as Blob;
     expect(lastBlob.type).toBe('image/svg+xml');
+    const sanitized = await lastBlob.text();
+    expect(sanitized).toContain('<svg');
+    expect(sanitized).not.toContain('<script');
+    expect(sanitized).not.toContain('x()');
 
     createSpy.mockRestore();
   });

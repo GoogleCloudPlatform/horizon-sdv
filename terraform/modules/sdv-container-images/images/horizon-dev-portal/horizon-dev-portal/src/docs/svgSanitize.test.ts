@@ -32,15 +32,29 @@ describe('sanitizeSvg', () => {
     ].join('');
 
     const clean = sanitizeSvg(dirty);
-    expect(clean).not.toContain('<script');
-    expect(clean).not.toContain('foreignObject');
-    expect(clean).not.toContain('onload=');
-    expect(clean).not.toContain('onclick=');
-    expect(clean).not.toContain('javascript:');
-    expect(clean).not.toContain('data:text/html');
-    expect(clean).not.toContain('<set');
-    expect(clean).toContain('data:image/png;base64,AAAA');
-    expect(clean).toContain('attributeName="opacity"');
+    const doc = new DOMParser().parseFromString(clean, 'image/svg+xml');
+    const root = doc.documentElement;
+
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('script')).toBeNull();
+    expect(doc.querySelector('foreignObject')).toBeNull();
+    expect(doc.querySelector('set')).toBeNull();
+    expect(root.getAttribute('onload')).toBeNull();
+
+    const link = doc.querySelector('a');
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute('href')).toBeNull();
+    expect(link?.getAttribute('xlink:href')).toBeNull();
+    expect(link?.querySelector('rect')?.getAttribute('onclick')).toBeNull();
+
+    const animates = Array.from(doc.querySelectorAll('animate'));
+    expect(animates.map((element) => element.getAttribute('attributeName'))).toEqual(['opacity']);
+
+    const images = Array.from(doc.querySelectorAll('image'));
+    expect(images.map((element) => element.getAttribute('href'))).toEqual([
+      'data:image/png;base64,AAAA',
+      null,
+    ]);
   });
 
   it('throws on invalid XML or non-svg root', () => {
