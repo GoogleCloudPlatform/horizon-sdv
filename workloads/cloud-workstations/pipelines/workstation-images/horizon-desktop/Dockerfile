@@ -233,7 +233,7 @@ ARG BASE_PKGS="apt-transport-artifact-registry curl dbus-user-session dbus-x11 g
 # (xrandr, cvt, xdotool, GBM, pixman, xkbcommon).
 ARG DISPLAY_PKGS="libegl-mesa0 libegl1 libgbm1 libgl1-mesa-dri libglx-mesa0 libpixman-1-0 libxkbcommon0 python3-venv tigervnc-standalone-server x11-utils x11-xserver-utils xcvt xdotool"
 # gnome-terminal is the terminal (06_terminal_profile.sh).
-ARG GUI_PKGS="adwaita-icon-theme at-spi2-core dconf-cli fonts-dejavu fonts-liberation fonts-noto-color-emoji fonts-ubuntu gnome-terminal xdg-utils"
+ARG GUI_PKGS="adwaita-icon-theme at-spi2-core dconf-cli fonts-dejavu fonts-liberation fonts-noto-color-emoji fonts-ubuntu gnome-terminal librsvg2-common xdg-utils"
 ARG CHROME_PKGS="google-chrome-stable"
 # XFCE4 on X11. Avoids the libavcodec60/libx264/libx265 dependency chain.
 # Installed without recommends.
