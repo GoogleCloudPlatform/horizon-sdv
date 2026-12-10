@@ -16,7 +16,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_GUIDE_PATH } from '../docs/catalog';
 import { renderRouted } from '../test/render';
 import { DocumentationPage } from './DocumentationPage';
@@ -60,6 +60,9 @@ function renderDocsAt(initialEntry: string) {
   );
 }
 
+const originalScrollIntoView = Element.prototype.scrollIntoView;
+const originalScrollTo = window.scrollTo;
+
 describe('DocumentationPage', () => {
   beforeEach(() => {
     loadBundledManifest.mockReset();
@@ -70,6 +73,11 @@ describe('DocumentationPage', () => {
     // jsdom does not implement scrollIntoView or scrollTo
     Element.prototype.scrollIntoView = vi.fn();
     window.scrollTo = vi.fn();
+  });
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+    window.scrollTo = originalScrollTo;
   });
 
   it('redirects /documentation with no path to the default deployment guide', async () => {
