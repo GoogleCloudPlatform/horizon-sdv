@@ -124,3 +124,10 @@ spec:
       overviewServiceNamespace: cloud-workstations-overview
       hardDependencies:
         - workloads-common
+    - name: openbsw
+      path: gitops/modules/openbsw-module
+      overviewPath: portal/overview.html
+      overviewService: mod-openbsw-overview
+      overviewServiceNamespace: openbsw
+      hardDependencies:
+        - workloads-common

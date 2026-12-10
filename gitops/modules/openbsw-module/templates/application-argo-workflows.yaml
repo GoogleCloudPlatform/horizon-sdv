@@ -1,0 +1,85 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Child Application: OpenBSW WorkflowTemplates openbsw-bsw-builder, openbsw-builder-image,
+# openbsw-posix-test, openbsw-dev-instance and openbsw-delete-mtkc-testbench, and their webhook
+# Sensors. Templates live in the platform workflows namespace, Sensors in argo-events. Builder
+# pods schedule onto sdv-openbsw-build-node-pool via openbsw.templateDefaults.
+# Main environment only. workflows is unprefixed there (namespacePrefix is empty).
+{{- if not (default false .Values.config.isSubEnvironment) }}
+{{- if and .Values.repo.url .Values.repo.revision }}
+{{- $authMethod := dig "scm" "authMethod" "" .Values.config }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mod-{{ .Values.moduleName }}-argo-workflows
+  namespace: {{ .Values.argocd.namespace }}
+  labels:
+    app.kubernetes.io/name: openbsw-module
+    horizon-sdv.io/module: {{ .Values.moduleName }}
+    horizon-sdv.io/app-role: child
+    horizon-sdv.io/module-manager-managed: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .Values.argocd.project }}
+  source:
+    repoURL: {{ .Values.repo.url | quote }}
+    targetRevision: {{ .Values.repo.revision | quote }}
+    path: gitops/modules/openbsw-module/argo-workflows
+    helm:
+      values: |
+        workflowNamespace: {{ .Values.config.namespacePrefix }}workflows
+        eventsNamespace: {{ .Values.config.namespacePrefix }}argo-events
+        moduleName: {{ .Values.moduleName | quote }}
+        nodePool:
+          name: {{ .Values.nodePool.name | quote }}
+        nodeSelector:
+          workloadLabel: {{ .Values.nodeSelector.workloadLabel | quote }}
+        tolerations:
+{{ .Values.tolerations | toYaml | nindent 10 }}
+        git:
+          authMethod: {{ $authMethod | quote }}
+        cloud:
+          project: {{ .Values.config.projectID | quote }}
+          region: {{ .Values.config.region | quote }}
+        # Shared Alpine image (versions.yaml tools.alpine) for the fail-workflow step. Must be forwarded
+        # here; this child chart does not inherit root config.
+        config:
+          alpine:
+            image: {{ .Values.config.alpine.image | quote }}
+            tag: {{ .Values.config.alpine.tag | quote }}
+        # Scripts are cloned from the same repo and revision this chart is synced from,
+        # so the WorkflowTemplates and the scripts they call cannot drift apart.
+        pipelineRepo:
+          url: {{ .Values.repo.url | quote }}
+          revision: {{ .Values.repo.revision | quote }}
+          secret: {{ if or (eq $authMethod "userpass") (eq $authMethod "app") }}{{ "workflow-pipeline-git-creds" | quote }}{{ else }}{{ "" | quote }}{{ end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.config.namespacePrefix }}workflows
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    # automated.prune only: self-heal defaults to false and must not be set explicitly. This child carries
+    # the resources finalizer and Module Manager deletes only the parent on disable, without pausing
+    # self-heal first. Self-heal while the finalizer deletes the child can re-queue a sync on an
+    # Application that is still deleting (Deleting-to-Sync wedge on disable and re-enable). Argo CD also
+    # does not reliably persist selfHeal:false, so the field is omitted, as in workloads-android.
+    automated:
+      prune: true
+{{- end }}
+{{- end }}
