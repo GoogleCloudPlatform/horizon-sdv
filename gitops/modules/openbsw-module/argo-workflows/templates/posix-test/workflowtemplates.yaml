@@ -29,7 +29,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "8"
     horizon-sdv.io/required-role: developer
-    horizon-sdv.io/required-role-reason: "Test run with a testbench owned by the caller."
+    horizon-sdv.io/required-role-reason: "Executes OpenBSW POSIX test with a testbench owned by the caller."
 spec:
   entrypoint: main
   onExit: exit-handler
