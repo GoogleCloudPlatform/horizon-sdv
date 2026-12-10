@@ -30,6 +30,8 @@
 # Include common functions and variables.
 # shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")"/cf_environment.sh "$0"
+# shellcheck disable=SC1091
+source "$(dirname "${BASH_SOURCE[0]}")/ensure_crosvm_apparmor.sh"
 
 # Apt package name for the JDK (e.g. temurin-21-jdk, openjdk-21-jdk-headless). Default matches cf_create / x86 Jenkins job.
 JAVA_VERSION=${JAVA_VERSION:-temurin-21-jdk}
@@ -195,11 +197,9 @@ function ensure_libtinfo5_compat() {
     sudo ldconfig
 }
 
-# Minijail (the crosvm device sandbox) enters instances/cvd-*/shared through an
-# unprivileged user namespace. Debian 13 AppArmor confines that namespace when
-# kernel.apparmor_restrict_unprivileged_unconfined=1. kernel.unprivileged_userns_clone=1
-# matches Google's Cuttlefish GCE base image. Keys a kernel does not have are
-# left in the file and ignored at boot.
+# Crosvm's minijail sandbox needs /var/empty and unprivileged user namespaces.
+# Create that directory and set kernel.unprivileged_userns_clone=1, the same
+# setting as Google's Cuttlefish GCE image. Debian and Ubuntu only.
 function ensure_cuttlefish_minijail_userns() {
     local id=""
     if [[ -f /etc/os-release ]]; then
@@ -213,14 +213,10 @@ function ensure_cuttlefish_minijail_userns() {
     sudo tee /etc/sysctl.d/80-cuttlefish-userns.conf >/dev/null <<'EOF'
 # Cuttlefish crosvm/minijail sandbox.
 kernel.unprivileged_userns_clone=1
-kernel.apparmor_restrict_unprivileged_unconfined=0
 EOF
-    local setting
-    for setting in kernel.unprivileged_userns_clone=1 kernel.apparmor_restrict_unprivileged_unconfined=0; do
-        if ! sudo sysctl -w "${setting}" >/dev/null 2>&1; then
-            echo -e "${ORANGE}WARNING: sysctl ${setting%%=*} is not available on this kernel.${NC}" >&2
-        fi
-    done
+    if ! sudo sysctl -w kernel.unprivileged_userns_clone=1 >/dev/null 2>&1; then
+        echo -e "${ORANGE}WARNING: sysctl kernel.unprivileged_userns_clone is not available on this kernel.${NC}" >&2
+    fi
 }
 
 function update_curl() {
@@ -587,6 +583,7 @@ function cuttlefish_initialise() {
         fi
     fi
     ensure_cuttlefish_minijail_userns
+    ensure_crosvm_sandbox_apparmor
     ensure_google_cloud_ops_agent
     echo -e "${GREEN}Installing Cuttlefish revision ${CUTTLEFISH_REVISION} completed${NC}"
 }

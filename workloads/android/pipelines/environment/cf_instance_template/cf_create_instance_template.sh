@@ -191,8 +191,13 @@ declare -r vm_base_instance_template=instance-template-vm-"${OS_VERSION}"
 declare cuttlefish_version=${CUTTLEFISH_REVISION//./}
 cuttlefish_version=${cuttlefish_version//\//-}
 declare cuttlefish_name=${CUTTLEFISH_INSTANCE_NAME//./-}
+# Default name is cuttlefish-vm-<revision>. An empty revision would make
+# cuttlefish-vm-, which is not a real template.
+declare cuttlefish_revision_required_for_name=0
 if [[ "${cuttlefish_name}" == "cuttlefish-vm" ]]; then
-    # If name is default, append version.
+    if [[ -z "${cuttlefish_version}" ]]; then
+        cuttlefish_revision_required_for_name=1
+    fi
     cuttlefish_name="${cuttlefish_name}"-"${cuttlefish_version}""${VM_SUFFIX}"
 fi
 declare -r vm_cuttlefish_image=image-"${cuttlefish_name}"
@@ -766,13 +771,26 @@ EOF
 # -----------------------------------------------------------------------------
 # Pipeline stages (1 = Packer + KCC, 2 = metadata refresh, 3 = teardown)
 # -----------------------------------------------------------------------------
-function build_image_with_packer() {
-    echo_formatted "1. Build Cuttlefish image with Packer"
-
+function require_cuttlefish_revision() {
     if [[ -z "${CUTTLEFISH_REVISION}" ]]; then
         echo -e "${RED}ERROR: CUTTLEFISH_REVISION is required. Debian 12: v1.55.3. Debian 13: v1.55.5 or later.${NC}" >&2
         exit 1
     fi
+}
+
+# Delete and key refresh derive the template name from the revision when
+# CUTTLEFISH_INSTANCE_NAME is left at cuttlefish-vm.
+function require_cuttlefish_revision_for_derived_name() {
+    if [[ "${cuttlefish_revision_required_for_name}" -eq 1 ]]; then
+        echo -e "${RED}ERROR: CUTTLEFISH_REVISION is required when CUTTLEFISH_INSTANCE_NAME is not set. Debian 12: v1.55.3. Debian 13: v1.55.5 or later.${NC}" >&2
+        exit 1
+    fi
+}
+
+function build_image_with_packer() {
+    echo_formatted "1. Build Cuttlefish image with Packer"
+
+    require_cuttlefish_revision
     if ! command -v packer >/dev/null 2>&1; then
         echo -e "${RED}ERROR: packer binary not found in PATH.${NC}"
         exit 1
@@ -1027,6 +1045,7 @@ function create_instance_template_from_image() {
 
 function refresh_ssh_authorized_keys_on_existing_template() {
     echo_formatted "2. Refresh SSH key metadata on existing template"
+    require_cuttlefish_revision_for_derived_name
     assert_gcp_cuttlefish_disk_image_exists || exit 1
     assert_gcp_cuttlefish_instance_template_exists || exit 1
     if ! publish_instance_template_from_image; then
@@ -1087,6 +1106,7 @@ function delete_cuttlefish_publish_target_only() {
 # Stage 3: explicit user delete — same scoped teardown as publish/Packer failure (this target only).
 function delete_instances() {
     echo_formatted "3. Delete VM instances and artifacts"
+    require_cuttlefish_revision_for_derived_name
     delete_cuttlefish_publish_target_only || return 1
 }
 

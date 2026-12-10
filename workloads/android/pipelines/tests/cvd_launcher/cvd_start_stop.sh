@@ -32,6 +32,8 @@
 # shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")"/cvd_environment.sh "$0"
 # Colours: GREEN/ORANGE/RED/NC from cvd_environment.sh.
+# shellcheck disable=SC1091
+source "$(dirname "${BASH_SOURCE[0]}")/../../environment/cf_instance_template/ensure_crosvm_apparmor.sh"
 
 declare BOOTED_INSTANCES=0
 
@@ -257,6 +259,19 @@ function cuttlefish_stop() {
     sudo /usr/bin/cvd reset -y --clean-runtime-dir >/dev/null 2>&1
 }
 
+# Host denial detail for a failed boot. The guest kernel.log does not contain it.
+function record_host_sandbox_denial() {
+    {
+        echo "----- host apparmor (minijail sandbox still enabled) -----"
+        sudo dmesg -T 2>/dev/null | grep -i apparmor || true
+        echo "----- virtiofs shared directory path -----"
+        local shared
+        while IFS= read -r shared; do
+            sudo namei -l "${shared}" || true
+        done < <(sudo find /var/tmp/cvd -type d -name shared 2>/dev/null || true)
+    } >> "${logfile}" 2>&1 || true
+}
+
 # Archive logs
 function cuttlefish_archive_logs() {
     cp -f "${logfile}" "${WORKSPACE}" 2>/dev/null || true
@@ -294,6 +309,8 @@ case "${1}" in
         # CVD can fail to boot any devices, so we retry start.
         # Refer to Google for the reasons why!
         NUM_RETRIES=4
+        # Once per job. The profile file persists; retries do not install it again.
+        ensure_crosvm_sandbox_apparmor
         for (( i = 1; i <= NUM_RETRIES; ++i )); do
             if (( i > 1 )); then
                 echo -e "${ORANGE}Attempt ${i} of ${NUM_RETRIES} (retry after failed boot) ...${NC}"
@@ -311,6 +328,7 @@ case "${1}" in
                 sudo /usr/bin/cvd status
                 break;
             else
+                record_host_sandbox_denial
                 cuttlefish_stop
             fi
         done
