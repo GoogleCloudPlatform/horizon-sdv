@@ -56,7 +56,7 @@ install_from_tarball() {
 
   local tmpdir
   tmpdir="$(mktemp -d)"
-  trap 'rm -rf "${tmpdir}"' RETURN
+  trap 'rm -rf "${tmpdir:-}"; trap - RETURN' RETURN
 
   log "Downloading Antigravity 2.0 tarball from ${url}"
   curl -fsSL "${url}" -o "${tmpdir}/antigravity.tar.gz"
@@ -168,6 +168,7 @@ if [[ -f /google/scripts/build/desktop_integration.sh ]]; then
   # shellcheck disable=SC1091
   source /google/scripts/build/desktop_integration.sh
   desktop_register_app "${DESKTOP_FILE}" 35 false true
+  desktop_apply_pinning
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
