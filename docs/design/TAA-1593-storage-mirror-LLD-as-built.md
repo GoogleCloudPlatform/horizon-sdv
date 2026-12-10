@@ -672,10 +672,13 @@ From `WF/templates/_helpers.tpl:31-165`:
   escalation, all capabilities dropped; mounts `mirror` at `mountPath` and `api-tls` at `/etc/storage-mirror/tls`
   (read-only), a sibling of the credentials mount, so no Secret mount is nested inside another
   (`WF/templates/_helpers.tpl:157-164`).
-- Android scheduling for the repo step (`WF/templates/_helpers.tpl:77-97`): pod label `aaos_pod=true`,
+- Android scheduling on the repo and git mirror steps (`run-repo`, `run-git`, `run-git-credentials`;
+  `WF/templates/_helpers.tpl:77-97`, `WF/templates/workflowtemplates.yaml:115-133`): pod label `aaos_pod=true`,
   `nodeSelector workloadLabel=android`, toleration `workloadType=android:NoSchedule`, required anti-affinity against
   pods with `aaos_pod` in every namespace (`namespaceSelector: {}`). This is the rule the Jenkins mirror sync and the
-  Android build pods use; workstation image builds also carry `aaos_pod`.
+  Android build pods use; workstation image builds also carry `aaos_pod`. Git steps need it when they request
+  resources.git (4 CPU / 16Gi) on clusters whose android pool is tainted (bug TAA-2531 on sbx: git create stayed
+  Pending without this block).
 
 ### 7.2 WorkflowTemplates
 
@@ -684,7 +687,7 @@ controller (`WF/templates/workflowtemplates.yaml:14-18`).
 
 | Template | Synchronization | Steps | Source |
 |---|---|---|---|
-| `storage-mirror-create` | semaphore `storage-mirror-semaphores/sync`; mutex `storage-mirror-{{directory}}` | `run-repo` if kind ≠ `git`; `run-git` if git and `useGitCredentials` ≠ `true`; `run-git-credentials` if git and `useGitCredentials` = `true` | `WF/templates/workflowtemplates.yaml:20-135` |
+| `storage-mirror-create` | semaphore `storage-mirror-semaphores/sync`; mutex `storage-mirror-{{directory}}` | `run-repo` if kind ≠ `git`; `run-git` if git and `useGitCredentials` ≠ `true`; `run-git-credentials` if git and `useGitCredentials` = `true` | `WF/templates/workflowtemplates.yaml:20-137` |
 | `storage-mirror-sync` | same | same | same |
 | `storage-mirror-delete` | same semaphore and mutex | `main`: agent `delete`, `light` resources, deadline `delete` | `WF/templates/workflowtemplates.yaml:136-178` |
 | `storage-mirror-volume-init` | mutex `storage-mirror-volume` | `permissions` (platform Alpine image, root) then `catalog` (agent `init-volume`) | `WF/templates/workflowtemplates.yaml:179-242` |
@@ -701,7 +704,7 @@ repo 98 CPU / 180000Mi, git 4 CPU / 16Gi, light 1 CPU / 2Gi.
 The step choice reads only `useGitCredentials`, which the controller sets (section 5.2); `gitCredentialsSecret` is used
 only as the volume source (`WF/templates/workflowtemplates.yaml:105-114`). `run-git-credentials` adds volume
 `git-credentials` from the Secret named by `gitCredentialsSecret`, mounted at `/etc/storage-mirror/git-credentials`
-(`WF/templates/workflowtemplates.yaml:124-134`). A run posted straight to the webhook can still set both parameters;
+(`WF/templates/workflowtemplates.yaml:126-136`). A run posted straight to the webhook can still set both parameters;
 the admission policy `storage-mirror-sync-secrets` limits the Secret to `storage-mirror-git-*` (section 11.4). **Verified by test**: kind
 `private git mirror reaches Ready (credentials Secret mounted)` against a private Gitea repository
 (`E2E/manifests/seed.sh:85-97`, `E2E/scenarios.sh:197-207`).

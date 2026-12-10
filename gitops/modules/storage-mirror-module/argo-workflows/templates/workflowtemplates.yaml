@@ -119,10 +119,12 @@ spec:
         {{- include "smw.agentContainer" (dict "root" $ "command" $op "resources" $.Values.resources.repo "params" (include "smw.params.mirror" $)) | nindent 8 }}
     - name: run-git
       activeDeadlineSeconds: {{ $.Values.activeDeadlineSeconds.git }}
+      {{- include "smw.android.scheduling" $ | nindent 6 }}
       container:
         {{- include "smw.agentContainer" (dict "root" $ "command" $op "resources" $.Values.resources.git "params" (include "smw.params.mirror" $)) | nindent 8 }}
     - name: run-git-credentials
       activeDeadlineSeconds: {{ $.Values.activeDeadlineSeconds.git }}
+      {{- include "smw.android.scheduling" $ | nindent 6 }}
       volumes:
         - name: git-credentials
           secret:
