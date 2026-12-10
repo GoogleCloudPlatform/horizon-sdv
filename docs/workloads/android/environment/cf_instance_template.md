@@ -379,8 +379,8 @@ Build VMs need outbound **Hypertext Transfer Protocol Secure (HTTPS)** to distro
 
 Override the OS image version string. Images age out; refresh periodically.
 
-- **x86_64 Debian 12 (bookworm) on `debian-cloud`** (default `debian-12-bookworm-v20260114`).
-- **x86_64 Debian 13 (trixie) on **`debian-cloud`** (default `debian-13-trixie-v20261202`); needs **`ANDROID_CUTTLEFISH_REVISION`** set to **`v1.55.5`** or later.
+- **x86_64 Debian 12 (bookworm) on `debian-cloud`:** job default `debian-12-bookworm-v20260114`, with Cuttlefish `v1.55.3`.
+- **x86_64 Debian 13 (trixie) on `debian-cloud`:** `debian-13-trixie-v20261202`, with `ANDROID_CUTTLEFISH_REVISION` set to `v1.55.5` or later.
 - **ARM64:** Ubuntu ARM64 family (see **`ubuntu-os-cloud`** / Jammy variants).
 
 Use **`gcloud compute images list`** to list current names.

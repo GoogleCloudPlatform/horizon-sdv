@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Lets Debian 13 AppArmor allow crosvm's minijail sandbox to open the
+# virtiofs share. flags=(unconfined) does not disable that sandbox:
+# seccomp, the user namespace, and pivot_root stay on.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile crosvm /var/tmp/cvd/**/bin/crosvm flags=(unconfined,attach_disconnected) {
+  userns,
+
+  include if exists <local/crosvm>
+}

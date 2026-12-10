@@ -95,7 +95,7 @@ the repo credentials, i.e.
           <li>horizon/v1.55.3</li>
           <li>horizon/v1.55.5</li>
         </ul>
-        <p>Required for instance creation. Use <code>v1.55.3</code> for Debian 12 (bookworm)and <code>v1.55.5</code> or later for Debian 13 (trixie). Not required for deletion when <code>CUTTLEFISH_INSTANCE_NAME</code> is set.</p>
+        <p>Required for instance creation. Use <code>v1.55.3</code> for Debian 12 (bookworm) and <code>v1.55.5</code> or later for Debian 13 (trixie). Not required for deletion when <code>CUTTLEFISH_INSTANCE_NAME</code> is set.</p>
         <p>Reference: <a href="https://github.com/google/android-cuttlefish.git" target="_blank">android-cuttlefish.git</a></p>''')
       trim(true)
     }
