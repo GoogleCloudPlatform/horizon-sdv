@@ -27,7 +27,6 @@ import {
 } from '@mui/material';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import {
-  ACCENTURE_LOGO_SRC,
   ARGO_CD_LOGO_SRC,
   ARGO_WORKFLOWS_LOGO_SRC,
   GERRIT_LOGO_SRC,
@@ -36,7 +35,10 @@ import {
   JENKINS_LOGO_SRC,
   KEYCLOAK_LOGO_SRC,
   MCP_GATEWAY_REGISTRY_LOGO_SRC,
+  portalIconSrc,
 } from '../constants.ts';
+import { useModuleCatalog } from '../moduleCatalog';
+import type { LandingApplication } from '../moduleCatalog';
 import type { ReactElement } from 'react';
 
 type ApplicationCard = {
@@ -47,8 +49,30 @@ type ApplicationCard = {
   href: string;
 };
 
+function moduleApplicationCard(app: LandingApplication): ApplicationCard {
+  const src = portalIconSrc(app.icon);
+  return {
+    icon: (
+      <Avatar alt="" variant="square" src={src} sx={{ width: 54, height: 54 }}>
+        {src ? null : app.title.slice(0, 1)}
+      </Avatar>
+    ),
+    title: app.title,
+    description: app.description,
+    action: 'Open',
+    href: app.url,
+  };
+}
+
 export function LandingPage() {
   const tab = 'applications';
+  const { landingApps } = useModuleCatalog();
+  const moduleDeveloperCards = landingApps
+    .filter((app) => app.landing === 'developer')
+    .map(moduleApplicationCard);
+  const moduleAdminCards = landingApps
+    .filter((app) => app.landing === 'admin')
+    .map(moduleApplicationCard);
 
   const mcpGatewayHref = location.protocol + '//mcp.' + location.hostname;
 
@@ -80,20 +104,6 @@ export function LandingPage() {
       description: 'Open source automation server for building, testing, and deploying',
       action: 'Open',
       href: '/jenkins',
-    },
-    {
-      icon: (
-        <Avatar
-          alt="MTK Connect logo"
-          variant="square"
-          src={ACCENTURE_LOGO_SRC}
-          sx={{ width: 54, height: 54 }}
-        />
-      ),
-      title: 'MTK Connect',
-      description: 'Remote access for physical and virtual testbenches',
-      action: 'Open',
-      href: '/mtk-connect',
     },
     {
       icon: (
@@ -213,9 +223,9 @@ export function LandingPage() {
                 gap: 2,
               }}
             >
-              {APPLICATION_CARDS.map((e) => (
+              {[...APPLICATION_CARDS, ...moduleDeveloperCards].map((e) => (
                 <Card
-                  key={e.title}
+                  key={`${e.title}-${e.href}`}
                   variant="outlined"
                   sx={{
                     height: '100%',
@@ -266,9 +276,9 @@ export function LandingPage() {
                 gap: 2,
               }}
             >
-              {ADMIN_APPLICATION_CARDS.map((e) => (
+              {[...ADMIN_APPLICATION_CARDS, ...moduleAdminCards].map((e) => (
                 <Card
-                  key={e.title}
+                  key={`${e.title}-${e.href}`}
                   variant="outlined"
                   sx={{
                     height: '100%',

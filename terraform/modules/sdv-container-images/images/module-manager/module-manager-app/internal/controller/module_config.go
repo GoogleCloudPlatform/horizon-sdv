@@ -27,20 +27,7 @@ import (
 // If moduleConfig is empty, falls back to the MODULE_CONFIG environment variable (same source
 // as the Module Manager Deployment) so controller callers without inline config still resolve prefix.
 func NamespacePrefixFromModuleConfig(moduleConfig string) string {
-	moduleConfig = strings.TrimSpace(moduleConfig)
-	if moduleConfig == "" {
-		moduleConfig = strings.TrimSpace(os.Getenv("MODULE_CONFIG"))
-	}
-	if moduleConfig == "" {
-		return ""
-	}
-	var m map[string]interface{}
-	switch {
-	case yaml.Unmarshal([]byte(moduleConfig), &m) == nil:
-	case json.Unmarshal([]byte(moduleConfig), &m) == nil:
-	default:
-		return ""
-	}
+	m := parseModuleConfigMap(moduleConfig)
 	if m == nil {
 		return ""
 	}
@@ -54,4 +41,22 @@ func NamespacePrefixFromModuleConfig(moduleConfig string) string {
 	default:
 		return strings.TrimSpace(fmt.Sprint(t))
 	}
+}
+
+func parseModuleConfigMap(moduleConfig string) map[string]interface{} {
+	moduleConfig = strings.TrimSpace(moduleConfig)
+	if moduleConfig == "" {
+		moduleConfig = strings.TrimSpace(os.Getenv("MODULE_CONFIG"))
+	}
+	if moduleConfig == "" {
+		return nil
+	}
+	var m map[string]interface{}
+	switch {
+	case yaml.Unmarshal([]byte(moduleConfig), &m) == nil:
+	case json.Unmarshal([]byte(moduleConfig), &m) == nil:
+	default:
+		return nil
+	}
+	return m
 }

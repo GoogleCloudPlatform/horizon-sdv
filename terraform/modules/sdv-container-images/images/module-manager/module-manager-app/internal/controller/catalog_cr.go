@@ -74,7 +74,10 @@ func (c *CatalogStoreCR) List(ctx context.Context) ([]CatalogEntry, error) {
 				if a.ID == "" || a.URL == "" {
 					continue
 				}
-				e.Applications = append(e.Applications, CatalogApplication{ID: a.ID, Title: a.Title, URL: a.URL})
+				e.Applications = append(e.Applications, CatalogApplication{
+					ID: a.ID, Title: a.Title, URL: a.URL,
+					Description: a.Description, Icon: a.Icon, Landing: a.Landing,
+				})
 			}
 			if len(e.Applications) == 0 {
 				e.Applications = nil

@@ -39,6 +39,11 @@ export interface ModuleApplication {
   title?: string;
   /** Site-relative path (/) or absolute URL. */
   url: string;
+  description?: string;
+  /** Bundled icon name. The portal maps this to a built-in logo and never loads it as a URL. */
+  icon?: string;
+  /** developer (default) or admin. */
+  landing?: string;
 }
 
 export interface ModuleResponse {

@@ -98,7 +98,8 @@ func (p *PlatformDrainer) DisableAllEnabledModules(ctx context.Context) error {
 }
 
 // disableAllEnabledModules loops until no module is enabled. bestEffort lets a stuck
-// Cloud Workstations drain strip Config Connector finalizers instead of failing.
+// Cloud Workstations drain strip Config Connector finalizers, and a stuck MTK Connect drain remove
+// its own finalizers, instead of failing.
 func (p *PlatformDrainer) disableAllEnabledModules(ctx context.Context, bestEffort bool) error {
 	for {
 		state, err := p.StateStore.Get(ctx)
@@ -210,6 +211,26 @@ func (p *PlatformDrainer) disableOne(ctx context.Context, moduleName string, bes
 		// selfHeal but before clearing skip-reconcile, leaving the core Application both unhealable
 		// and unreconcilable. Recover it so a retry is possible.
 		if recoverErr := recoverCloudWorkstationsCoreAfterIncompleteCompletion(ctx, p.Client, p.ArgoCDNamespace, moduleName); recoverErr != nil {
+			return fmt.Errorf("%w; recover: %v", err, recoverErr)
+		}
+		return err
+	}
+
+	if err := pauseMTKConnectIntegrationForDrain(ctx, p.Client, p.ArgoCDNamespace, moduleName); err != nil {
+		return err
+	}
+	drainMTKConnect := DrainMTKConnectModule
+	if bestEffort {
+		drainMTKConnect = DrainMTKConnectForPlatformTeardown
+	}
+	if err := drainMTKConnect(ctx, p.Client, p.ArgoCDNamespace, moduleName, os.Getenv("MODULE_CONFIG")); err != nil {
+		if resumeErr := resumeMTKConnectIntegrationAfterFailedDrain(ctx, p.Client, p.ArgoCDNamespace, moduleName); resumeErr != nil {
+			return fmt.Errorf("%w; resume: %v", err, resumeErr)
+		}
+		return err
+	}
+	if err := completeMTKConnectIntegrationDrain(ctx, p.Client, p.ArgoCDNamespace, moduleName); err != nil {
+		if recoverErr := recoverMTKConnectIntegrationAfterIncompleteCompletion(ctx, p.Client, p.ArgoCDNamespace, moduleName); recoverErr != nil {
 			return fmt.Errorf("%w; recover: %v", err, recoverErr)
 		}
 		return err

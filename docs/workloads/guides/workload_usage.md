@@ -250,7 +250,6 @@ The table below shows the templates and machine types used for the Android workf
 | `Android Workflows / Environment / Docker Image Template`         |  ✅ |    |    |
 | `Android Workflows / Environment / CF Instance Template`          |     | ✅ <sup>1</sup>|    |
 | `Android Workflows / Environment / Delete Cuttlefish VM Instance` |     | ✅ <sup>1</sup>|    |
-| `Android Workflows / Environment / Delete MTK Connect Testbench`  |     | ✅ <sup>1</sup>|    |
 | `Android Workflows / Environment / Development Build Instance` and `Development Test Instance`          |     | ✅ <sup>2</sup>|    |
 | `Android Workflows / Environment / Warm Build Caches`             |     | ✅ <sup>2</sup>|    |
 | `Android Workflows / Builds / AAOS Builder`                       |     | ✅ <sup>2</sup>|    |

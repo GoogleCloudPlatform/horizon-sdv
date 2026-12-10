@@ -1,0 +1,398 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+{{- $prefix := .Values.config.namespacePrefix }}
+{{- $policy := .Values.testbenchPolicy }}
+# Per-environment limits on MTKConnectTestbench. The CRD is shared by all environments, so the policy and its
+# binding carry the environment prefix and only match this environment's testbench namespaces. They apply on
+# CREATE only: the spec is immutable, and a later change of a limit must never block removing a finalizer.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}mtk-connect-testbench
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["mtkconnect.horizon-sdv.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE"]
+        resources: ["mtkconnecttestbenches"]
+  validations:
+    - expression: >-
+        has(object.metadata.labels) &&
+        'horizon-sdv.io/submitted-from' in object.metadata.labels &&
+        object.metadata.labels['horizon-sdv.io/submitted-from'] in [{{ range $i, $s := $policy.allowedSubmittedFrom }}{{ if $i }}, {{ end }}{{ $s | quote }}{{ end }}]
+      message: >-
+        label horizon-sdv.io/submitted-from must be one of: {{ join ", " $policy.allowedSubmittedFrom }}
+    - expression: >-
+        !has(object.spec.access) || !has(object.spec.access.permission) ||
+        object.spec.access.permission in [{{ range $i, $p := $policy.allowedPermissions }}{{ if $i }}, {{ end }}{{ $p | quote }}{{ end }}]
+      message: >-
+        spec.access.permission must be one of: {{ join ", " $policy.allowedPermissions }}
+    - expression: >-
+        !has(object.spec.credentialTTL) ||
+        (duration(object.spec.credentialTTL) > duration('0s') &&
+         duration(object.spec.credentialTTL) <= duration('{{ $policy.maxCredentialTTL | default "24h" }}'))
+      message: >-
+        spec.credentialTTL must be a positive duration of at most {{ $policy.maxCredentialTTL | default "24h" }}
+    - expression: >-
+        !has(object.spec.maxLifetime) ||
+        (duration(object.spec.maxLifetime) > duration('0s') &&
+         duration(object.spec.maxLifetime) <= duration('{{ $policy.maxLifetime | default "168h" }}'))
+      message: >-
+        spec.maxLifetime must be a positive duration of at most {{ $policy.maxLifetime | default "168h" }}
+{{- if not $policy.allowPublicAccess }}
+    - expression: >-
+        !has(object.spec.access) || !has(object.spec.access.public) || !object.spec.access.public
+      message: >-
+        spec.access.public is not allowed in this environment; list the users instead
+{{- end }}
+---
+# Testbench ownership:
+# - CREATE must bind the stored owner annotation to the authenticated Kubernetes user.
+# - UPDATE cannot transfer ownership; an object with no owner yet may be updated (finalizers,
+#   migration of testbenches created before this policy).
+# - DELETE is allowed only for the stored owner.
+#
+# Platform maintenance accounts are exempt so disable/drain, namespace teardown and GC still work.
+# submittedBy/spec fields are deliberately not used for authorization.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}mtk-connect-testbench-owner
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - name: not-platform-maintenance
+      expression: >-
+        request.userInfo.username != 'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
+        && request.userInfo.username != 'system:serviceaccount:module-manager:module-manager'
+        && request.userInfo.username != 'system:serviceaccount:kube-system:namespace-controller'
+        && request.userInfo.username != 'system:serviceaccount:kube-system:generic-garbage-collector'
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["mtkconnect.horizon-sdv.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["mtkconnecttestbenches"]
+  validations:
+    - expression: >-
+        request.operation != 'CREATE' ||
+        (
+          has(object.metadata.annotations) &&
+          'mtkconnect.horizon-sdv.io/owner' in object.metadata.annotations &&
+          object.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ==
+            request.userInfo.username
+        )
+      message: >-
+        MTKConnectTestbench owner annotation must match the authenticated
+        Kubernetes caller.
+
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        !(has(oldObject.metadata.annotations)
+          && 'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations)
+        || (
+          has(object.metadata.annotations) &&
+          'mtkconnect.horizon-sdv.io/owner' in object.metadata.annotations &&
+          object.metadata.annotations['mtkconnect.horizon-sdv.io/owner'] ==
+            oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner']
+        )
+      message: >-
+        MTKConnectTestbench owner is immutable and cannot be changed.
+
+    - expression: >-
+        request.operation != 'DELETE' ||
+        (
+          has(oldObject.metadata.annotations) &&
+          'mtkconnect.horizon-sdv.io/owner' in oldObject.metadata.annotations &&
+          request.userInfo.username ==
+            oldObject.metadata.annotations['mtkconnect.horizon-sdv.io/owner']
+        )
+      message: >-
+        Only the stored owner may delete this testbench.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}mtk-connect-testbench-owner
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyName: {{ $prefix }}mtk-connect-testbench-owner
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+{{- range .Values.testbenchNamespaceSuffixes }}
+            - {{ printf "%s%s" $prefix . | quote }}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}mtk-connect-testbench
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyName: {{ $prefix }}mtk-connect-testbench
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+{{- range .Values.testbenchNamespaceSuffixes }}
+            - {{ printf "%s%s" $prefix . | quote }}
+{{- end }}
+---
+# Per-environment limits on MTKConnectDevice. The policy also runs on UPDATE, but only when the spec changed
+# and the resource is not being deleted, so a lowered limit never blocks finalizer removal.
+{{- $maxDevices := $policy.maxDevices | default 8 }}
+{{- $portMin := $policy.tunnelPortMin | default 1024 }}
+{{- $portMax := $policy.tunnelPortMax | default 65535 }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}mtk-connect-device
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["mtkconnect.horizon-sdv.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mtkconnectdevices"]
+  matchConditions:
+    - name: spec-changed
+      expression: >-
+        !has(object.metadata.deletionTimestamp) &&
+        (request.operation == 'CREATE' || object.spec != oldObject.spec)
+  validations:
+    - expression: "object.spec.index <= {{ int $maxDevices }}"
+      message: "spec.index must be at most {{ int $maxDevices }} in this environment"
+    - expression: >-
+        !has(object.spec.tunnels) ||
+        object.spec.tunnels.all(t, t.port >= {{ int $portMin }} && t.port <= {{ int $portMax }})
+      message: "tunnel ports must be between {{ int $portMin }} and {{ int $portMax }} in this environment"
+    - expression: >-
+        !has(object.spec.adb) || !has(object.spec.adb.tunnelCallerPort) ||
+        (object.spec.adb.tunnelCallerPort >= {{ int $portMin }} && object.spec.adb.tunnelCallerPort <= {{ int $portMax }})
+      message: "adb.tunnelCallerPort must be between {{ int $portMin }} and {{ int $portMax }} in this environment"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}mtk-connect-device
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyName: {{ $prefix }}mtk-connect-device
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+{{- range .Values.testbenchNamespaceSuffixes }}
+            - {{ printf "%s%s" $prefix . | quote }}
+{{- end }}
+---
+# The testbench Role in the jenkins namespace cannot pin Secret names. This policy limits the module
+# ServiceAccount to three shapes. The credential copy is mtkc-<namespace>-<testbench>-agent and must
+# already carry mtkconnect.horizon-sdv.io/jenkins-credential before it can be changed or deleted, so the
+# label cannot be added to an existing Secret and then used to delete it. The host Secret, when the
+# testbench itself is in this namespace, is <testbench>-agent. It never carries that label or
+# jenkins.io/credentials-type, which is what distinguishes it from the copy: a testbench named
+# mtkc-<name> has a host Secret that also starts with mtkc-. The admin Secret named in
+# credentialDistribution for this namespace carries jenkins.io/credentials-type and is not deletable.
+# get is not covered: a ValidatingAdmissionPolicy does not apply to it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}mtk-connect-jenkins-credential
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - name: module-service-account
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["secrets"]
+  validations:
+    - expression: >-
+        (
+          request.operation != 'DELETE'
+          && has(object.metadata.name) && has(object.metadata.labels)
+          && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+          && object.metadata.labels['jenkins.io/credentials-type'] == 'usernamePassword'
+          && !('mtkconnect.horizon-sdv.io/jenkins-credential' in object.metadata.labels)
+          && (
+            false
+{{- range .Values.credentialDistribution }}
+{{- if and (eq .namespaceSuffix "jenkins") .jenkinsCredential }}
+            || object.metadata.name == {{ .secretName | quote }}
+{{- end }}
+{{- end }}
+          )
+          && (
+            request.operation == 'CREATE'
+            || (has(oldObject.metadata.labels) && !('mtkconnect.horizon-sdv.io/jenkins-credential' in oldObject.metadata.labels))
+          )
+        )
+        || (
+          request.operation == 'CREATE'
+          ? has(object.metadata.name) && object.metadata.name.endsWith('-agent') && has(object.metadata.labels)
+            && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+            && (
+              (object.metadata.name.startsWith('mtkc-') && object.metadata.labels['mtkconnect.horizon-sdv.io/jenkins-credential'] == 'true')
+              || (!('mtkconnect.horizon-sdv.io/jenkins-credential' in object.metadata.labels)
+                  && !('jenkins.io/credentials-type' in object.metadata.labels))
+            )
+          : request.operation == 'DELETE'
+            ? has(oldObject.metadata.name) && oldObject.metadata.name.endsWith('-agent') && has(oldObject.metadata.labels)
+              && (
+                (oldObject.metadata.name.startsWith('mtkc-') && oldObject.metadata.labels['mtkconnect.horizon-sdv.io/jenkins-credential'] == 'true')
+                || (oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+                    && !('mtkconnect.horizon-sdv.io/jenkins-credential' in oldObject.metadata.labels)
+                    && !('jenkins.io/credentials-type' in oldObject.metadata.labels))
+              )
+            : has(object.metadata.name) && object.metadata.name.endsWith('-agent')
+              && has(oldObject.metadata.labels) && has(object.metadata.labels)
+              && (
+                (object.metadata.name.startsWith('mtkc-')
+                  && oldObject.metadata.labels['mtkconnect.horizon-sdv.io/jenkins-credential'] == 'true'
+                  && object.metadata.labels['mtkconnect.horizon-sdv.io/jenkins-credential'] == 'true')
+                || (oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+                    && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+                    && !('mtkconnect.horizon-sdv.io/jenkins-credential' in oldObject.metadata.labels)
+                    && !('mtkconnect.horizon-sdv.io/jenkins-credential' in object.metadata.labels)
+                    && !('jenkins.io/credentials-type' in oldObject.metadata.labels)
+                    && !('jenkins.io/credentials-type' in object.metadata.labels))
+              )
+        )
+      message: >-
+        mtk-connect-module-sa may only write the Jenkins credential mtkc-<namespace>-<testbench>-agent, the host Secret <testbench>-agent, or the admin Secret named in credentialDistribution for the jenkins namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}mtk-connect-jenkins-credential
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyName: {{ $prefix }}mtk-connect-jenkins-credential
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ printf "%sjenkins" $prefix | quote }}
+---
+# The testbench Role in the workflows namespace grants create and update on every Secret. This policy
+# limits that ServiceAccount to the host Secret <testbench>-agent and to the admin-key Secret named in
+# credentialDistribution. The host Secret is recognised by its labels, not by a name prefix, so a
+# testbench named mtkc-<name> is included. The admin Secret may already exist without
+# app.kubernetes.io/managed-by, so an update is allowed by name. It is not
+# deletable here. get is not covered.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $prefix }}mtk-connect-workflow-secret
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - name: module-service-account
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["secrets"]
+  validations:
+    - expression: >-
+        (
+          request.operation != 'DELETE'
+          && has(object.metadata.name) && has(object.metadata.labels)
+          && (
+            false
+{{- range .Values.credentialDistribution }}
+{{- if eq .namespaceSuffix "workflows" }}
+            || (object.metadata.name == {{ .secretName | quote }}
+{{- range $k, $v := .labels }}
+              && {{ $k | quote }} in object.metadata.labels
+              && object.metadata.labels[{{ $k | quote }}] == {{ $v | quote }}
+{{- end }}
+            )
+{{- end }}
+{{- end }}
+          )
+        )
+        || (
+          request.operation == 'CREATE'
+            ? has(object.metadata.name) && object.metadata.name.endsWith('-agent') && has(object.metadata.labels)
+              && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+              && !('mtkconnect.horizon-sdv.io/jenkins-credential' in object.metadata.labels)
+              && !('jenkins.io/credentials-type' in object.metadata.labels)
+            : request.operation == 'DELETE'
+              ? has(oldObject.metadata.name) && oldObject.metadata.name.endsWith('-agent') && has(oldObject.metadata.labels)
+                && oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+                && !('mtkconnect.horizon-sdv.io/jenkins-credential' in oldObject.metadata.labels)
+                && !('jenkins.io/credentials-type' in oldObject.metadata.labels)
+              : has(object.metadata.name) && object.metadata.name.endsWith('-agent')
+                && has(oldObject.metadata.labels) && has(object.metadata.labels)
+                && oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+                && object.metadata.labels['app.kubernetes.io/managed-by'] == 'mtk-connect-module'
+                && !('mtkconnect.horizon-sdv.io/jenkins-credential' in oldObject.metadata.labels)
+                && !('mtkconnect.horizon-sdv.io/jenkins-credential' in object.metadata.labels)
+                && !('jenkins.io/credentials-type' in oldObject.metadata.labels)
+                && !('jenkins.io/credentials-type' in object.metadata.labels)
+        )
+      message: >-
+        mtk-connect-module-sa may only write the host Secret <testbench>-agent, or the workflow admin Secret named in credentialDistribution
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $prefix }}mtk-connect-workflow-secret
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyName: {{ $prefix }}mtk-connect-workflow-secret
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ printf "%sworkflows" $prefix | quote }}

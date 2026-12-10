@@ -1,0 +1,52 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Child Application: public HTTPRoute for /mtk-connect. Wave 3, after the server Services exist.
+{{- if and .Values.repo.url .Values.repo.revision }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mod-{{ .Values.moduleName }}-gateway
+  namespace: {{ .Values.argocd.namespace }}
+  labels:
+    app.kubernetes.io/name: mtk-connect-module
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
+    horizon-sdv.io/app-role: child
+    horizon-sdv.io/module-manager-managed: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .Values.argocd.project }}
+  source:
+    repoURL: {{ .Values.repo.url | quote }}
+    targetRevision: {{ .Values.repo.revision | quote }}
+    path: gitops/modules/mtk-connect-module/gateway
+    helm:
+      values: |
+        config:
+          namespacePrefix: {{ .Values.config.namespacePrefix | quote }}
+          domain: {{ .Values.config.domain | quote }}
+          enableNetworkPolicies: {{ .Values.config.enableNetworkPolicies }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.config.namespacePrefix }}mtk-connect
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
+{{- end }}

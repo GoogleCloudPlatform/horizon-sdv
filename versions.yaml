@@ -90,10 +90,6 @@ images:
   gerrit-mcp-server-app: "1.0.2"
   # HORIZON_VERSION_GERRIT_POST
   gerrit-post: "1.0.4"
-  # HORIZON_VERSION_MTK_CONNECT_POST
-  mtk-connect-post: "1.0.3"
-  # HORIZON_VERSION_MTK_CONNECT_POST_KEY
-  mtk-connect-post-key: "1.0.2"
   # HORIZON_VERSION_GRAFANA_POST
   grafana-post: "1.0.3"
   # HORIZON_VERSION_KEYCLOAK_POST_MCP_GATEWAY_REGISTRY
@@ -108,8 +104,6 @@ images:
   keycloak-post-argocd: "1.0.3"
   # HORIZON_VERSION_KEYCLOAK_POST_HEADLAMP
   keycloak-post-headlamp: "1.0.3"
-  # HORIZON_VERSION_KEYCLOAK_POST_MTK_CONNECT
-  keycloak-post-mtk-connect: "1.0.3"
   # HORIZON_VERSION_KEYCLOAK_POST_GRAFANA
   keycloak-post-grafana: "1.0.2"
   # HORIZON_VERSION_KEYCLOAK_POST_ARGO_WORKFLOWS

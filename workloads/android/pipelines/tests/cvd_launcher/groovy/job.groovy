@@ -137,7 +137,7 @@ pipelineJob(cvdJobFullName) {
     stringParam {
       name('NUM_INSTANCES')
       defaultValue('1')
-      description('''<p>Number of guest instances to launch (num-instances option)</p>''')
+      description('''<p>Number of guest instances to launch (num-instances option). MTK Connect shows the first 8.</p>''')
       trim(true)
     }
 

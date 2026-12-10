@@ -142,14 +142,13 @@ _metadata_b64() {
   curl -fsS -H "Metadata-Flavor: Google" \
     "http://metadata.google.internal/computeMetadata/v1/instance/attributes/${1}" 2>/dev/null || true
 }
-_user="$(_metadata_b64 mtk-connect-username-b64)"
-_pass="$(_metadata_b64 mtk-connect-password-b64)"
-if [[ -n "${_user}" && -n "${_pass}" ]]; then
-  MTK_CONNECT_USERNAME="$(printf '%s' "${_user}" | base64 -d)"
-  MTK_CONNECT_PASSWORD="$(printf '%s' "${_pass}" | base64 -d)"
-  export MTK_CONNECT_USERNAME MTK_CONNECT_PASSWORD
+_reg="$(_metadata_b64 mtk-connect-registration)"
+_cred="$(_metadata_b64 mtk-connect-agent-credentials-b64)"
+if [[ -n "${_reg}" && -n "${_cred}" ]]; then
+  export MTK_CONNECT_REGISTRATION="${_reg}"
+  export MTK_CONNECT_AGENT_CREDENTIALS_B64="${_cred}"
 fi
-unset _user _pass
+unset _reg _cred
 _cvd_argo_ensure_home
 
 export WORKSPACE="${REMOTE_STAGING}"

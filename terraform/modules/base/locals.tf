@@ -57,6 +57,11 @@ locals {
       build_version  = local.versions.images["cloud-workstations-module-app"]
       deploy_version = local.versions.images["cloud-workstations-module-app"]
     }
+    "mtk-connect-module-app" = {
+      directory      = "mtk-connect-module"
+      build_version  = "0.3.9"
+      deploy_version = "0.3.9"
+    }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
       build_version  = local.versions.images["gerrit-mcp-server-app"]
@@ -66,16 +71,6 @@ locals {
       directory      = "gerrit"
       build_version  = local.versions.images["gerrit-post"]
       deploy_version = local.versions.images["gerrit-post"]
-    }
-    "mtk-connect-post" = {
-      directory      = "mtk-connect"
-      build_version  = local.versions.images["mtk-connect-post"]
-      deploy_version = local.versions.images["mtk-connect-post"]
-    }
-    "mtk-connect-post-key" = {
-      directory      = "mtk-connect"
-      build_version  = local.versions.images["mtk-connect-post-key"]
-      deploy_version = local.versions.images["mtk-connect-post-key"]
     }
     "grafana-post" = {
       directory      = "grafana"
@@ -111,11 +106,6 @@ locals {
       directory      = "keycloak"
       build_version  = local.versions.images["keycloak-post-headlamp"]
       deploy_version = local.versions.images["keycloak-post-headlamp"]
-    }
-    "keycloak-post-mtk-connect" = {
-      directory      = "keycloak"
-      build_version  = local.versions.images["keycloak-post-mtk-connect"]
-      deploy_version = local.versions.images["keycloak-post-mtk-connect"]
     }
     "keycloak-post-grafana" = {
       directory      = "keycloak"

@@ -168,6 +168,42 @@ subjects:
     name: module-manager
     namespace: {{ .Values.namespace }}
 ---
+# mtk-connect disable: DrainMTKConnectModule deletes devices and testbenches in the namespaces from
+# the operator Application's testbenchNamespaceSuffixes (defaults workflows/jenkins), then the
+# MTKConnectInstance. List is already covered by module-manager-kcc-drain; delete is not, so the
+# drain returns Forbidden, the module stays enabled, and the operator resumes.
+# patch on devices and testbenches is for platform teardown without the drain gate only
+# (DrainMTKConnectForPlatformTeardown): after a stage timeout it removes the mtkconnect.horizon-sdv.io
+# finalizers from objects that are already being deleted. A module disable does not patch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: module-manager-mtk-connect
+  labels:
+    app.kubernetes.io/name: module-manager
+rules:
+  - apiGroups: ["mtkconnect.horizon-sdv.io"]
+    resources: ["mtkconnectdevices", "mtkconnecttestbenches", "mtkconnectinstances"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: ["mtkconnect.horizon-sdv.io"]
+    resources: ["mtkconnectdevices", "mtkconnecttestbenches"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: module-manager-mtk-connect
+  labels:
+    app.kubernetes.io/name: module-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: module-manager-mtk-connect
+subjects:
+  - kind: ServiceAccount
+    name: module-manager
+    namespace: {{ .Values.namespace }}
+---
 # KCC finalizer stripper: Module Manager needs to list and patch KCC-managed resources in module
 # destination namespaces during platform drain so that cnrm.cloud.google.com/finalizers on
 # objects stuck in DeleteFailed do not block namespace termination.

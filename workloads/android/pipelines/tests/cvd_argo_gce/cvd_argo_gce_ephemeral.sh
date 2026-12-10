@@ -255,10 +255,10 @@ spec:
       value: "${CVD_ARGO_VM_NAME}"
     - key: cvd-argo-app-serial-dev
       value: "${CVD_ARGO_APP_SERIAL_DEV}"
-    - key: mtk-connect-username-b64
-      value: "$(printf '%s' "${MTK_CONNECT_USERNAME:-}" | base64 | tr -d '\n')"
-    - key: mtk-connect-password-b64
-      value: "$(printf '%s' "${MTK_CONNECT_PASSWORD:-}" | base64 | tr -d '\n')"
+    - key: mtk-connect-registration
+      value: "${MTK_CONNECT_REGISTRATION:-}"
+    - key: mtk-connect-agent-credentials-b64
+      value: "${MTK_CONNECT_AGENT_CREDENTIALS_B64:-}"
   metadataStartupScript: |
 $(printf '%s\n' "${startup}" | sed 's/^/    /')
   serviceAccount:
@@ -657,6 +657,8 @@ function cvd_argo_download_guest_outputs() {
     rm -rf "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}/cvd-argo-out"
     mkdir -p "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}"
     tar xzf /tmp/cvd-argo-artifacts.tgz -C "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}"
+    # Ensure the archived output artifact is readable in later workflow steps.
+    chmod -R a+rX "${CVD_ARGO_LOCAL_ARTIFACT_ROOT}" || true
   fi
   if _cvd_argo_gcs_object_exists "${CVD_ARGO_OUTPUT_URI}/cvd-argo.marker"; then
     gcloud storage cp "${CVD_ARGO_OUTPUT_URI}/cvd-argo.marker" /tmp/cvd-argo.marker || true
@@ -681,44 +683,197 @@ function write_mtk_connect_stage_failed_meta() {
 }
 
 # -----------------------------------------------------------------------------
-# mtk_pod_offline_delete_if_needed
-# -----------------------------------------------------------------------------
-# Delete offline MTK testbench from the workflow pod when guest remote stage failed.
-
-# shellcheck disable=SC2329
-function mtk_pod_offline_delete_if_needed() {
-  [[ -f /tmp/cvd-argo.marker ]] || return 0
-  # shellcheck disable=SC1091
-  source /tmp/cvd-argo.marker
-  if [[ "${MTK_RAN:-false}" != "true" ]] || [[ "${REMOTE_RC}" == "0" ]]; then
-    return 0
-  fi
-  if ! printenv MTK_CONNECT_USERNAME >/dev/null 2>&1 || ! printenv MTK_CONNECT_PASSWORD >/dev/null 2>&1; then
-    return 0
-  fi
-  echo "[cvd-argo] MTK offline testbench cleanup (remote stage failed)" >&2
-  pushd "${WORKSPACE}/workloads/common/mtk-connect" >/dev/null || return 0
-  sudo \
-    MTK_CONNECT_TUNNEL_PORT="${MTK_CONNECT_TUNNEL_PORT:-8555}" \
-    MTK_CONNECT_DOMAIN="${HORIZON_DOMAIN:?}" \
-    MTK_CONNECT_USERNAME="${MTK_CONNECT_USERNAME}" \
-    MTK_CONNECT_PASSWORD="${MTK_CONNECT_PASSWORD}" \
-    MTK_CONNECT_TESTBENCH="${JOB_NAME}-${BUILD_NUMBER}" \
-    MTK_CONNECT_DELETE_OFFLINE_TESTBENCHES=true \
-    MTK_CONNECT_CONTAINER_ONLY=true \
-    timeout 15m bash ./mtk_connect.sh --delete || true
-  popd >/dev/null || true
-}
-
-# -----------------------------------------------------------------------------
 # cleanup_vm
 # -----------------------------------------------------------------------------
-# EXIT trap: MTK offline cleanup then delete the ephemeral ComputeInstance CR.
+# EXIT trap: delete the module testbench (if any) then the ephemeral ComputeInstance CR.
 
 # shellcheck disable=SC2329
 function cleanup_vm() {
-  mtk_pod_offline_delete_if_needed || true
+  if [[ -f /tmp/mtk-module-testbench ]]; then
+    mtk_module_delete || true
+  fi
   cvd_argo_delete_kcc_instance
+}
+
+# mtk_module_delete removes the testbench and its devices on success and on failure.
+function mtk_module_delete() {
+  [[ -f /tmp/mtk-module-testbench ]] || return 0
+  local name ns
+  name="$(cat /tmp/mtk-module-testbench)"
+  ns="$(cat /tmp/mtk-module-namespace)"
+  kubectl delete mtkconnectdevices.mtkconnect.horizon-sdv.io -n "${ns}" -l "mtkconnect.horizon-sdv.io/testbench=${name}" --wait=false || true
+  kubectl delete mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${name}" -n "${ns}" --wait=false || true
+}
+
+# Most devices one testbench gets. It is the default of testbenchPolicy.maxDevices in the mtk-connect
+# module: the admission policy refuses a device with a higher index.
+readonly MTK_MODULE_MAX_DEVICES=8
+
+# mtk_module_precheck is the first MTK Connect step, before any input is uploaded or VM is created.
+# CVD fails immediately when the module is off. CTS skips MTK in that case and does not fail.
+function mtk_module_precheck() {
+  if [[ "${SOFT_FEATURE_ENABLED_MTK_CONNECT:-}" == "true" ]]; then
+    if [[ "${CVD_ARGO_MODE}" == "cts" && "${MTK_CONNECT_ENABLE:-}" != "true" ]]; then
+      return 0
+    fi
+    # Checked here, so a value that cannot be a device count fails before anything is uploaded.
+    case "${NUM_INSTANCES:-1}" in
+      *[!0-9]*|0*) echo "[cvd-argo] NUM_INSTANCES must be a positive number" >&2; return 1 ;;
+    esac
+    return 0
+  fi
+  if [[ "${CVD_ARGO_MODE}" == "cts" ]]; then
+    echo "[cvd-argo] MTK Connect module is off; skipping MTK" >&2
+    export MTK_CONNECT_ENABLE=false
+    return 0
+  fi
+  echo "[cvd-argo] MTK Connect module is not enabled" >&2
+  return 1
+}
+# mtk_module_prepare creates the testbench when the module is on.
+# CVD fails immediately when the module is off. CTS skips MTK in that case.
+function mtk_module_prepare() {
+  mtk_module_precheck || return 1
+  if [[ "${SOFT_FEATURE_ENABLED_MTK_CONNECT:-}" != "true" ]]; then
+    return 0
+  fi
+  if [[ "${CVD_ARGO_MODE}" == "cts" && "${MTK_CONNECT_ENABLE:-}" != "true" ]]; then
+    return 0
+  fi
+  local ns name display public user count port i lifetime
+  ns="${K8S_WORKFLOWS_NAMESPACE:?}"
+  # 61 leaves room for "-<index>" on the device name (63-character limit).
+  name="$(printf '%s' "tb-${WORKFLOW_UID:-}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-' | cut -c1-61)"
+  name="${name#-}"
+  name="${name%-}"
+  case "${name}" in
+    ""|*[!a-z0-9-]*|-*|*-) echo "[cvd-argo] testbench name is not a DNS label" >&2; return 1 ;;
+  esac
+  # The name shown in MTK Connect is the job name, which here is the workflow name. The resource
+  # keeps its own name, built from the workflow uid. 63 is the longest display name the CRD allows.
+  display="$(printf '%s' "${JOB_NAME:-}" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-63)"
+  if [[ -z "${display}" ]]; then
+    display="${name}"
+  fi
+  public="${MTK_CONNECT_PUBLIC:-false}"
+  case "${public}" in
+    true|false) ;;
+    *) echo "[cvd-argo] MTK_CONNECT_PUBLIC must be true or false" >&2; return 1 ;;
+  esac
+  user="${BUILD_USER_ID:-}"
+  case "${user}" in
+    *[!A-Za-z0-9@._+-]*) echo "[cvd-argo] BUILD_USER_ID has unsupported characters" >&2; return 1 ;;
+  esac
+  if [[ "${public}" != "true" && -z "${user}" ]]; then
+    echo "[cvd-argo] BUILD_USER_ID is required when MTK Connect access is not public" >&2
+    return 1
+  fi
+  # mtk_module_precheck has checked that this is a positive number. mtk_connect.sh had no limit, so
+  # a run with more instances than the module allows goes on and MTK Connect shows the first ones.
+  count="${NUM_INSTANCES:-1}"
+  if (( count > MTK_MODULE_MAX_DEVICES )); then
+    echo "[cvd-argo] WARNING: MTK Connect shows the first ${MTK_MODULE_MAX_DEVICES} of ${count} devices (testbenchPolicy.maxDevices of the mtk-connect module)" >&2
+    count="${MTK_MODULE_MAX_DEVICES}"
+  fi
+  port="${MTK_CONNECT_TUNNEL_PORT:-8555}"
+  case "${port}" in
+    [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) ;;
+    *) echo "[cvd-argo] MTK_CONNECT_TUNNEL_PORT must be a number from 1024 to 65535" >&2; return 1 ;;
+  esac
+  if (( port < 1024 || port > 65535 )); then
+    echo "[cvd-argo] MTK_CONNECT_TUNNEL_PORT must be 1024-65535" >&2
+    return 1
+  fi
+  lifetime="${MTK_CONNECT_MAX_LIFETIME:-12h}"
+  case "${lifetime}" in
+    [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) lifetime="${lifetime}h" ;;
+  esac
+  case "${lifetime}" in
+    [1-9]*h|[1-9]*m) ;;
+    *) echo "[cvd-argo] MTK_CONNECT_MAX_LIFETIME must look like 12h or 90m" >&2; return 1 ;;
+  esac
+  printf '%s' "${name}" >/tmp/mtk-module-testbench
+  printf '%s' "${ns}" >/tmp/mtk-module-namespace
+
+  # Get the authenticated Kubernetes identity.
+  owner="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
+
+  if [[ -z "${owner}" ]]; then
+      echo "ERROR: Could not determine authenticated Kubernetes identity" >&2
+      exit 1
+  fi
+
+  echo "Authenticated Kubernetes identity: ${owner}" >&2
+
+  # Generate and submit the MTKConnectTestbench resource.
+  {
+      echo "apiVersion: mtkconnect.horizon-sdv.io/v1alpha1"
+      echo "kind: MTKConnectTestbench"
+      echo "metadata:"
+      echo "  name: ${name}"
+      echo "  namespace: ${ns}"
+      echo "  annotations:"
+      echo "    mtkconnect.horizon-sdv.io/owner: \"${owner}\""
+      echo "  labels:"
+      echo "    horizon-sdv.io/submitted-from: api"
+      echo "spec:"
+      echo "  displayName: \"${display}\""
+      echo "  maxLifetime: ${lifetime}"
+      echo "  access:"
+      echo "    public: ${public}"
+
+      if [[ "${public}" != "true" ]]; then
+          echo "    users:"
+          printf '      - "%s"\n' "${user}"
+      fi
+  } | kubectl apply -f -
+  i=1
+  while [[ "${i}" -le "${count}" ]]; do
+    {
+      echo "apiVersion: mtkconnect.horizon-sdv.io/v1alpha1"
+      echo "kind: MTKConnectDevice"
+      echo "metadata:"
+      echo "  name: ${name}-${i}"
+      echo "  namespace: ${ns}"
+      echo "  labels:"
+      echo "    mtkconnect.horizon-sdv.io/testbench: ${name}"
+      echo "spec:"
+      echo "  testbenchRef: ${name}"
+      echo "  index: ${i}"
+      echo "  profile: Adb"
+      echo "  adb:"
+      echo "    host: 127.0.0.1"
+      echo "    port: $((6519 + i))"
+      echo "    tunnelCallerPort: ${port}"
+    } | kubectl apply -f -
+    i=$((i + 1))
+  done
+  local phase attempt
+  for attempt in $(seq 1 90); do
+    phase="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${name}" -n "${ns}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+    case "${phase}" in
+      AwaitingAgent|Ready) break ;;
+      Failed) echo "[cvd-argo] testbench ${name} failed" >&2; return 1 ;;
+    esac
+    sleep 10
+  done
+  if [[ "${phase}" != "AwaitingAgent" && "${phase}" != "Ready" ]]; then
+    echo "[cvd-argo] timed out waiting for ${name} to reach AwaitingAgent" >&2
+    return 1
+  fi
+  local ref secns secname reg b64
+  ref="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${name}" -n "${ns}" -o jsonpath='{.status.agentCredentialSecret}')"
+  secns="${ref%%/*}"
+  secname="${ref#*/}"
+  reg="$(kubectl get mtkconnecttestbenches.mtkconnect.horizon-sdv.io "${name}" -n "${ns}" -o jsonpath='{.status.registration}')"
+  b64="$(kubectl get secret "${secname}" -n "${secns}" -o json | python3 -c 'import json,sys,base64
+doc=json.load(sys.stdin)
+data=doc["data"]
+raw={k: base64.b64decode(data[k]).decode() for k in ("username","password","registration","token")}
+sys.stdout.write(base64.b64encode(json.dumps(raw).encode()).decode())
+')"
+  export MTK_CONNECT_REGISTRATION="${reg}"
+  export MTK_CONNECT_AGENT_CREDENTIALS_B64="${b64}"
 }
 
 trap cleanup_vm EXIT
@@ -750,6 +905,9 @@ fi
 
 cvd_argo_apply_arm64_cloud_placement
 
+# First MTK Connect step: fail (CVD) or skip MTK (CTS) before anything is uploaded or created.
+mtk_module_precheck || exit 1
+
 if _cvd_argo_log_sink_uses_cloud && [[ ! -f "${GCP_LOGGING_REST_PY}" ]]; then
   echo "[cvd-argo] ERROR: CVD_ARGO_LOG_SINK=cloud requires ${GCP_LOGGING_REST_PY}" >&2
   exit 125
@@ -760,6 +918,7 @@ echo "[cvd-argo] template=${CVD_ARGO_INSTANCE_TEMPLATE} vm=${CVD_ARGO_VM_NAME} m
 
 cvd_argo_upload_inputs_to_gcs
 echo "[cvd-argo] guest app serial device=${CVD_ARGO_APP_SERIAL_DEV}" >&2
+mtk_module_prepare
 cvd_argo_apply_kcc_instance
 cvd_argo_wait_kcc_instance
 cvd_argo_wait_gcp_instance_visible

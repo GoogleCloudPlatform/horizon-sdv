@@ -412,6 +412,7 @@ spec:
             _wf="${WF_NAME}"
             printf '%s' "${_base%/}/$(date +%Y-%m-%d-%H%M%S)_${_wf}" > /tmp/resolved-staging-uri.txt
     - name: run-cts-ephemeral-gce
+{{- $mtkOn := index ($root.Values.softFeaturesEnabled | default dict) "mtk-connect" | default false }}
       podSpecPatch: |
 {{- if eq (include "cts-execution.useSharedPipelineWorkspaceVolume" $root) "true" }}
 {{ include "cts-execution.podAffinitySameWorkflow" $root | nindent 8 }}
@@ -542,21 +543,8 @@ spec:
           # Parameters via env vars, never interpolated into the script.
           - name: CVD_ARGO_INSTANCE_TEMPLATE
             value: "{{ "{{" }}inputs.parameters.instanceTemplateName{{ "}}" }}"
-{{- $mtkSecretName := $root.Values.spec.mtkConnectSecretName | default "workflow-mtk-connect-apikey" }}
-{{- if $mtkSecretName }}
-          - name: MTK_CONNECT_USERNAME
-            valueFrom:
-              secretKeyRef:
-                name: {{ $mtkSecretName | quote }}
-                key: {{ $root.Values.spec.mtkConnectUsernameKey | default "username" | quote }}
-                optional: true
-          - name: MTK_CONNECT_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: {{ $mtkSecretName | quote }}
-                key: {{ $root.Values.spec.mtkConnectPasswordKey | default "password" | quote }}
-                optional: true
-{{- end }}
+          - name: SOFT_FEATURE_ENABLED_MTK_CONNECT
+            value: {{ $mtkOn | quote }}
         envFrom:
 {{- if $root.Values.cloudEnvConfigMapName }}
           - configMapRef:
