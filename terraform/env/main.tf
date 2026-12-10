@@ -165,7 +165,8 @@ module "base" {
     "spanner.googleapis.com",
     "gkehub.googleapis.com",
     "parametermanager.googleapis.com",
-    "connectgateway.googleapis.com"
+    "connectgateway.googleapis.com",
+    "cloudkms.googleapis.com"
   ])
 
   sdv_cluster_name                   = "sdv-cluster"

@@ -178,7 +178,7 @@ variable "node_pool_max_node_count" {
 variable "enable_kms_encryption" {
   description = "Enable KMS encryption for Kubernetes secrets"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "kms_crypto_key_id" {

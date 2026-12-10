@@ -44,7 +44,7 @@ This skill provides an automated, streamlined procedure for deploying and managi
 > - **GCP Region & Zone**: Sample defaults `europe-west1` and `europe-west1-d`.
 > - **Keycloak Admin Passwords and Argo CD Admin Password (`manual_secrets.s5`)**: Generated locally as strong random passwords.
 > - **SCM Configuration**: `scm_repo_url` and `scm_repo_branch` are proposed from the current Git remote and branch, and `scm_auth_method` is asked (`none` works only for public repositories). Argo CD deploys `gitops/` from `scm_repo_url` at `scm_repo_branch`, never from the local folder, so the branch must exist on the remote and contain the changes to be deployed.
-> - **Feature Flags**: Sample defaults (e.g. `sdv_dns_dnssec_enabled = true`, `sdv_enable_network_policies = true`, `sdv_enable_kms_encryption = false`).
+> - **Feature Flags**: Sample defaults (e.g. `sdv_dns_dnssec_enabled = true`, `sdv_enable_network_policies = true`, `sdv_enable_kms_encryption = true`).
 
 ---
 
@@ -122,6 +122,7 @@ When triggering the deployment:
      workstations.googleapis.com \
      spanner.googleapis.com \
      parametermanager.googleapis.com \
+     cloudkms.googleapis.com \
      --project=<GCP_PROJECT_ID>
    ```
    `orgpolicy` is needed for the pre-flight checks in step 5. If the user chose the Cloud Build variant, also enable it:

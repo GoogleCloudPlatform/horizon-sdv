@@ -29,11 +29,20 @@ provider "google" {
   region  = local.region
 }
 
+# This stack runs before the main infrastructure, which is where the other project APIs get enabled.
+resource "google_project_service" "cloudkms" {
+  project            = local.project_id
+  service            = "cloudkms.googleapis.com"
+  disable_on_destroy = false
+}
+
 # KMS Keyring - cannot be deleted, only soft-deleted for 24 hours
 resource "google_kms_key_ring" "gke_secrets_keyring" {
   name     = local.keyring_name
   location = local.location
   project  = local.project_id
+
+  depends_on = [google_project_service.cloudkms]
 
   lifecycle {
     # Prevent accidental destruction

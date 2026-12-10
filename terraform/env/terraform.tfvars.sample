@@ -281,13 +281,13 @@ sdv_dns_dnssec_enabled = true
 # Add A records (domain and mcp.domain) to parent zone manually; LB IP is visible in GCP Console.
 sdv_dns_use_static_a_records = false
 
-# Optional: KMS Encryption for GKE Secrets
+# KMS Encryption for GKE Secrets
 # Enable KMS encryption for Kubernetes secrets at rest using customer-managed encryption keys.
 # WARNING: Once enabled and applied, KMS keyrings CANNOT be deleted from GCP (by design for security/compliance).
 #          The only way to remove them is to delete the entire project.
-# Set to false (default) to skip KMS encryption - allows clean terraform destroy
-# Set to true to enable application-layer secrets encryption with Cloud KMS
-sdv_enable_kms_encryption = false
+# Set to true (default) to enable application-layer secrets encryption with Cloud KMS
+# Set to false to skip KMS encryption - allows clean terraform destroy
+sdv_enable_kms_encryption = true
 
 # Optional: clean container image build
 # false (default) reuses finished Docker layers, including apk upgrade / apt-get upgrade.

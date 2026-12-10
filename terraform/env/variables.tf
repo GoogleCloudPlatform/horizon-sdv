@@ -338,9 +338,9 @@ variable "sdv_dns_use_static_a_records" {
 }
 
 variable "sdv_enable_kms_encryption" {
-  description = "Enable KMS encryption for GKE secrets. Note: KMS keyrings cannot be deleted once created in GCP. Set to false to avoid KMS entirely."
+  description = "Enable GKE Application-layer secrets encryption with a customer-managed Cloud KMS key. Note: KMS keyrings cannot be deleted once created in GCP. Set to false to fall back to Google-managed encryption."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "sdv_container_image_no_cache" {

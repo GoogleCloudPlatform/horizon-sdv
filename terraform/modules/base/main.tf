@@ -444,6 +444,11 @@ module "sdv_ssl_policy" {
 module "sdv_kms" {
   source = "../sdv-kms"
 
+  # The GKE service agent used in the IAM binding only exists once container.googleapis.com is enabled.
+  depends_on = [
+    module.sdv_apis,
+  ]
+
   project_id                = data.google_project.project.project_id
   location                  = var.sdv_location
   keyring_name              = "gke-secrets-keyring"

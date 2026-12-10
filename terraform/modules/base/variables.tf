@@ -486,7 +486,7 @@ variable "sdv_dns_use_static_a_records" {
 variable "sdv_enable_kms_encryption" {
   description = "Enable KMS encryption for GKE secrets"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "sdv_container_image_no_cache" {

@@ -100,7 +100,9 @@ fi
 BACKEND_BUCKET=$(awk -F'"' '/sdv_gcp_backend_bucket/ {print $2}' "$TFVARS_FILE")
 PROJECT_ID=$(awk -F'"' '/sdv_gcp_project_id/ {print $2}' "$TFVARS_FILE")
 LOCATION=$(awk -F'"' '/sdv_gcp_region/ {print $2}' "$TFVARS_FILE")
-KMS_ENABLED=$(awk '/sdv_enable_kms_encryption/ {print $3}' "$TFVARS_FILE" | tr -d ' ')
+# Unset means true, matching the Terraform variable default.
+KMS_ENABLED=$(awk -F'=' '/^[[:space:]]*sdv_enable_kms_encryption[[:space:]]*=/ {sub(/#.*/, "", $2); gsub(/[[:space:]"]/, "", $2); print $2}' "$TFVARS_FILE" | tail -n1)
+KMS_ENABLED="${KMS_ENABLED:-true}"
 
 if [[ -z "$BACKEND_BUCKET" || -z "$PROJECT_ID" || -z "$LOCATION" ]]; then
   log_err "Failed to decode one or more required variables (Bucket, Project, or Region). Check terraform.tfvars."
@@ -120,6 +122,10 @@ if [[ "$KMS_ENABLED" == "true" ]] && [[ -d "$KMS_DIR" ]] && [[ "$MODE" == "apply
     cd "$TF_DIR"
   else
     log_info "KMS infrastructure already exists in GCP"
+  fi
+elif [[ "$KMS_ENABLED" == "true" ]] && [[ "$MODE" == "plan" ]]; then
+  if ! gcloud kms keyrings describe "gke-secrets-keyring" --location="$LOCATION" --project="$PROJECT_ID" &>/dev/null; then
+    log_warn "KMS keyring 'gke-secrets-keyring' not found. It is created on the first apply; until then the plan cannot resolve the KMS key."
   fi
 elif [[ "$KMS_ENABLED" == "false" ]]; then
   log_info "KMS encryption disabled - skipping KMS infrastructure check"
