@@ -163,6 +163,13 @@ EOF
   chmod 0644 "${DESKTOP_FILE}"
 fi
 
+# Pin to the XFCE panel on desktop images only (horizon-code-oss has no helper).
+if [[ -f /google/scripts/build/desktop_integration.sh ]]; then
+  # shellcheck disable=SC1091
+  source /google/scripts/build/desktop_integration.sh
+  desktop_register_app "${DESKTOP_FILE}" 35 false true
+fi
+
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database /usr/share/applications || true
 fi
