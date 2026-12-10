@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# System-wide default applications (XDG mime-apps spec), read by GLib, KDE and
+# System-wide default applications (XDG mime-apps spec), read by GLib, XFCE and
 # xdg-utils on every desktop. User choices in ~/.config/mimeapps.list win.
 [Default Applications]
 text/html=google-chrome.desktop

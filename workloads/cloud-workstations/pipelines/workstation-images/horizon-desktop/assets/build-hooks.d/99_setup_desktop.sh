@@ -32,10 +32,10 @@ main() {
     desktop_register_app "${apps_dir}/google-chrome.desktop" 10 false true
   fi
 
-  if [[ -f "${apps_dir}/org.kde.dolphin.desktop" ]]; then
-    desktop_register_app "${apps_dir}/org.kde.dolphin.desktop" 20 false true
+  if [[ -f "${apps_dir}/thunar.desktop" ]]; then
+    desktop_register_app "${apps_dir}/thunar.desktop" 20 false true
   else
-    echo "Warning: no file manager entry found (org.kde.dolphin.desktop)." >&2
+    echo "Warning: no file manager entry found (thunar.desktop)." >&2
   fi
 
   if [[ -f "${apps_dir}/org.gnome.Terminal.desktop" ]]; then

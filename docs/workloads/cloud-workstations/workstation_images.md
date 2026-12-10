@@ -31,7 +31,7 @@ The Jenkins folder `Cloud Workstations > Workstation Images` houses pipelines th
 
 The following pipelines are currently available:
 - **Horizon Preflight**: Builds the Alpine `/export/` provider layer used as `BASE_IMAGE` by Horizon Desktop.
-- **Horizon Desktop**: Builds the shared KDE Plasma desktop base, streamed to the browser by Selkies, consuming published Preflight via `BASE_IMAGE`.
+- **Horizon Desktop**: Builds the shared XFCE desktop base, streamed to the browser by Selkies, consuming published Preflight via `BASE_IMAGE`.
 - **Horizon Code OSS**: Builds a lightweight, general-purpose IDE based on open-source VS Code. Remains on the legacy stack for this iteration (see [Layered architecture](#layered-architecture)).
 - **Horizon Android Studio**: Thin child of Horizon Desktop via `BASE_IMAGE` (standard Android Studio IDE).
 - **Horizon Android Studio for Platform (ASfP)**: Thin child of Horizon Desktop via `BASE_IMAGE` (AOSP / platform IDE).
@@ -56,7 +56,7 @@ Desktop IDE images follow a **preflight → desktop → child** layering model. 
 | Layer | Image | Role |
 | --- | --- | --- |
 | Preflight provider | `horizon-preflight` | Alpine asset-export image. Packages the nginx Preflight loader SPA, systemd orchestration, machine-id / Cloud Logging setup, and `config_rendering` under `/export/`. Not bootable on its own; the desktop image copies `/export/` into its base. |
-| Desktop base | `horizon-desktop` | Bootable KDE Plasma desktop on Google’s `predefined/base`. Runs on an `Xtigervnc` X display and is streamed to the browser by Selkies behind the Preflight nginx. Adds Chrome, Gemini CLI / ADK, and Horizon customizations (`gemini-mcp-agent`). Consumes published Preflight as `BASE_IMAGE`. |
+| Desktop base | `horizon-desktop` | Bootable XFCE desktop on Google’s `predefined/base`. Runs on an `Xtigervnc` X display and is streamed to the browser by Selkies behind the Preflight nginx. Adds Chrome, Gemini CLI / ADK, and Horizon customizations (`gemini-mcp-agent`). Consumes published Preflight as `BASE_IMAGE`. |
 | IDE children | `horizon-asfp`, `horizon-android-studio` | Thin children of the published desktop image. Add IDE packages, Cuttlefish / Android SDK tooling, and layer-specific hooks. Inherit the Selkies desktop, Chrome, and shared agents from the desktop image. Do not reinstall them. |
 
 ```text
@@ -64,7 +64,7 @@ horizon-preflight  →  horizon-desktop  →  horizon-asfp
                                      └→  horizon-android-studio
 ```
 
-**Remote desktop:** Browser access for the desktop image and its IDE children uses [Selkies](https://github.com/selkies-project/selkies) (pinned to release 2.2.1), served by the Preflight nginx under `/selkies/`. Its `pixelflux` encoder library is built from source with `PIXELFLUX_ENABLE_GPL=0`, so the Selkies stack carries no GPL `libx264` or `libx265`: software H.264 uses OpenH264 and software H.265 uses kvazaar, both BSD, and both are 4:2:0 only (NVENC still does 4:4:4). Apache Guacamole, `gnome-remote-desktop` (RDP), the in-image Docker daemon that ran Guacamole, and the legacy **noVNC / TigerVNC** stack are **removed**. The desktop image no longer contains GNOME. The desktop is KDE Plasma.
+**Remote desktop:** Browser access for the desktop image and its IDE children uses [Selkies](https://github.com/selkies-project/selkies) (pinned to release 2.2.1), served by the Preflight nginx under `/selkies/`. Its `pixelflux` encoder library is built from source with `PIXELFLUX_ENABLE_GPL=0`, so the Selkies stack carries no GPL `libx264` or `libx265`: software H.264 uses OpenH264 and software H.265 uses kvazaar, both BSD, and both are 4:2:0 only (NVENC still does 4:4:4). Apache Guacamole, `gnome-remote-desktop` (RDP), the in-image Docker daemon that ran Guacamole, and the legacy **noVNC / TigerVNC** stack are **removed**. The desktop image no longer contains GNOME. The desktop is XFCE.
 
 **GPU option:** Selkies picks its video encoder at start. On a workstation with an NVIDIA T4 attached it uses H.264 hardware encoding (NVENC). Without a GPU it falls back to JPEG software encoding. The GPU is optional and is set per workstation configuration with the `hostEnableGpu` true or false choice of the `cws-create-config` and `cws-update-config` workflows. It attaches one NVIDIA T4, needs an N1 machine type such as `n1-standard-8`, and the T4 may not be available in every region or zone. It is not part of the image build.
 

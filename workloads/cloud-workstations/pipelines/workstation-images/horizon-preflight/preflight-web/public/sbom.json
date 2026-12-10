@@ -63,6 +63,16 @@
       "name": "GNU General Public License v2.0 or later",
       "url": "https://spdx.org/licenses/GPL-2.0-or-later.txt",
       "local_text": "/licenses/GPL-2.0-only.txt"
+    },
+    "LGPL-2.1-or-later": {
+      "name": "GNU Lesser General Public License v2.1 or later",
+      "url": "https://spdx.org/licenses/LGPL-2.1-or-later.txt",
+      "local_text": "/licenses/LGPL-2.1-or-later.txt"
+    },
+    "GPL-3.0-or-later": {
+      "name": "GNU General Public License v3.0 or later",
+      "url": "https://spdx.org/licenses/GPL-3.0-or-later.txt",
+      "local_text": "/licenses/GPL-3.0-only.txt"
     }
   },
   "components": [
@@ -223,24 +233,104 @@
       "repository": "https://github.com/strukturag/libde265"
     },
     {
-      "name": "x264 (libx264)",
-      "version": "2:0.164.3108+git31e19f9-1",
+      "name": "xfce4-session",
+      "version": "4.18",
       "group": "Workstation Core",
       "license_id": "GPL-2.0-or-later",
-      "supplier": "VideoLAN",
-      "url": "https://www.videolan.org/developers/x264.html",
-      "repository": "https://code.videolan.org/videolan/x264",
-      "description": "Ubuntu package pulled in by libavcodec60 for KDE. Not used by Selkies or pixelflux. Removing it breaks KDE Plasma. Pending license review (TAA-2415)."
+      "supplier": "XFCE Project",
+      "url": "https://www.xfce.org/",
+      "repository": "https://gitlab.xfce.org/xfce/xfce4-session",
+      "description": "XFCE session manager."
     },
     {
-      "name": "x265 (libx265)",
-      "version": "3.5-2build1",
+      "name": "xfwm4",
+      "version": "4.18",
       "group": "Workstation Core",
       "license_id": "GPL-2.0-or-later",
-      "supplier": "MulticoreWare, Inc.",
-      "url": "https://www.videolan.org/developers/x265.html",
-      "repository": "https://code.videolan.org/videolan/x265",
-      "description": "Ubuntu package pulled in by libavcodec60 for KDE. Not used by Selkies or pixelflux. Removing it breaks KDE Plasma. Pending license review (TAA-2415)."
+      "supplier": "XFCE Project",
+      "url": "https://www.xfce.org/",
+      "repository": "https://gitlab.xfce.org/xfce/xfwm4",
+      "description": "XFCE window manager."
+    },
+    {
+      "name": "xfce4-panel",
+      "version": "4.18",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "XFCE Project",
+      "url": "https://www.xfce.org/",
+      "repository": "https://gitlab.xfce.org/xfce/xfce4-panel",
+      "description": "XFCE desktop panel."
+    },
+    {
+      "name": "xfdesktop",
+      "version": "4.18",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "XFCE Project",
+      "url": "https://www.xfce.org/",
+      "repository": "https://gitlab.xfce.org/xfce/xfdesktop",
+      "description": "XFCE desktop background and icon manager."
+    },
+    {
+      "name": "Thunar",
+      "version": "4.18",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "XFCE Project",
+      "url": "https://docs.xfce.org/xfce/thunar/start",
+      "repository": "https://gitlab.xfce.org/xfce/thunar",
+      "description": "XFCE file manager."
+    },
+    {
+      "name": "xfce4-terminal",
+      "version": "Ubuntu package",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "XFCE Project",
+      "url": "https://docs.xfce.org/apps/xfce4-terminal/start",
+      "repository": "https://gitlab.xfce.org/apps/xfce4-terminal",
+      "description": "XFCE terminal emulator."
+    },
+    {
+      "name": "GTK 3",
+      "version": "3.24.52",
+      "group": "Workstation Core",
+      "license_id": "LGPL-2.1-or-later",
+      "supplier": "The GTK Team",
+      "url": "https://www.gtk.org/",
+      "repository": "https://gitlab.gnome.org/GNOME/gtk",
+      "description": "Built from the GNOME source tarball in the gtk3-builder stage."
+    },
+    {
+      "name": "Greybird",
+      "version": "Ubuntu package",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "Shimmer Project",
+      "url": "https://github.com/shimmerproject/Greybird",
+      "repository": "https://github.com/shimmerproject/Greybird",
+      "description": "GTK theme. Dual licensed GPL-2.0-or-later or CC-BY-SA-3.0; GPL-2.0-or-later is declared."
+    },
+    {
+      "name": "elementary-xfce",
+      "version": "Ubuntu package",
+      "group": "Workstation Core",
+      "license_id": "GPL-2.0-or-later",
+      "supplier": "Shimmer Project",
+      "url": "https://github.com/shimmerproject/elementary-xfce",
+      "repository": "https://github.com/shimmerproject/elementary-xfce",
+      "description": "Icon theme. Licensed under GPL-2.0-or-later, LGPL-2.1-or-later, and CC-BY-SA-2.0; GPL-2.0-or-later is declared."
+    },
+    {
+      "name": "GNOME Terminal",
+      "version": "Ubuntu package",
+      "group": "Workstation Core",
+      "license_id": "GPL-3.0-or-later",
+      "supplier": "The GNOME Project",
+      "url": "https://wiki.gnome.org/Apps/Terminal",
+      "repository": "https://gitlab.gnome.org/GNOME/gnome-terminal",
+      "description": "Terminal emulator."
     }
   ]
 }
