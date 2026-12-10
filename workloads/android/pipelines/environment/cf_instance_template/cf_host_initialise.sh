@@ -196,11 +196,10 @@ function ensure_libtinfo5_compat() {
 }
 
 # Minijail (the crosvm device sandbox) enters instances/cvd-*/shared through an
-# unprivileged user namespace. Debian 13 AppArmor blocks that
-# (kernel.apparmor_restrict_unprivileged_userns=1). Debian 12 does not
-# set that sysctl. kernel.unprivileged_userns_clone=1 matches Google's
-# Cuttlefish GCE base image. Keys a kernel does not have are left in the file
-# and ignored at boot.
+# unprivileged user namespace. Debian 13 AppArmor confines that namespace when
+# kernel.apparmor_restrict_unprivileged_unconfined=1. kernel.unprivileged_userns_clone=1
+# matches Google's Cuttlefish GCE base image. Keys a kernel does not have are
+# left in the file and ignored at boot.
 function ensure_cuttlefish_minijail_userns() {
     local id=""
     if [[ -f /etc/os-release ]]; then
@@ -214,10 +213,10 @@ function ensure_cuttlefish_minijail_userns() {
     sudo tee /etc/sysctl.d/80-cuttlefish-userns.conf >/dev/null <<'EOF'
 # Cuttlefish crosvm/minijail sandbox.
 kernel.unprivileged_userns_clone=1
-kernel.apparmor_restrict_unprivileged_userns=0
+kernel.apparmor_restrict_unprivileged_unconfined=0
 EOF
     local setting
-    for setting in kernel.unprivileged_userns_clone=1 kernel.apparmor_restrict_unprivileged_userns=0; do
+    for setting in kernel.unprivileged_userns_clone=1 kernel.apparmor_restrict_unprivileged_unconfined=0; do
         if ! sudo sysctl -w "${setting}" >/dev/null 2>&1; then
             echo -e "${ORANGE}WARNING: sysctl ${setting%%=*} is not available on this kernel.${NC}" >&2
         fi
