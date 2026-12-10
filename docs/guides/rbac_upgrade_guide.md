@@ -67,6 +67,7 @@ Once a release with RBAC is deployed, users get the access of their role. Prepar
 | `workloads-android` | `cf-instance-template-x86-delete`, `cf-instance-template-arm64-delete`, `aaos-builder-runtime-image-delete`, `abfs-builder-runtime-image-delete`, `cf-instance-template-x86-update-ssh-keys`, `cf-instance-template-arm64-update-ssh-keys` |
 | `remotive-topology` | `remotive-instance-template-delete`, `remotive-builder-image` |
 | `abfs-data` | `abfs-license-import`, `abfs-license-clear`, `abfs-spanner-backup-schedule-manage` |
+| `openbsw` | `openbsw-builder-image`, `openbsw-delete-mtkc-testbench` |
 | `cloud-workstations` | `cws-create-config`, `cws-update-config`, `cws-delete-config`, `cws-admin-create-workstation`, `cws-admin-delete-workstation`, `cws-admin-get-workstation`, `cws-admin-list-workstations`, `cws-admin-add-workstation-users`, `cws-admin-remove-workstation-users` |
 
 Every other exposed template requires `developer`. The catalog is the source of truth: `requiredRole` in `horizon catalog get --output json`, and the Admin badge on the template card in the Developer Portal.
