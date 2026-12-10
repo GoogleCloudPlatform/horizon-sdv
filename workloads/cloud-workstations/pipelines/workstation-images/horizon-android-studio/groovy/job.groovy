@@ -17,7 +17,7 @@ pipelineJob('Cloud-Workstations/Workstation-Images/Horizon Android Studio') {
     <br/><h3 style="margin-bottom: 10px;">Workstation Image Builder</h3>
     <p>This job builds the Horizon Android Studio image used in Cloud Workstations. It is a thin child of the <code>horizon-desktop</code> base image.</p>
     <h4 style="margin-bottom: 10px;">Image Configuration</h4>
-    <p>Adds Android Studio, the Android command-line tools/SDK/emulator, and Android-specific desktop integration on top of the inherited KDE Plasma desktop streamed by Selkies, Google Chrome, systemd, Gemini CLI, Python ADK, and <code>gemini-mcp-agent</code> already baked into <code>horizon-desktop</code>. Consumes the published <code>horizon-desktop</code> image via the <code>BASE_IMAGE</code> parameter. Remote access is the inherited Selkies stream. Guacamole, RDP and the legacy noVNC/TigerVNC stack are removed.</p>
+    <p>Adds Android Studio, the Android command-line tools/SDK/emulator, and Android-specific desktop integration on top of the inherited XFCE desktop streamed by Selkies, Google Chrome, systemd, Gemini CLI, Python ADK, and <code>gemini-mcp-agent</code> already baked into <code>horizon-desktop</code>. Consumes the published <code>horizon-desktop</code> image via the <code>BASE_IMAGE</code> parameter. Remote access is the inherited Selkies stream. Guacamole, RDP and the legacy noVNC/TigerVNC stack are removed.</p>
     <h4 style="margin-bottom: 10px;">Pushing Changes to the Registry</h4>
     <p>To push changes to the registry, set the parameter <code>NO_PUSH=false</code>.</p>
     <p>The image will be pushed to <code>${CLOUD_REGION}-docker.pkg.dev/${CLOUD_PROJECT}/${CLOUD_WS_HORIZON_ANDROID_STUDIO_IMAGE_NAME}</code></p>

@@ -19,7 +19,7 @@
 # Horizon desktop base image.
 # Bootable X11 desktop on Xtigervnc, streamed to the browser by Selkies behind
 # the preflight nginx, consuming horizon-preflight via BASE_IMAGE
-# (COPY --from=preflight-provider /export/ /). The desktop is KDE Plasma.
+# (COPY --from=preflight-provider /export/ /). The desktop is XFCE4.
 # Upstream reference: sce-taid/cloud-workstations-custom-image-examples examples/images/gnome
 
 ARG GCP_REGION=us-central1
@@ -161,6 +161,51 @@ RUN set -eux; \
     rm -rf /tmp/verify /tmp/needed.txt
 
 ###############################################################
+# Stage: gtk3-builder (GTK 3.24.52, X11 + Wayland ABI, runtime X11, prefix /opt/gtk3)
+###############################################################
+FROM ${GCP_REGION}-docker.pkg.dev/cloud-workstations-images/predefined/base:${CWS_BASE_IMAGE_TAG} AS gtk3-builder
+ARG DEBIAN_FRONTEND=noninteractive
+ARG APT_OPTS="-y --no-install-recommends"
+ARG GTK_VERSION=3.24.52
+# https://download.gnome.org/sources/gtk/3.24/gtk-3.24.52.sha256sum
+ARG GTK_TARBALL_SHA256=80931fa472a77b9a164f6740e3c0b444fac6770054632d35a7ff9d679e5e7b9f
+# libwayland-dev is required so gdk_wayland_display_get_type exists in libgtk-3; Ubuntu
+# XFCE links libxfce4ui against that symbol even on pure X11 sessions.
+ARG GTK_BUILD_PKGS="binutils build-essential ca-certificates curl gettext libatk-bridge2.0-dev libatk1.0-dev libcairo2-dev libepoxy-dev libfontconfig-dev libfribidi-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libharfbuzz-dev libpango1.0-dev libpixman-1-dev libpng-dev libthai-dev libtiff-dev libwayland-dev wayland-protocols libx11-dev libxcomposite-dev libxcursor-dev libxdamage-dev libxext-dev libxfixes-dev libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev libxtst-dev meson ninja-build pkg-config python3-dev"
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install ${APT_OPTS} ${GTK_BUILD_PKGS}; \
+    rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    url="https://download.gnome.org/sources/gtk/3.24/gtk-${GTK_VERSION}.tar.xz"; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/gtk.tar.xz "${url}"; \
+    echo "${GTK_TARBALL_SHA256}  /tmp/gtk.tar.xz" | sha256sum -c -; \
+    mkdir /tmp/gtk-src; \
+    tar -xJf /tmp/gtk.tar.xz -C /tmp/gtk-src --strip-components=1; \
+    meson setup /tmp/gtk-build /tmp/gtk-src \
+      --prefix=/opt/gtk3 \
+      --libdir=lib/x86_64-linux-gnu \
+      --buildtype=release \
+      --strip \
+      -Dx11_backend=true \
+      -Dwayland_backend=true \
+      -Dbroadway_backend=false \
+      -Ddemos=false \
+      -Dexamples=false \
+      -Dtests=false \
+      -Dinstalled_tests=false \
+      -Dgtk_doc=false \
+      -Dintrospection=false \
+      -Dman=false; \
+    ninja -C /tmp/gtk-build; \
+    ninja -C /tmp/gtk-build install; \
+    test -f /opt/gtk3/lib/x86_64-linux-gnu/libgtk-3.so.0; \
+    rm -rf /opt/gtk3/include /opt/gtk3/lib/x86_64-linux-gnu/pkgconfig /opt/gtk3/share/aclocal; \
+    rm -rf /tmp/gtk.tar.xz /tmp/gtk-src /tmp/gtk-build
+
+###############################################################
 # Stage: Main System
 ###############################################################
 FROM ${GCP_REGION}-docker.pkg.dev/cloud-workstations-images/predefined/base:${CWS_BASE_IMAGE_TAG}
@@ -188,11 +233,11 @@ ARG BASE_PKGS="apt-transport-artifact-registry curl dbus-user-session dbus-x11 g
 # (xrandr, cvt, xdotool, GBM, pixman, xkbcommon).
 ARG DISPLAY_PKGS="libegl-mesa0 libegl1 libgbm1 libgl1-mesa-dri libglx-mesa0 libpixman-1-0 libxkbcommon0 python3-venv tigervnc-standalone-server x11-utils x11-xserver-utils xcvt xdotool"
 # gnome-terminal is the terminal (06_terminal_profile.sh).
-ARG GUI_PKGS="adwaita-icon-theme at-spi2-core dconf-cli fonts-dejavu fonts-liberation fonts-noto-color-emoji fonts-ubuntu gnome-terminal xdg-utils"
+ARG GUI_PKGS="adwaita-icon-theme at-spi2-core dconf-cli fonts-dejavu fonts-liberation fonts-noto-color-emoji fonts-ubuntu gnome-terminal librsvg2-common xdg-utils"
 ARG CHROME_PKGS="google-chrome-stable"
-# KDE Plasma 5.27 on X11. Installed without recommends, so sddm, plasma-welcome,
-# powerdevil, kscreen and discover stay out.
-ARG DESKTOP_PKGS="kde-plasma-desktop kwin-x11 plasma-workspace polkit-kde-agent-1 dolphin kio-extras systemsettings kde-cli-tools breeze"
+# XFCE4 on X11. Avoids the libavcodec60/libx264/libx265 dependency chain.
+# Installed without recommends.
+ARG DESKTOP_PKGS="xfce4 xfce4-terminal thunar xfce4-goodies greybird-gtk-theme elementary-xfce-icon-theme"
 ARG ADK_PKGS="pipx python3-venv"
 # Horizon gemini-mcp-agent runtime deps (Ubuntu Noble packages).
 ARG HORIZON_PKGS="python3-requests python3-dotenv"
@@ -232,11 +277,25 @@ RUN INSTALL_PKGS="$BASE_PKGS $DISPLAY_PKGS $GUI_PKGS $CHROME_PKGS $HORIZON_PKGS 
     apt-get install ${APT_OPTS} ${DPKG_OPTS} $INSTALL_PKGS && \
     dpkg-divert --add --rename --divert /usr/bin/google-chrome-stable.real /usr/bin/google-chrome-stable && \
     apt-get remove -y --purge cloud-init && \
-    rm -f /etc/xdg/autostart/update-notifier.desktop /etc/xdg/autostart/kaccess.desktop && \
+    rm -f /etc/xdg/autostart/update-notifier.desktop && \
     rm -rf /usr/lib/update-notifier/ && \
     apt-get autoremove -y && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
+
+# Source-built GTK 3.24.52 (see gtk3-builder). 00-gtk3.conf sorts before distro multilib paths.
+COPY --from=gtk3-builder /opt/gtk3 /opt/gtk3
+RUN set -eu; \
+    printf '%s\n' /opt/gtk3/lib/x86_64-linux-gnu > /etc/ld.so.conf.d/00-gtk3.conf; \
+    ldconfig; \
+    for lib in libgtk-3.so.0 libgdk-3.so.0; do \
+      resolved="$(ldconfig -p | awk -v lib="${lib}" '$1 == lib {print $NF; exit}')"; \
+      case "${resolved}" in /opt/gtk3/*) ;; *) \
+        echo "${lib} did not resolve under /opt/gtk3: ${resolved}" >&2; exit 1 ;; \
+      esac; \
+    done; \
+    ldd /usr/bin/xfwm4 | grep -q 'libgtk-3.so.0 => /opt/gtk3/'; \
+    ldd /usr/bin/xfwm4 | grep -q 'libgdk-3.so.0 => /opt/gtk3/'
 
 # Selkies in its own venv so its pinned pixelflux/pcmflux never touch system Python.
 # Hashed requirements are the full dependency set minus pixelflux, which comes from
@@ -283,6 +342,7 @@ ENV HORIZON_MCP_LIB="/usr/local/lib/horizon-mcp" \
 RUN printf '%s\n' \
       "DISPLAY=:1" \
       "XDG_RUNTIME_DIR=/run/user/1000" \
+      "GDK_BACKEND=x11" \
       "NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES}" \
       > /etc/horizon-desktop.env && \
     chmod 644 /etc/horizon-desktop.env
@@ -332,9 +392,16 @@ RUN if [ "$INSTALL_HORIZON_CLI" = "true" ]; then \
 # Fail the build, not the boot, when the display stack or the desktop is incomplete.
 RUN set -eu; \
     for bin in Xtigervnc xdpyinfo xrandr xset xdotool cvt dbus-run-session gnome-keyring-daemon gnome-terminal nginx nft selkies \
-      startplasma-x11 plasmashell kwin_x11 ksmserver dolphin; do \
+      startxfce4 xfce4-session xfwm4 xfdesktop thunar; do \
       command -v "${bin}" >/dev/null || { echo "Missing binary: ${bin}" >&2; exit 1; }; \
     done; \
+    for lib in libgtk-3.so.0 libgdk-3.so.0; do \
+      resolved="$(ldconfig -p | awk -v lib="${lib}" '$1 == lib {print $NF; exit}')"; \
+      case "${resolved}" in /opt/gtk3/*) ;; *) echo "${lib} not from /opt/gtk3" >&2; exit 1 ;; esac; \
+    done; \
+    if dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' | grep -qE '^.i +(libavcodec|libx264|libx265)'; then \
+      echo "GPL codec package present in runtime image" >&2; exit 1; \
+    fi; \
     test -x /usr/local/bin/google-chrome-stable; \
     test -x /usr/bin/google-chrome-stable; \
     test -x /usr/bin/google-chrome-stable.real; \

@@ -18,7 +18,7 @@ Horizon integrates two **separate** Google Antigravity products into workstation
 
 | Product | Version line | Purpose | Images |
 |---------|--------------|---------|--------|
-| **Antigravity 2.0 Agent** (desktop) | 2.x | GUI agent via the KDE application menu | `horizon-desktop` base (inherited by `horizon-android-studio` and `horizon-asfp`) |
+| **Antigravity 2.0 Agent** (desktop) | 2.x | GUI agent via the XFCE application menu | `horizon-desktop` base (inherited by `horizon-android-studio` and `horizon-asfp`) |
 | **Antigravity CLI (`agy`)** | 1.x | Terminal agent | `horizon-code-oss` (required) |
 
 Antigravity IDE is **not** installed. Gemini Code Assist on workstation images is **unchanged** by Antigravity tooling.
@@ -48,8 +48,8 @@ Scripts run at **image build time** (root). **OAuth / first sign-in** happen at 
 | Jenkins image job | Agent (desktop) | CLI (`agy`) | Launch desktop |
 |-------------------|-----------------|-------------|----------------|
 | Horizon Desktop (base) | Yes (source of the install) | Yes (bundled with the agent) | N/A (base image only) |
-| Horizon Android Studio | Yes (inherited from `horizon-desktop`) | Yes (bundled with the agent) | KDE application menu → Antigravity 2.0 |
-| Horizon Android Studio for Platform (ASfP) | Yes (inherited from `horizon-desktop`) | Yes (bundled with the agent) | KDE application menu → Antigravity 2.0 |
+| Horizon Android Studio | Yes (inherited from `horizon-desktop`) | Yes (bundled with the agent) | XFCE application menu → Antigravity 2.0 |
+| Horizon Android Studio for Platform (ASfP) | Yes (inherited from `horizon-desktop`) | Yes (bundled with the agent) | XFCE application menu → Antigravity 2.0 |
 | Horizon Code OSS | No | Yes | N/A (terminal: `agy`) |
 
 **Note:** `agy` still appears on desktop workstations (e.g. `/usr/bin/agy`) from Google’s CLI installer. It is installed by default. That is independent of `install-antigravity-cli.sh`, which installs to `/usr/local/bin/agy`.
@@ -85,7 +85,7 @@ When changing either the CLI or the Agent version, you **must** supply all three
 
 ### Desktop Agent (AS / ASfP)
 
-1. Open the workstation in the browser (the KDE desktop streamed by Selkies).
+1. Open the workstation in the browser (the XFCE desktop streamed by Selkies).
 2. Launch **Antigravity 2.0** from the app menu (no autostart).
 3. Complete Google sign-in in Chrome when prompted.
 
@@ -157,7 +157,7 @@ agy --version
 Sign-in opens a browser and redirects to `antigravity://oauth-success`. Chrome must be reachable via `/usr/local/bin/google-chrome-stable` on `horizon-desktop` (wrapper after the package divert). The Agent installer registers `MimeType=x-scheme-handler/antigravity;` in `antigravity.desktop`. Without those, the Agent stays on "Awaiting Authentication..." or the desktop reports no app for the URI. Fixed under TAA-2017.
 
 ### GNOME Keyring unlock can block Antigravity token storage (TAA-2017)
-The Agent stores OAuth tokens via Secret Service. The desktop session starts without PAM, so nothing unlocks the login keyring at login. `setup_keyring()` in `horizon-desktop` (`keyring_setup.sh`) unlocks the session `gnome-keyring-daemon` (blank password) before Plasma starts, without starting a second conflicting daemon. KWallet is disabled, so gnome-keyring is the only Secret Service. Fixed under TAA-2017.
+The Agent stores OAuth tokens via Secret Service. The desktop session starts without PAM, so nothing unlocks the login keyring at login. `setup_keyring()` in `horizon-desktop` (`keyring_setup.sh`) unlocks the session `gnome-keyring-daemon` (blank password) before the XFCE session starts, without starting a second conflicting daemon. gnome-keyring is the only Secret Service. Fixed under TAA-2017.
 
 ### Antigravity Desktop App v2.0 fails to reopen after being closed, requires force termination
 - **What is expected:** Antigravity should close completely when dismissed. When the Antigravity icon is clicked, it should reopen without any issues.

@@ -16,8 +16,8 @@
 # limitations under the License.
 
 # Desktop session entrypoint (horizon-session.service, runs as the workstation
-# user). Starts a KDE Plasma 5.27 session on X11 with kwin_x11 (compositing off).
-# KWallet is disabled in favour of gnome-keyring (see /etc/xdg/kwalletrc).
+# user). Starts an XFCE 4 session on X11 under TigerVNC (compositing off, see xfwm4.xml).
+# gnome-keyring provides Secret Service (see keyring_setup.sh).
 
 set -euo pipefail
 
@@ -28,13 +28,10 @@ source /google/scripts/desktop_utils.sh
 # shellcheck source=/dev/null
 source /google/scripts/keyring_setup.sh
 
-# Read by log_event in common.sh.
 # shellcheck disable=SC2034
 SERVICE="horizon-session"
 
 setup_environment() {
-  # No PAM login runs for this unit, so pick up the system locale here.
-  # gnome-terminal refuses to start without a UTF-8 locale.
   if [[ -r /etc/default/locale ]]; then
     set -a
     # shellcheck source=/dev/null
@@ -48,7 +45,6 @@ setup_environment() {
   export XDG_SESSION_TYPE=x11
   unset WAYLAND_DISPLAY
 
-  # Conditionally force software rendering if no GPU is detected
   if [[ "${WORKSTATION_GPU_ENABLED}" == "false" ]]; then
     log "No GPU detected. Forcing software rendering (LLVMpipe)."
     export LIBGL_ALWAYS_SOFTWARE=1
@@ -63,34 +59,30 @@ disable_blanking() {
   xset s off s noblank -dpms 2>/dev/null || log "warning: could not disable X screen blanking"
 }
 
-# Second stage, inside the session bus: unlock the keyring first so autostart
-# applications never see a locked Secret Service, then hand over to Plasma.
 start_in_session_bus() {
   setup_keyring || log "error: keyring initialization failed before desktop startup"
 
-  log_event SERVICE_READY "Starting KDE desktop" INFO
-  export XDG_CURRENT_DESKTOP="KDE"
-  export XDG_SESSION_DESKTOP="KDE"
-  export DESKTOP_SESSION="plasma"
-  export KDE_FULL_SESSION="true"
-  export KDE_SESSION_VERSION="5"
-  exec startplasma-x11
+  log_event SERVICE_READY "Starting XFCE desktop" INFO
+  export XDG_CURRENT_DESKTOP="XFCE"
+  export XDG_SESSION_DESKTOP="xfce"
+  export DESKTOP_SESSION="xfce"
+  exec startxfce4
 }
 
 main() {
   if [[ "${1:-}" == "--in-session-bus" ]]; then
     start_in_session_bus
-    log "error: startplasma-x11 returned."
+    log "error: startxfce4 returned."
     exit 1
   fi
 
-  log_event SERVICE_STARTING "Starting KDE desktop session" INFO
+  log_event SERVICE_STARTING "Starting XFCE desktop session" INFO
   setup_environment
   wait_for_display 60
   disable_blanking
 
   # The unit runs without PAM, so there is no logind user bus; every session
-  # start gets its own bus, which Plasma needs.
+  # start gets its own bus, which XFCE needs.
   exec dbus-run-session -- "${BASH_SOURCE[0]}" --in-session-bus
 }
 
