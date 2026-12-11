@@ -31,6 +31,8 @@ localRepoMountPath: /workspace-local
 defaults:
   # Official linux/amd64 release. The build refuses any other remote URL and refuses the
   # archive when its SHA-256 does not match dockerCredentialsSha256. Not a workflow parameter.
+  # When you change this URL, also update dockerCredentialsSha256 below to the SHA-256 of the
+  # new archive (sha256sum <archive>). Otherwise the build fails at the checksum step.
   dockerCredentialsUrl: https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v2.1.29/docker-credential-gcr_linux_amd64-2.1.29.tar.gz
   dockerCredentialsSha256: 9e676f2233b93e763276101dd8530e634aebf5d31d5581f64e7ffa978aefa0d8
 
@@ -39,6 +41,8 @@ spec:
   # Official docker-credential-gcr linux/amd64 release archive, file://, or an absolute path.
   # A remote URL must stay under github.com/GoogleCloudPlatform/docker-credential-gcr releases.
   # Leave empty to use defaults.dockerCredentialsUrl. Submitters cannot override this.
+  # If you set this, also set dockerCredentialsSha256 below to the SHA-256 of the new archive
+  # (sha256sum <archive>). An empty digest falls back to the default one and the build fails.
   dockerCredentialsUrl: ""
   # SHA-256 of the release archive. Required when the URL is remote. Leave empty to use
   # defaults.dockerCredentialsSha256. Update this together with a new release URL.
