@@ -157,9 +157,21 @@ variable "images" {
   }))
 }
 variable "enable_network_policies" {
-  description = "Enable network policies for all workloads. When disabled, all network policies will be removed. Default is enabled."
+  description = "Enable network policies for all workloads. When disabled, they are removed, except policies that close an access gap, such as the one that limits the Module Manager API to the Developer Portal. Default is enabled."
   type        = bool
   default     = true
+}
+
+variable "enable_role_checks" {
+  description = "Enforce Horizon API and Module Manager role checks for the main environment and every sub-environment. When disabled, every signed-in user can make every call; the token and audience checks stay on. Default is enabled. The next major Horizon release removes the option to disable them."
+  type        = bool
+  default     = true
+}
+
+variable "keycloak_create_default_users" {
+  description = "Create one Keycloak user per Horizon role (admin, developer, viewer) in the horizon realm of the main environment and every sub-environment, each with a temporary password. Default is disabled."
+  type        = bool
+  default     = false
 }
 
 variable "use_static_dns_a_records" {

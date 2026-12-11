@@ -133,7 +133,7 @@ Before you attempt to enable the ABFS modules, ensure `workloads-common` and `wo
    kubectl get application -n argocd | grep abfs-client-ubuntu
    kubectl get containernodepool abfs-build-node-pool-ubuntu -n abfs-client-module-ubuntu-overview
    ```
-5. **Check the ABFS workflows are visible**: `abfs-license-import`, `abfs-license-clear`, `abfs-uploader-config-select`, `abfs-spanner-backup-schedule` on the `abfs-data` page, `aaos-builder-abfs` and `abfs-builder-runtime-image` on `workloads-android`.
+5. **Check the ABFS workflows are visible**: `abfs-license-import`, `abfs-license-clear`, `abfs-uploader-config-select`, `abfs-spanner-backup-schedule`, `abfs-spanner-backup-schedule-manage` on the `abfs-data` page, `aaos-builder-abfs` and `abfs-builder-runtime-image` on `workloads-android`.
 
 Seeding starts as soon as the uploaders are Ready, for the row that is active in the uploader table (default `Android17_r1`, see [Seed Spanner](#seed)). Seeding time depends on what was seeded before (see [Seed Spanner](#seed)); builds for that revision work only after seeding completed.
 
@@ -271,7 +271,7 @@ Procedure:
 
 ### Spanner backup schedules <a name="backup"></a>
 
-Portal → `abfs-data` → `abfs-spanner-backup-schedule`: `backupScheduleAction` `DETAILS` (list), `CREATE` / `UPDATE` (`backupScheduleId`, `cron` default `0 23 * * *`, `retentionDuration` default 604800 s) or `DELETE` (`confirm=yes`). Schedules are created against database `abfs` on instance `abfs`.
+Portal → `abfs-data` → `abfs-spanner-backup-schedule` lists schedules (`backupScheduleId` empty lists every schedule). `abfs-spanner-backup-schedule-manage` creates or updates one (`backupScheduleAction` `CREATE` / `UPDATE`, `backupScheduleId`, `cron` default `0 23 * * *`, `retentionDuration` default 604800 s) or deletes one (`DELETE`, `confirm=yes`). Schedules are created against database `abfs` on instance `abfs`.
 
 ### Disable ABFS <a name="disable"></a>
 

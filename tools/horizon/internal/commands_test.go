@@ -358,12 +358,12 @@ func TestPrintHelpers(t *testing.T) {
 		t.Fatalf("empty catalog = %q", out)
 	}
 	out = captureStdout(t, func() {
-		err := printCatalogText([]byte(`{"entries":[{"module":"mod","templateName":"tmpl","namespace":"ns","parameters":[{"name":"image","default":"latest","description":"which image"}]}]}`))
+		err := printCatalogText([]byte(`{"entries":[{"module":"mod","templateName":"tmpl","namespace":"ns","requiredRole":"admin","requiredRoleReason":"Deletes shared state.","submitWarning":"Do not run two at once.","parameters":[{"name":"image","default":"latest","description":"which image"}]}]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
 	})
-	for _, part := range []string{"Catalog (1 entry)", "mod / tmpl", "namespace: ns", `image (default: "latest")`, "which image"} {
+	for _, part := range []string{"Catalog (1 entry)", "mod / tmpl", "namespace: ns", "required role: admin (Deletes shared state.)", "submit warning: Do not run two at once.", `image (default: "latest")`, "which image"} {
 		if !strings.Contains(out, part) {
 			t.Fatalf("missing %q in %q", part, out)
 		}
@@ -447,6 +447,36 @@ func TestCmdCatalogAndAbort(t *testing.T) {
 	}
 	if posts.Load() != 1 {
 		t.Fatalf("posts = %d", posts.Load())
+	}
+
+	forbidden, _ := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"forbidden","reason":"Admins can abort any workflow."}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"phase":"Running"}`))
+	}))
+	err := CmdAbortWorkflowName(forbidden, "another-users-workflow")
+	if err == nil || !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), "Admins can abort any workflow.") {
+		t.Fatalf("abort 403 error = %v", err)
+	}
+
+	var finished atomic.Bool
+	racing, _ := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			finished.Store(true)
+			http.Error(w, "workflow is not running", http.StatusConflict)
+			return
+		}
+		if finished.Load() {
+			_, _ = w.Write([]byte(`{"phase":"Succeeded"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"phase":"Running"}`))
+	}))
+	if err := CmdAbortWorkflowName(racing, "finishes-during-abort"); err != nil {
+		t.Fatalf("abort of a run that finished during the call = %v, want nil", err)
 	}
 }
 

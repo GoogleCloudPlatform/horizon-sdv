@@ -329,6 +329,8 @@ There are two ways to sign in:
 - **Device flow** (`--device`) is for people. The CLI prints a URL, and you open it in a browser and sign in with your Horizon user. It uses the public `horizon-api` client.
 - **Client credentials** (`--client-credentials`, or automatically when `KEYCLOAK_CLIENT_SECRET` is set) is for CI and other automation. It uses the confidential `horizon-api-ci` client and needs no browser.
 
+Horizon API enforces every role check; the CLI adds no role check of its own. When Horizon API refuses a call with HTTP 403, the CLI prints the reason, the required role and your current role to standard error and exits non-zero.
+
 ## Command reference
 
 The `workflow`, `catalog`, `auth`, `artifacts` and `api` commands accept `--domain HOST` and `--api URL` to target a cluster other than the configured one (`config`, `history` and `version` don't take them). `horizon ci ...` is an alias for `horizon workflow ...`, kept for existing pipelines.
@@ -347,6 +349,7 @@ Prints the CLI version and build date. Add `--output json` for machine-readable 
 |---|---|
 | `auth login` | Signs in and caches the token. Use `--device` for the browser-based device flow, or `--client-credentials` for a confidential client. `--write-config` saves the domain and Keycloak settings to `config.yaml`. `--open-browser` and `--no-browser` control whether the CLI opens the sign-in URL for you. |
 | `auth refresh` | Exchanges the cached refresh token for a new access token, without signing in again. Normally you don't need this, because other commands refresh automatically. |
+| `auth status` | Calls `GET /v1/me` and prints your role, whether role checks are enabled, and which capabilities are allowed or denied. Add `--output json` (or `-j`) for JSON. |
 | `auth whoami` | Prints the user and expiry from the current token, then calls the catalog to prove the API accepts it. `Horizon API catalog: OK` means you're ready to go. |
 | `auth logout` | Deletes the cached token file. |
 
@@ -399,7 +402,7 @@ The lists include runs from every source (portal, API and CLI) that carry a `sub
 
 ### `horizon workflow abort` and `delete`
 
-`abort` stops a running workflow. If the workflow has already finished, it does nothing and exits successfully, so it's safe to call at the end of a CI job.
+`abort` stops a running workflow. If the workflow has already finished, it does nothing and exits successfully, so it's safe to call at the end of a CI job. If the server refuses the abort, for example because the run isn't yours and you aren't an admin, the command prints the reason and exits with an error.
 
 `delete` removes a finished workflow from the cluster. The server waits until the workflow and its finalizers are gone, which can take several minutes.
 

@@ -14,7 +14,16 @@
 
 config:
   name: Horizon SDV
+  # Enable platform NetworkPolicies. Security-boundary policies (allow-module-manager-ingress,
+  # allow-webhook-ingress) remain applied even when this is false.
   enableNetworkPolicies: true
+  # Horizon API and Module Manager role checks. Off: every signed-in user can make every call.
+  # Horizon API always checks the token signature and audience, whatever this is set to.
+  # Overridden by Terraform via root GitOps (sdv_enable_role_checks).
+  roleChecks: true
+  # Create one Keycloak user per Horizon role from the keycloak-default-users-b64 secret.
+  # Overridden by Terraform via root GitOps (sdv_keycloak_create_default_users).
+  keycloakDefaultUsers: false
   isSubEnvironment: false
   namespacePrefix: ""
   projectID: ""
@@ -76,8 +85,6 @@ config:
     keycloakHttpPathPrefix: "/auth"
     # OAuth public client id (Keycloak client + config.js).
     keycloakClientId: "horizon-dev-portal"
-    # Confidential client for the Go proxy (token exchange to Horizon API); must exist in Keycloak.
-    horizonApiCiClientId: "horizon-api-ci"
     # Optional in-cluster service URLs (empty = defaults from namespace prefix + standard Service names).
     horizonApiInternalBaseUrl: ""
     moduleManagerInternalBaseUrl: ""

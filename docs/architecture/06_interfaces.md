@@ -20,6 +20,7 @@ This page is a reference for the interfaces between the module components: the H
 
 - [Horizon API endpoints](#horizon-api-endpoints)
 - [Module Manager endpoints](#module-manager-endpoints)
+- [Write audit logs](#write-audit-logs)
 - [Soft-feature contract](#soft-feature-contract)
 - [Module-specific MODULE_CONFIG](#module-specific-module_config)
 
@@ -27,39 +28,102 @@ This page is a reference for the interfaces between the module components: the H
 
 The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every `/v1` call needs a Keycloak bearer token for the `horizon` realm. The Swagger page (`/swagger`) and the OpenAPI document (`/openapi.json`) don't.
 
-| Method and path | Purpose |
-|---|---|
-| `GET /v1/catalog` | Exposed templates of enabled modules, with their parameters. |
-| `POST /v1/modules/{module}/workflowTemplates/{template}/submit` | Start a run. Body: `{"parameters": {"<name>": "<value>"}}`. Returns `202` once the event is dispatched to Argo Events. |
-| `GET /v1/workflows/running` | Runs in progress. `limit` defaults to 50, maximum 500. |
-| `GET /v1/workflows/history` | Finished runs. Takes `limit`, `continue` and filters such as `phase`; `continue` can't be combined with filters. |
-| `GET /v1/workflows/{workflowName}` | Detail of one run, including archived log and artifact locations. |
-| `GET /v1/workflows/{workflowName}/log` | Log stream as newline-delimited JSON. Takes `follow` (default `true`), `container` (default `main`) and `podName`. |
-| `GET /v1/workflows/{workflowName}/downloadArtifact/{artifactName}` | Signed URL for an artifact (`durationSeconds`, default 600), or the bytes with `inline=true`. `nodeId` or `templateName` choose between steps that produced the same name. |
-| `POST /v1/workflows/{workflowName}/abort` | Stop a running workflow. |
-| `DELETE /v1/workflows/{workflowName}` | Delete a finished run. Argo Workflows garbage-collects its artifacts in GCS. The call waits until the workflow's finalizers are gone. |
-| `GET /v1/artifacts/buckets` | The GCS buckets reachable through the API: the static `ARTIFACTS_ALLOWED_BUCKETS` allowlist plus `GCSBucket` resources, filtered by bucket-name rules and an optional project-id prefix. |
-| `GET /v1/artifacts/buckets/{bucket}/objects` | Objects in a bucket by name. Takes `prefix`, `pageToken` and `limit` (1–1000). Proxied in-cluster to the storage-gcs module. |
+| Method and path | Minimum role | Purpose |
+|---|---|---|
+| `GET /v1/me` | viewer | The caller's name, role and capabilities. |
+| `GET /v1/catalog` | viewer | Exposed templates of enabled modules, with their parameters, `requiredRole`, `requiredRoleReason` when the template sets one, and `submitWarning` when the template sets `horizon-sdv.io/submit-warning`. |
+| `POST /v1/modules/{module}/workflowTemplates/{template}/submit` | developer, and the template's required role | Start a run. Body: `{"parameters": {"<name>": "<value>"}}`. Returns `202` once the event is dispatched to Argo Events. |
+| `GET /v1/workflows/running` | viewer | Runs in progress. `limit` defaults to 50, maximum 500. |
+| `GET /v1/workflows/history` | viewer | Finished runs. Takes `limit`, `continue` and filters such as `phase`; `continue` can't be combined with filters. |
+| `GET /v1/workflows/{workflowName}` | viewer | Detail of one run, including archived log and artifact locations. |
+| `GET /v1/workflows/{workflowName}/log` | viewer | Log stream as newline-delimited JSON. Takes `follow` (default `true`), `container` (default `main`) and `podName`. |
+| `GET /v1/workflows/{workflowName}/downloadArtifact/{artifactName}` | viewer | Signed URL for an artifact (`durationSeconds`, default 600), or the bytes with `inline=true`. `nodeId` or `templateName` choose between steps that produced the same name. |
+| `POST /v1/workflows/{workflowName}/abort` | developer for your own run, admin for any other | Stop a running workflow. |
+| `DELETE /v1/workflows/{workflowName}` | admin | Delete a finished run. Argo Workflows garbage-collects its artifacts in GCS. The call waits until the workflow's finalizers are gone. |
+| `GET /v1/artifacts/buckets` | viewer | The GCS buckets reachable through the API: the static `ARTIFACTS_ALLOWED_BUCKETS` allowlist plus `GCSBucket` resources, filtered by bucket-name rules and an optional project-id prefix. |
+| `GET /v1/artifacts/buckets/{bucket}/objects` | viewer | Objects in a bucket by name. Takes `prefix`, `pageToken` and `limit` (1–1000). Proxied in-cluster to the storage-gcs module. |
+
+The minimum roles apply when role checks are on, which is the default. `sdv_enable_role_checks` in `terraform.tfvars` controls them, see [Role Checks](../deployment_guide.md#role-checks) in the deployment guide; Terraform passes it to GitOps as `config.roleChecks`. Setting it to `false` turns them off, and then every signed-in caller can make every call. That option is deprecated and is removed in the next major Horizon release. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
+
+Submit has a further minimum, per template. `GET /v1/catalog` returns it as `requiredRole` (default `developer`) and as `requiredRoleReason` when the template sets one. The values come from the WorkflowTemplate annotations `horizon-sdv.io/required-role` and `horizon-sdv.io/required-role-reason`, read when the catalog is rebuilt. See [Who may submit an exposed template](05_creating-modules.md#2-who-may-submit-an-exposed-template). With role checks on, submit needs `developer` and then that role. A caller below it gets the 403 body below, with `requiredRole` set to the template's role and `reason` set to the annotation. A role that is not in the role order (`roles` on `GET /v1/me`) refuses every caller. With role checks off, the template role is not applied. The same catalog entry returns `submitWarning` when the template sets `horizon-sdv.io/submit-warning`; the Developer Portal shows that text above the submit form.
+
+A caller below the minimum role gets `403` with this body, which the portal and the CLI show as it is:
+
+```json
+{
+  "error": "forbidden",
+  "requiredRole": "admin",
+  "currentRole": "developer",
+  "reason": "Deleting removes the workflow record and its logs for everyone, including workflows you started."
+}
+```
+
+Abort also depends on who owns the run. A run is yours when its `owner` is your token subject, and a developer can abort only their own runs. Every other run needs `admin`: another user's run, a run with no recorded owner, a run that a service account submitted in your name, and a run submitted before Horizon API took the owner from the token.
+
+`GET /v1/me` returns the caller's `name`, `subject`, `role`, the role order (`roles`), whether role checks are on (`roleChecks`), and `capabilities`. Each capability is a row of the permission matrix with its `requiredRole` and whether the caller is `allowed`. The portal's **Your access** panel and the CLI read this list, so they show the same decisions that the endpoints enforce. The answer is computed from the token alone, with no call to Keycloak, Kubernetes or Module Manager.
 
 Submissions record where they came from in the `horizon-sdv.io/submitted-from` label on the workflow. Set it with the `X-Horizon-Submitted-From` header: `api` (the default), `developer-portal`, `horizon-cli`, or `custom` together with your integration ID in `X-Horizon-Submitted-From-Detail`. A `horizonSubmittedFrom` parameter in the body overrides the header. The **Workflows visibility** setting in the portal filters runs by this label.
 
+The submitter comes from the caller's verified access token, never from the request. Horizon API sets the `submittedBy` parameter to the token's `preferred_username`, and records the token subject (`sub`) as the workflow owner in the `horizon-sdv.io/submitted-by` annotation. Every sensor also stores the username in the `horizon-sdv.io/submitted-by-name` annotation; it is for display only and never decides access. A `submittedBy` parameter or `X-Horizon-Submitted-By` header sent by the client is ignored. The exception is a service account with the `horizon-api` client role `impersonate`: it may name a user in either of them, so a pipeline can attribute a run to a person, and the owner stays the service account. The running, history and detail responses return the owner as `owner`, and `startedBy` as the name to display: the `submitted-by-name` annotation, else the `submittedBy` parameter, else the owner.
+
+Horizon API hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets any pod in the Horizon API and Argo Events namespaces reach that webhook on port 12000, and it applies even when `config.enableNetworkPolicies` is false. The Argo Workflows server creates Workflows directly, without Horizon API's role checks or audit log, so only members of `administrators` can start, stop or delete runs there. Members of `developers` can sign in to it to view workflows, templates and logs.
+
 ## Module Manager endpoints
 
-Module Manager is internal to the cluster. The Developer Portal reaches it through its proxy under `/developer-portal/api/mm/`, forwarding the signed-in user's token.
+Module Manager is internal to the cluster. The Developer Portal reaches it through its proxy under `/developer-portal/api/mm/`, forwarding the signed-in user's token. A NetworkPolicy lets only the portal's pods reach the API; it applies even when `config.enableNetworkPolicies` is false.
 
-| Method and path | Purpose |
-|---|---|
-| `GET /modules` | All catalog modules with enabled state, dependencies and merged applications. |
-| `GET /modules/{idOrName}` | One module. |
-| `GET /modules/{idOrName}/status` | Argo CD sync and health of the module's Applications; the portal derives the status chip from it. |
-| `GET /modules/{idOrName}/overview` | The module's overview HTML, fetched from its overview Service. `404` if the catalog has no overview Service for the module. |
-| `POST /modules/{idOrName}/enable` | Enable, with hard dependencies first. An optional `targetRevision` in the body pins the module. `409` "platform teardown in progress" while the root Argo CD Application is being deleted. |
-| `DELETE /modules/{idOrName}/disable` | Disable. `409` with `hardDependents` if an enabled module requires it. |
-| `PUT /modules/{idOrName}/target-revision` | Pin an enabled module to a ref. Body: `{"targetRevision": "<ref>"}`. |
-| `DELETE /modules/{idOrName}/target-revision` | Reset the module to the platform branch. |
-| `GET` and `PUT /settings/workflows-visibility` | The **Workflows visibility** setting (`allowedSubmittedFrom`). |
+Every call needs a Keycloak access token for the `horizon` realm with `horizon-api` in `aud`, whether or not role checks are on. Unlike Horizon API, this includes the Swagger page (`/swagger`) and the OpenAPI document (`/openapi.json`). A missing or invalid token, an ID token, or a token for another client gets `401`.
+
+| Method and path | Minimum role | Purpose |
+|---|---|---|
+| `GET /modules` | viewer | All catalog modules with enabled state, dependencies and merged applications. |
+| `GET /modules/{idOrName}` | viewer | One module. |
+| `GET /modules/{idOrName}/status` | viewer | Argo CD sync and health of the module's Applications; the portal derives the status chip from it. |
+| `GET /modules/{idOrName}/overview` | viewer | The module's overview HTML, fetched from its overview Service. `404` if the catalog has no overview Service for the module. |
+| `POST /modules/{idOrName}/enable` | admin | Enable, with hard dependencies first. An optional `targetRevision` in the body pins the module. `409` "platform teardown in progress" while the root Argo CD Application is being deleted. |
+| `DELETE /modules/{idOrName}/disable` | admin | Disable. `409` with `hardDependents` if an enabled module requires it. |
+| `PUT /modules/{idOrName}/target-revision` | admin | Pin an enabled module to a ref. Body: `{"targetRevision": "<ref>"}`. |
+| `DELETE /modules/{idOrName}/target-revision` | admin | Reset the module to the platform branch. |
+| `GET /settings/workflows-visibility` | viewer | The **Workflows visibility** setting (`allowedSubmittedFrom`). |
+| `PUT /settings/workflows-visibility` | admin | Change the **Workflows visibility** setting. |
+
+The minimum roles apply when role checks are on, with the same `config.roleChecks` switch and role ranking as Horizon API; with them off, every signed-in caller can make every call. A caller below the minimum gets the same `403` body as from Horizon API, with a reason for the action: disabling, for example, says that it deletes the module's cloud resources for everyone. `GET /v1/me` lists these rules as the `platform.modules` and `platform.settings` capabilities.
+
+Module Manager reads Keycloak's discovery document in the background, so its controller runs while Keycloak is unavailable. Until it has read it, every call with a token gets `503` with a `Retry-After` header, not `401`, so the portal doesn't sign the user out.
 
 A module's applications are the catalog entry's `applications` list merged with child Argo CD Applications that carry the labels `horizon-sdv.io/module: <module>`, `horizon-sdv.io/app-role: child` and `horizon-sdv.io/expose: "true"`, and the annotation `horizon-sdv.io/portal-url`. See [Expose label](05_creating-modules.md#expose-label-catalog-and-portal-links).
+
+## Write audit logs
+
+Every write call to Horizon API and Module Manager emits one single-line JSON audit entry to container `stdout`, whether it succeeds, is refused (`401` or `403`), or fails (`4xx` or `5xx`). Read calls (`GET`) do not emit audit entries.
+
+| Service | `action` | `target` |
+|---|---|---|
+| `horizon-api` | `workflows.submit` | `<module>/<template>` |
+| `horizon-api` | `workflows.abort` | `<workflowName>` |
+| `horizon-api` | `workflows.delete` | `<workflowName>` |
+| `module-manager` | `modules.enable` | `<idOrName>` |
+| `module-manager` | `modules.disable` | `<idOrName>` |
+| `module-manager` | `modules.setTargetRevision` | `<idOrName>` |
+| `module-manager` | `modules.resetTargetRevision` | `<idOrName>` |
+| `module-manager` | `settings.update` | `workflows-visibility` |
+
+Each entry contains:
+
+- `audit` (`true`), `message`, `severity` (`INFO` for `2xx`, `WARNING` for `4xx`, `ERROR` for `5xx`) and `time` (when the call arrived, UTC RFC 3339).
+- `user` (the caller's `preferred_username`, else token `sub`, or `""` when unauthenticated) and `role` (the caller's ranked role, or `""` when unauthenticated).
+- `action`, `target`, `result` (`succeeded`, `denied`, `unauthorized` or `failed`) and `status` (HTTP status code).
+
+A `target` longer than 512 bytes is cut and ends in `...`. A call whose handler panics is recorded as `failed` with status `500`.
+
+On GKE, the logging agent parses each JSON line into Cloud Logging. It moves `severity` and `time` into the `LogEntry`'s `severity` and `timestamp`, shows `message` as the summary line and keeps the other fields in `jsonPayload`. There is no audit UI in the Developer Portal; search Cloud Logging directly, for example:
+
+```text
+resource.type="k8s_container"
+jsonPayload.audit=true
+```
+
+Narrow by service with `resource.labels.container_name` (`horizon-api` or `module-manager`), or by `jsonPayload.user`, `jsonPayload.role`, `jsonPayload.action`, `jsonPayload.target` or `jsonPayload.result`.
 
 ## Soft-feature contract
 

@@ -14,8 +14,8 @@
 
 # User-family workstation WorkflowTemplates (Horizon catalog: exposed). Sensors: sensors.yaml.
 # submittedBy is matched against Workstation.spec.users, the same data the controller reconciles to GCP IAM.
-# Horizon API does not verify that the caller is that user, so this filters results and is not an
-# authorization boundary. The Portal fills submittedBy from the signed-in username and hides the field.
+# Horizon API sets submittedBy to the caller's username from the verified access token and ignores a
+# client-supplied value (except from a service account with the impersonate role). The Portal hides the field.
 # Start and stop steps are in workstations/_helpers.tpl (cws-ws.powerTemplates), and so is live-state,
 # which start, stop and cws-user-get-workstation run to print the state from the Workstations API.
 apiVersion: argoproj.io/v1alpha1
@@ -28,6 +28,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: {{ include "cws-ws.requiredRole" "user" }}
+    horizon-sdv.io/required-role-reason: "Scoped to the caller through submittedBy."
     workflows.argoproj.io/description: "List Cloud Workstations that include submittedBy in spec.users. This is a filter, not access control."
 spec:
   entrypoint: main
@@ -72,6 +73,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: {{ include "cws-ws.requiredRole" "user" }}
+    horizon-sdv.io/required-role-reason: "Scoped to the caller through submittedBy."
     workflows.argoproj.io/description: "Show a Cloud Workstation that includes submittedBy in spec.users. This is a filter, not access control."
 spec:
   entrypoint: main
@@ -121,6 +123,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: {{ include "cws-ws.requiredRole" "user" }}
+    horizon-sdv.io/required-role-reason: "Scoped to the caller through submittedBy."
     workflows.argoproj.io/description: "Show the WorkstationConfig of a Cloud Workstation that includes submittedBy in spec.users. This is a filter, not access control."
 spec:
   entrypoint: main

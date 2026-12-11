@@ -47,3 +47,15 @@ gitopsRootAppName: horizon-sdv
 # Singleton CR names (state and catalog in module-manager namespace).
 stateCRName: cluster
 catalogCRName: cluster
+
+# Full issuer URL e.g. https://example.com/auth/realms/horizon. Every API call needs a token
+# from this realm, whether or not role checks are on.
+oidcIssuerUrl: ""
+# Keycloak client an access token must be meant for: tokens without it in aud are rejected.
+# Roles are read from resource_access.<client>.roles (same as Horizon API oidcClientId).
+oidcClientId: "horizon-api"
+
+# Horizon roles, lowest first (same as Horizon API roleOrder).
+roleOrder: "viewer,developer,admin"
+# Enforce endpoint minimum roles. Off: every signed-in user can make every call.
+roleChecks: true

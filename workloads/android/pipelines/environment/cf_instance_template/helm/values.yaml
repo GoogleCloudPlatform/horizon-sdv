@@ -37,6 +37,7 @@ workflowTtlSecondsAfterCompletion:
 # Webhook / workflow-dispatch body fields mapped to WorkflowTemplate parameters (Sensors).
 # Sensors target parameters by name (GJSON #(name=="…")), not array index — safe to reorder WorkflowTemplate parameters.
 # arm64Only: included only for workflowProfiles with exposeNetworkSubnet: true (cf-instance-template-arm64).
+# createOnly: create templates only. Delete profiles ask for the revision and instance name.
 webhookWorkflowParameters:
   - name: horizonSubmittedFrom
     bodyKey: horizonSubmittedFrom
@@ -44,61 +45,86 @@ webhookWorkflowParameters:
     bodyKey: cuttlefishRevision
   - name: cuttlefishUrl
     bodyKey: cuttlefishUrl
+    createOnly: true
   - name: cuttlefishPostCommand
     bodyKey: cuttlefishPostCommand
+    createOnly: true
   - name: cuttlefishInstanceName
     bodyKey: cuttlefishInstanceName
-  - name: updateSshAuthorizedKeys
-    bodyKey: updateSshAuthorizedKeys
-  - name: delete
-    bodyKey: delete
+  # SSH key refresh is cf-instance-template-x86-update-ssh-keys and
+  # cf-instance-template-arm64-update-ssh-keys. Those templates always run stage 2.
   - name: machineType
     bodyKey: machineType
+    createOnly: true
   - name: customVmType
     bodyKey: customVmType
+    createOnly: true
   - name: customCpu
     bodyKey: customCpu
+    createOnly: true
   - name: customMemory
     bodyKey: customMemory
+    createOnly: true
   - name: osVersion
     bodyKey: osVersion
+    createOnly: true
   - name: osProject
     bodyKey: osProject
+    createOnly: true
   - name: javaVersion
     bodyKey: javaVersion
+    createOnly: true
   - name: nodejsVersion
     bodyKey: nodejsVersion
+    createOnly: true
   - name: waitonVersion
     bodyKey: waitonVersion
+    createOnly: true
   - name: axiosVersion
     bodyKey: axiosVersion
+    createOnly: true
   - name: additionalNetworking
     bodyKey: additionalNetworking
+    createOnly: true
   - name: bootDiskSize
     bodyKey: bootDiskSize
+    createOnly: true
   - name: bootDiskType
     bodyKey: bootDiskType
+    createOnly: true
   - name: maxRunDuration
     bodyKey: maxRunDuration
+    createOnly: true
   - name: packerGooglecomputeVersionMin
     bodyKey: packerGooglecomputeVersionMin
+    createOnly: true
   - name: packerGooglecomputeVersionMax
     bodyKey: packerGooglecomputeVersionMax
+    createOnly: true
   - name: ctsAndroid17Url
     bodyKey: ctsAndroid17Url
+    createOnly: true
   - name: ctsAndroid16Url
     bodyKey: ctsAndroid16Url
+    createOnly: true
   - name: ctsAndroid15Url
     bodyKey: ctsAndroid15Url
+    createOnly: true
   - name: ctsAndroid14Url
     bodyKey: ctsAndroid14Url
+    createOnly: true
   # subnet/region/zone: not webhook-mapped — use WorkflowTemplate defaults from GitOps arm64.* (Portal has no placement UI).
   - name: forceImageBuild
     bodyKey: forceImageBuild
+    # Create templates only. Delete and SSH-key templates do not rebuild the builder image.
+    createOnly: true
+    sshSkip: true
   - name: repoUsername
     bodyKey: repoUsername
+    createOnly: true
   - name: repoPassword
     bodyKey: repoPassword
+    createOnly: true
 
 # KCC publisher prerequisites (relocated from gitops/workloads/android/*).
 kcc:
@@ -181,64 +207,88 @@ spec:
 # job.groovy (x86) and job_arm.groovy (ARM64); cf_create_instance_template.sh derives ARCHITECTURE from OS_VERSION.
 # exposeNetworkSubnet: job.groovy has no SUBNET/REGION/ZONE workflow-style params (script defaults apply). For ARM64,
 # job_arm.groovy exposes SUBNET, REGION, and ZONE — we mirror those as workflow parameters (not NETWORK; script default NETWORK applies).
+# deleteOnly profiles run stage 3 only (cf-instance-template-*-delete). They share these defaults so the
+# derived instance-template name matches the profile that created it. The form asks for the revision
+# and instance name. Machine type, OS, and ARM64 region and zone come from these defaults, not from
+# submit parameters. They do not accept the bake parameters.
+# updateSshOnly profiles (cf-instance-template-*-update-ssh-keys) always run stage 2. They keep the bake
+# parameters because stage 2 republishes the instance template. forceImageBuild stays on the create templates.
+x86ProfileDefaults: &cfX86ProfileDefaults
+  osVersion: debian-12-bookworm-v20260114
+  osProject: debian-cloud
+  javaVersion: temurin-21-jdk
+  machineType: n2-standard-32
+  additionalNetworking: ""
+  # groovy/job.groovy BOOT_DISK_TYPE default.
+  bootDiskType: pd-balanced
+  # groovy/job.groovy BOOT_DISK_SIZE; maxRunDuration = MAX_RUN_DURATION for Cuttlefish VMs from the template (12h). Not Packer builder (PACKER_BUILD_MAX_RUN_DURATION, default 4h in script).
+  bootDiskSize: "250GB"
+  maxRunDuration: "12h"
+  # Packer googlecompute IAP + SSH waits (PACKER_USE_IAP / PACKER_SSH_TIMEOUT / PACKER_IAP_TUNNEL_LAUNCH_WAIT).
+  packerUseIap: true
+  packerSshTimeout: "15m"
+  packerIapTunnelLaunchWait: 300
+  # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
+  # min>=1.2.3 for max_run_duration/instance_termination; max<1.2.5 (v1.2.5 SIGSEGVs on Argo OS Login import).
+  packerGooglecomputeVersionMin: "1.2.3"
+  packerGooglecomputeVersionMax: "1.2.5"
+  # cf_create_instance_template.sh defaults for Packer npm toolchain (job.groovy NODEJS_VERSION / WAITON_VERSION / AXIOS_VERSION from pipeline globals).
+  nodejsVersion: "20.9.0"
+  waitonVersion: "9.0.4"
+  axiosVersion: "1.15.0"
+  # groovy/job.groovy CTS_ANDROID_*_URL defaults (linux_x86-x86).
+  ctsAndroid17Url: "https://dl.google.com/dl/android/cts/android-cts-17_r2-linux_x86-x86.zip"
+  ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-x86.zip"
+  ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-x86.zip"
+  ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-x86.zip"
+arm64ProfileDefaults: &cfArm64ProfileDefaults
+  osVersion: ubuntu-2204-jammy-arm64-v20251212
+  osProject: ubuntu-os-cloud
+  javaVersion: openjdk-21-jdk-headless
+  # Align with groovy/job_arm.groovy MACHINE_TYPE default (c4a-highmem-96-metal), not t2a.
+  machineType: c4a-highmem-96-metal
+  additionalNetworking: nic-type=IDPF
+  # groovy/job_arm.groovy BOOT_DISK_TYPE; pd-balanced is invalid for c4a-*-metal (use Hyperdisk).
+  bootDiskType: hyperdisk-balanced
+  bootDiskSize: "250GB"
+  # MAX_RUN_DURATION for Cuttlefish VMs from template (12h); not Packer builder (PACKER_BUILD_MAX_RUN_DURATION).
+  maxRunDuration: "12h"
+  packerUseIap: true
+  packerSshTimeout: "15m"
+  packerIapTunnelLaunchWait: 300
+  # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
+  packerGooglecomputeVersionMin: "1.2.3"
+  packerGooglecomputeVersionMax: "1.2.5"
+  nodejsVersion: "20.9.0"
+  waitonVersion: "9.0.4"
+  axiosVersion: "1.15.0"
+  # subnet/region/zone: WorkflowTemplate defaults come from chart arm64.* (GitOps config.arm64).
+  # groovy/job_arm.groovy CTS_ANDROID_*_URL defaults (linux_x86-arm).
+  ctsAndroid17Url: "https://dl.google.com/dl/android/cts/android-cts-17_r2-linux_x86-arm.zip"
+  ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-arm.zip"
+  ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-arm.zip"
+  ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-arm.zip"
 workflowProfiles:
   - workflowTemplateName: cf-instance-template-x86
     exposeNetworkSubnet: false
-    defaults:
-      osVersion: debian-12-bookworm-v20260114
-      osProject: debian-cloud
-      javaVersion: temurin-21-jdk
-      machineType: n2-standard-32
-      additionalNetworking: ""
-      # groovy/job.groovy BOOT_DISK_TYPE default.
-      bootDiskType: pd-balanced
-      # groovy/job.groovy BOOT_DISK_SIZE; maxRunDuration = MAX_RUN_DURATION for Cuttlefish VMs from the template (12h). Not Packer builder (PACKER_BUILD_MAX_RUN_DURATION, default 4h in script).
-      bootDiskSize: "250GB"
-      maxRunDuration: "12h"
-      # Packer googlecompute IAP + SSH waits (PACKER_USE_IAP / PACKER_SSH_TIMEOUT / PACKER_IAP_TUNNEL_LAUNCH_WAIT).
-      packerUseIap: true
-      packerSshTimeout: "15m"
-      packerIapTunnelLaunchWait: 300
-      # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
-      # min>=1.2.3 for max_run_duration/instance_termination; max<1.2.5 (v1.2.5 SIGSEGVs on Argo OS Login import).
-      packerGooglecomputeVersionMin: "1.2.3"
-      packerGooglecomputeVersionMax: "1.2.5"
-      # cf_create_instance_template.sh defaults for Packer npm toolchain (job.groovy NODEJS_VERSION / WAITON_VERSION / AXIOS_VERSION from pipeline globals).
-      nodejsVersion: "20.9.0"
-      waitonVersion: "9.0.4"
-      axiosVersion: "1.15.0"
-      # groovy/job.groovy CTS_ANDROID_*_URL defaults (linux_x86-x86).
-      ctsAndroid17Url: "https://dl.google.com/dl/android/cts/android-cts-17_r2-linux_x86-x86.zip"
-      ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-x86.zip"
-      ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-x86.zip"
-      ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-x86.zip"
+    defaults: *cfX86ProfileDefaults
   - workflowTemplateName: cf-instance-template-arm64
     exposeNetworkSubnet: true
-    defaults:
-      osVersion: ubuntu-2204-jammy-arm64-v20251212
-      osProject: ubuntu-os-cloud
-      javaVersion: openjdk-21-jdk-headless
-      # Align with groovy/job_arm.groovy MACHINE_TYPE default (c4a-highmem-96-metal), not t2a.
-      machineType: c4a-highmem-96-metal
-      additionalNetworking: nic-type=IDPF
-      # groovy/job_arm.groovy BOOT_DISK_TYPE; pd-balanced is invalid for c4a-*-metal (use Hyperdisk).
-      bootDiskType: hyperdisk-balanced
-      bootDiskSize: "250GB"
-      # MAX_RUN_DURATION for Cuttlefish VMs from template (12h); not Packer builder (PACKER_BUILD_MAX_RUN_DURATION).
-      maxRunDuration: "12h"
-      packerUseIap: true
-      packerSshTimeout: "15m"
-      packerIapTunnelLaunchWait: 300
-      # hashicorp/googlecompute Packer plugin version bounds (TAA-1839; PACKER_GOOGLECOMPUTE_VERSION_MIN/MAX).
-      packerGooglecomputeVersionMin: "1.2.3"
-      packerGooglecomputeVersionMax: "1.2.5"
-      nodejsVersion: "20.9.0"
-      waitonVersion: "9.0.4"
-      axiosVersion: "1.15.0"
-      # subnet/region/zone: WorkflowTemplate defaults come from chart arm64.* (GitOps config.arm64).
-      # groovy/job_arm.groovy CTS_ANDROID_*_URL defaults (linux_x86-arm).
-      ctsAndroid17Url: "https://dl.google.com/dl/android/cts/android-cts-17_r2-linux_x86-arm.zip"
-      ctsAndroid16Url: "https://dl.google.com/dl/android/cts/android-cts-16_r5-linux_x86-arm.zip"
-      ctsAndroid15Url: "https://dl.google.com/dl/android/cts/android-cts-15_r8-linux_x86-arm.zip"
-      ctsAndroid14Url: "https://dl.google.com/dl/android/cts/android-cts-14_r12-linux_x86-arm.zip"
+    defaults: *cfArm64ProfileDefaults
+  - workflowTemplateName: cf-instance-template-x86-delete
+    deleteOnly: true
+    exposeNetworkSubnet: false
+    defaults: *cfX86ProfileDefaults
+  - workflowTemplateName: cf-instance-template-arm64-delete
+    deleteOnly: true
+    exposeNetworkSubnet: true
+    defaults: *cfArm64ProfileDefaults
+  - workflowTemplateName: cf-instance-template-x86-update-ssh-keys
+    updateSshOnly: true
+    exposeNetworkSubnet: false
+    defaults: *cfX86ProfileDefaults
+  - workflowTemplateName: cf-instance-template-arm64-update-ssh-keys
+    updateSshOnly: true
+    exposeNetworkSubnet: true
+    defaults: *cfArm64ProfileDefaults
 

@@ -30,7 +30,8 @@ const config = {
       adminUrl: process.env.DOMAIN + '/gerrit',
       redirectUris: [process.env.DOMAIN + '/gerrit/*'],
       protocol: 'openid-connect',
-      publicClient: false
+      publicClient: false,
+      fullScopeAllowed: false
     },
     adminUser: {
       username: process.env.GERRIT_ADMIN_USERNAME,

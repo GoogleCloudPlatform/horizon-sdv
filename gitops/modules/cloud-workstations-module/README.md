@@ -46,15 +46,17 @@ Enabling the module creates one Cloud Workstations cluster for Horizon. You do n
 
 The controller and the workstation resources run in the `cloud-workstations` namespace. The resource definitions are cluster-scoped. Each resource you create is namespaced.
 
-The Portal does not have a Cloud Workstations API. It lists these workflows from the existing catalog and submits them with the existing workflow submit endpoint. Any signed-in user can submit any of them.
+The Portal does not have a Cloud Workstations API. It lists these workflows from the existing catalog and submits them with the existing workflow submit endpoint. Each template sets the role needed to submit it in `horizon-sdv.io/required-role`.
 
 ## Experimental
 
-This module is experimental. Any signed-in Horizon user can run any Cloud Workstations workflow, including the admin ones that create, delete, and change who can use a workstation.
+This module is experimental.
 
-The Portal does not offer separate admin and user permissions. It lists every workflow and shows a fixed set of choices (true/false, image, disk type) as a dropdown and every other input as a text box. It does not ask for an email on the user workflows. It hides `submittedBy` and sends the signed-in username (`preferred_username`, otherwise `name`, otherwise `sub`). Those workflows only show or start workstations that list that value. The Portal form cannot change it. Horizon API still accepts a different `submittedBy` when the request is not sent by that form.
+With role checks on, which is the default, only an admin can submit the workflows that create, update or delete a configuration, build the images, or manage any user's workstations (`cws-admin-*`). A developer can submit the read-only configuration workflows and the `cws-user-*` workflows. With role checks off, any signed-in user can submit every workflow.
 
-Access on the workstation in Google Cloud is still applied. People listed as users get workstation user access. People listed as admins on a configuration get workstation admin access. Do not treat the Portal as a way to keep those actions limited to a role.
+The Portal lists every workflow, marks the admin ones with a role badge and does not let a developer submit them. It shows a fixed set of choices (true/false, image, disk type) as a dropdown and every other input as a text box. It does not ask for an email on the user workflows. It hides `submittedBy`. Horizon API sets it to the caller's username (`preferred_username`) from the verified access token and ignores a value sent by the client, so those workflows only show or start workstations that list the caller. The one exception is a service account with the `horizon-api` client role `impersonate`, which may name the user.
+
+Access on the workstation in Google Cloud is still applied. People listed as users get workstation user access. People listed as admins on a configuration get workstation admin access. Horizon roles decide who can run the workflows, not who can use a workstation in Google Cloud.
 
 ## What you can do
 

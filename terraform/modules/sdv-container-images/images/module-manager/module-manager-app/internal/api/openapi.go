@@ -20,7 +20,7 @@ func OpenAPISpec() []byte {
   "openapi": "3.0.3",
   "info": {
     "title": "Horizon SDV Module Manager API",
-    "description": "REST API for enabling and disabling Horizon SDV modules. Used by the Developer Portal. Discoverable via GET /openapi.json; interactive docs at GET /swagger.",
+    "description": "REST API for enabling and disabling Horizon SDV modules. Used by the Developer Portal, whose proxy is the only client allowed to reach it. Discoverable via GET /openapi.json; interactive docs at GET /swagger.\n\nEvery endpoint, these two included, needs a Keycloak access token of realm horizon with horizon-api in aud, whether or not role checks are on. With role checks on, reads need any signed-in user and every change needs admin. With them off, every signed-in user may call every endpoint.",
     "version": "0.5.0"
   },
   "paths": {
@@ -37,7 +37,10 @@ func OpenAPISpec() []byte {
                 "schema": { "$ref": "#/components/schemas/WorkflowsVisibility" }
               }
             }
-          }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowViewer" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       },
       "put": {
@@ -64,7 +67,10 @@ func OpenAPISpec() []byte {
               }
             }
           },
-          "400": { "description": "Invalid JSON body" }
+          "400": { "description": "Invalid JSON body" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowAdmin" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -93,7 +99,10 @@ func OpenAPISpec() []byte {
                 }
               }
             }
-          }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowViewer" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -119,7 +128,10 @@ func OpenAPISpec() []byte {
               }
             }
           },
-          "404": { "description": "Module not found" }
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowViewer" },
+          "404": { "description": "Module not found" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -160,9 +172,12 @@ func OpenAPISpec() []byte {
             }
           },
           "400": { "description": "Invalid body or empty targetRevision" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowAdmin" },
           "404": { "description": "Module not found" },
           "409": { "description": "Module not enabled" },
-          "500": { "description": "Cluster update failed" }
+          "500": { "description": "Cluster update failed" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       },
       "delete": {
@@ -186,9 +201,12 @@ func OpenAPISpec() []byte {
               }
             }
           },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowAdmin" },
           "404": { "description": "Module not found" },
           "409": { "description": "Module not enabled" },
-          "500": { "description": "Cluster update failed" }
+          "500": { "description": "Cluster update failed" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -214,7 +232,10 @@ func OpenAPISpec() []byte {
               }
             }
           },
-          "404": { "description": "Module not found" }
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowViewer" },
+          "404": { "description": "Module not found" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -241,8 +262,11 @@ func OpenAPISpec() []byte {
             }
           },
           "400": { "description": "Invalid overview HTTP target" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowViewer" },
           "404": { "description": "Module not found, overview not configured in catalog, or upstream overview returned 404" },
-          "502": { "description": "In-cluster overview HTTP error or overview pod not ready" }
+          "502": { "description": "In-cluster overview HTTP error or overview pod not ready" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -285,8 +309,11 @@ func OpenAPISpec() []byte {
             }
           },
           "400": { "description": "Bad request (e.g. module path not in catalog)" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowAdmin" },
           "404": { "description": "Module not found" },
-          "409": { "description": "Conflict (e.g. hard dependency not enabled)" }
+          "409": { "description": "Conflict (e.g. hard dependency not enabled)" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     },
@@ -312,6 +339,8 @@ func OpenAPISpec() []byte {
               }
             }
           },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowAdmin" },
           "404": { "description": "Module not found" },
           "409": {
             "description": "Conflict - module is a hard dependency of other enabled modules",
@@ -326,13 +355,57 @@ func OpenAPISpec() []byte {
                 }
               }
             }
-          }
+          },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
         }
       }
     }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Keycloak access token for realm horizon, with horizon-api in aud."
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Unauthorized: missing or invalid bearer token. A token is required whether or not role checks are on."
+      },
+      "BelowViewer": {
+        "description": "Forbidden: role checks are on and the caller ranks below viewer",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Forbidden" }
+          }
+        }
+      },
+      "BelowAdmin": {
+        "description": "Forbidden: role checks are on and the caller ranks below admin",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Forbidden" }
+          }
+        }
+      },
+      "AuthNotReady": {
+        "description": "Module Manager has not reached Keycloak yet, so it cannot verify tokens, for example while Keycloak starts. Retry after the Retry-After header's seconds."
+      }
+    },
     "schemas": {
+      "Forbidden": {
+        "type": "object",
+        "description": "Body of a 403 for a caller whose role is below what the call needs. Same body as Horizon API. Clients show it as it is.",
+        "properties": {
+          "error": { "type": "string", "enum": ["forbidden"] },
+          "requiredRole": { "type": "string", "description": "Minimum role for the call." },
+          "currentRole": { "type": "string", "description": "The caller's role." },
+          "reason": { "type": "string", "description": "Why the role is needed." }
+        },
+        "required": ["error", "requiredRole", "currentRole", "reason"]
+      },
       "ModuleApplication": {
         "type": "object",
         "required": ["id", "url"],
@@ -430,6 +503,7 @@ func OpenAPISpec() []byte {
         }
       }
     }
-  }
+  },
+  "security": [{ "bearerAuth": [] }]
 }`)
 }

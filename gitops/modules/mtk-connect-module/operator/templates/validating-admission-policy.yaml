@@ -82,7 +82,7 @@ spec:
     - name: not-platform-maintenance
       expression: >-
         request.userInfo.username != 'system:serviceaccount:{{ include "mtk-connect-operator.namespace" . }}:mtk-connect-module-sa'
-        && request.userInfo.username != 'system:serviceaccount:module-manager:module-manager'
+        && request.userInfo.username != 'system:serviceaccount:{{ $prefix }}module-manager:module-manager'
         && request.userInfo.username != 'system:serviceaccount:kube-system:namespace-controller'
         && request.userInfo.username != 'system:serviceaccount:kube-system:generic-garbage-collector'
   matchConstraints:

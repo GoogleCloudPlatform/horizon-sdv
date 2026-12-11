@@ -299,3 +299,25 @@ spec:
       remoteRef:
         key: {{ .Values.config.namespacePrefix }}mcp-gateway-registry-admin-password-b64
         decodingStrategy: Base64
+{{- if .Values.config.keycloakDefaultUsers }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: keycloak-default-users-secret
+  namespace: {{ .Values.config.namespacePrefix }}keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  refreshInterval: 10s
+  secretStoreRef:
+    kind: SecretStore
+    name: keycloak-secret-store
+  target:
+    name: keycloak-default-users
+  data:
+    - secretKey: users
+      remoteRef:
+        key: {{ .Values.config.namespacePrefix }}keycloak-default-users-b64
+        decodingStrategy: Base64
+{{- end }}
