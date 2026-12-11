@@ -92,7 +92,7 @@ Horizon API, Module Manager and the Developer Portal proxy now reject tokens tha
 
 Argo CD no longer gives every signed-in user read-only access, and no longer maps the `viewers` group. Grafana maps only `administrators` and refuses everyone else. Users in `viewers` or in no group lose access to both.
 
-Add every user who still needs Argo CD or Grafana to `administrators`, as in [Deployment Guide - Section #3f](../deployment_guide.md#section-3f---argo-cd-access-via-keycloak-groups). On the Developer Portal landing page, Argo Workflows has moved from the Admin applications to the Developer applications. It opens for `developers` and `administrators`.
+Add every user who still needs Argo CD or Grafana to `administrators`, as in [Deployment Guide - Section #3f](../deployment_guide.md#section-3f---argo-cd-access-via-keycloak-groups). On the Developer Portal landing page, Argo Workflows has moved from the Admin applications to the Developer applications. It opens for `developers` and `administrators`, but `developers` now have read-only access there: they can view workflows, templates and logs, and no longer submit, resubmit, stop or delete runs from the Argo Workflows UI. They do that from the Developer Portal, the Horizon CLI or Horizon API, where the role checks apply.
 
 ### Section #2c - Submitter comes from the token
 
