@@ -15,6 +15,7 @@
 {{- if include "cloud-workstations-core.mainEnv" . | eq "true" }}
 {{- $project := required "config.projectID is required" .Values.config.projectID }}
 {{- $region := required "config.region is required" .Values.config.region }}
+{{- $nsPrefix := default "" .Values.config.namespacePrefix }}
 {{- $prefix := printf "%s-docker.pkg.dev/%s/" $region $project }}
 ---
 # Enforce the spec.container.image registry at admission (CRD cannot embed project id in OpenAPI pattern).
@@ -23,7 +24,9 @@
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: cloud-workstations-workstationconfig-image
+  name: {{ $nsPrefix }}cloud-workstations-workstationconfig-image
+  labels:
+    horizon-sdv.io/module: {{ .Values.moduleName | default "cloud-workstations" | quote }}
   annotations:
     argocd.argoproj.io/sync-wave: "0"
 spec:
@@ -51,11 +54,13 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: cloud-workstations-workstationconfig-image
+  name: {{ $nsPrefix }}cloud-workstations-workstationconfig-image
+  labels:
+    horizon-sdv.io/module: {{ .Values.moduleName | default "cloud-workstations" | quote }}
   annotations:
     argocd.argoproj.io/sync-wave: "0"
 spec:
-  policyName: cloud-workstations-workstationconfig-image
+  policyName: {{ $nsPrefix }}cloud-workstations-workstationconfig-image
   validationActions: [Deny]
   matchResources:
     namespaceSelector:

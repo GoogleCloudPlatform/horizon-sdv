@@ -18,10 +18,14 @@
 # a Workflow spec overrides the referenced template, so any other field (templateDefaults,
 # podSpecPatch, hooks, onExit, entrypoint, volumes, ...) could swap containers or the ServiceAccount.
 # Other callers are not affected: matchConditions skips every request that is not from that account.
+{{- $nsPrefix := "" -}}
+{{- if .Values.config -}}
+{{- $nsPrefix = default "" .Values.config.namespacePrefix -}}
+{{- end -}}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: cws-module-controller-workflow-create
+  name: {{ $nsPrefix }}cws-module-controller-workflow-create
   labels:
     {{- include "cws.labels" . | nindent 4 }}
   annotations:
@@ -55,13 +59,13 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: cws-module-controller-workflow-create
+  name: {{ $nsPrefix }}cws-module-controller-workflow-create
   labels:
     {{- include "cws.labels" . | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "6"
 spec:
-  policyName: cws-module-controller-workflow-create
+  policyName: {{ $nsPrefix }}cws-module-controller-workflow-create
   validationActions: [Deny]
   matchResources:
     namespaceSelector:

@@ -15,7 +15,7 @@
 apiVersion: v2
 name: cloud-workstations-argo-workflows
 description: Cloud Workstations Argo Workflows (WorkflowTemplates, Sensors)
-version: 0.1.0
+version: 0.1.1
 type: application
 appVersion: "0.1.0"
 
