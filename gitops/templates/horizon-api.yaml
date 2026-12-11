@@ -31,7 +31,7 @@ spec:
       values: |
         image: {{ .Values.config.containerImages.horizonApi | quote }}
         namespace: {{ .Values.config.namespacePrefix }}horizon-api
-        moduleManagerNamespace: module-manager
+        moduleManagerNamespace: {{ .Values.config.namespacePrefix }}module-manager
         gcsBucketsNamespace: {{ .Values.config.namespacePrefix }}horizon
         moduleManagerStateName: cluster
         workflowsNamespace: {{ .Values.config.namespacePrefix }}workflows
