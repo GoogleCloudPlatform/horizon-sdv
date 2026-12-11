@@ -309,8 +309,10 @@ pause_gerrit_apps() {
     if ! is_gerrit_app "$name"; then
       continue
     fi
-    auto="$(kubectl -n "$ns" get application "$name" -o go-template='{{if .spec.syncPolicy.automated}}yes{{end}}' 2>/dev/null || true)"
-    if [[ "$auto" != yes ]]; then
+    # gitops sets automated: {}. jsonpath prints that map when auto-sync is on
+    # and prints nothing when the field is absent.
+    auto="$(kubectl -n "$ns" get application "$name" -o jsonpath='{.spec.syncPolicy.automated}' 2>/dev/null || true)"
+    if [[ -z "$auto" ]]; then
       continue
     fi
     log_info "Pausing auto-sync on ${ns}/${name}."
