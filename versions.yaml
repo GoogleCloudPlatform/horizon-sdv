@@ -111,7 +111,7 @@ images:
   # HORIZON_VERSION_KEYCLOAK_POST_HORIZON_API
   keycloak-post-horizon-api: "1.0.2"
   # HORIZON_VERSION_MODULE_MANAGER
-  module-manager-app: "0.3.9"
+  module-manager-app: "0.3.10"
   # HORIZON_VERSION_WORKFLOW_NAMESPACE_DRAIN
   workflow-namespace-drain-app: "1.0.2"
   # HORIZON_VERSION_HORIZON_API
