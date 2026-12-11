@@ -37,7 +37,7 @@ components:
   #   - no spaces, because the version is passed inside the -ldflags string
   #   - must be a valid Docker tag: letters, digits, "_", "." and "-" only (no "+"),
   #     not starting with "." or "-", at most 128 characters
-  horizoncore: "5.0.10"
+  horizoncore: "5.0.11"
 
 tools:
   # Docker Hub nginx tag (image name "nginx" is set in terraform/modules/sdv-gke-apps/main.tf).
@@ -85,7 +85,7 @@ images:
   # HORIZON_VERSION_STORAGE_GCS_MODULE
   storage-gcs-module-app: "1.0.3"
   # HORIZON_VERSION_CLOUD_WORKSTATIONS_MODULE
-  cloud-workstations-module-app: "0.2.2"
+  cloud-workstations-module-app: "0.2.3"
   # HORIZON_VERSION_GERRIT_MCP_SERVER
   gerrit-mcp-server-app: "1.0.2"
   # HORIZON_VERSION_GERRIT_POST
@@ -111,7 +111,7 @@ images:
   # HORIZON_VERSION_KEYCLOAK_POST_HORIZON_API
   keycloak-post-horizon-api: "1.0.1"
   # HORIZON_VERSION_MODULE_MANAGER
-  module-manager-app: "0.3.8"
+  module-manager-app: "0.3.9"
   # HORIZON_VERSION_WORKFLOW_NAMESPACE_DRAIN
   workflow-namespace-drain-app: "1.0.2"
   # HORIZON_VERSION_HORIZON_API

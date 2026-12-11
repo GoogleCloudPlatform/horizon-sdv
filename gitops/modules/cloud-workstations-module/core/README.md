@@ -42,10 +42,13 @@ Start and stop are not fields. The `cws-user-start-workstation` and `cws-user-st
 | Host VM service account | Config Connector `serviceAccountRef`. The controller always sets `gke-cws-host-vm-sa`. It is not a Horizon spec field. `poolSize` is `0` when unset. |
 | `persistentDirectories` | Config Connector. Copied fields: `mountPath`, and on `gcePD`: `diskType`, `fsType`, `reclaimPolicy`, `sizeGB`, `sourceSnapshot`. |
 | `readinessChecks`, `encryptionKey`, `labels`, `annotations` | Config Connector, when set |
-| `disableSsh`, `allowedPorts`, `ephemeralDirectories` | Workstations API. The controller sends only `host.gce_instance.disable_ssh`, `allowed_ports`, and `ephemeral_directories`. The last read is `status.posture`. |
-| `admins` | Workstations API `setIamPolicy` for `roles/workstations.admin`. An empty list removes every unconditional member of that role, including members granted outside Horizon. Other roles and conditional bindings stay. |
+| `disableSsh`, `allowedPorts`, `ephemeralDirectories`, `host.gceInstance.accelerators` | Workstations API. Config Connector has no accelerators field. The controller sends only `host.gce_instance.disable_ssh`, `allowed_ports`, `ephemeral_directories`, and `host.gce_instance.accelerators`. The last read, including the live accelerators, is `status.posture`. While Config Connector reports `UpdateFailed`, the controller sends only the accelerators mask, to release a GPU the spec no longer asks for. `accelerators` accepts at most one `nvidia-tesla-t4` with `count: 1`. A GPU added to the config outside Horizon is removed on the next reconcile, because the spec is the source of truth. |
+| `admins` | Workstations API `setIamPolicy` for `roles/workstations.admin`. Required, with at least one entry: the API server rejects an omitted or empty list. Members not on the list lose the role, including unconditional members granted outside Horizon. Other roles and conditional bindings stay. |
 
 `clusterRef` and `resourceID` cannot be changed after they are set. `replicaZones` is create-only in the Portal workflow.
+
+`admins` accepts only `user:`, `group:` and `serviceAccount:` members. The API server rejects `domain:`, `principal://` and `principalSet://`.
+`container.image` must start with this environment's Artifact Registry, `<region>-docker.pkg.dev/<projectID>/`. A `ValidatingAdmissionPolicy` in this chart enforces it on create and update. An update that leaves an existing image unchanged is still allowed, so configurations created before the policy can be edited and deleted.
 
 ## Workstation
 
@@ -56,5 +59,7 @@ Start and stop are not fields. The `cws-user-start-workstation` and `cws-user-st
 | `users` | Workstations API `setIamPolicy` for `roles/workstations.user`. An empty list removes every unconditional member of that role, including members granted outside Horizon. Other roles and conditional bindings stay. |
 
 `configRef` and `resourceID` cannot be changed after they are set.
+
+`users` accepts only `user:`, `group:` and `serviceAccount:` members. The API server rejects `domain:`, `principal://` and `principalSet://`.
 
 `status` on all three kinds is written by the controller. It includes `phase`, conditions, and, when Config Connector has reported them, the external name and observed state.

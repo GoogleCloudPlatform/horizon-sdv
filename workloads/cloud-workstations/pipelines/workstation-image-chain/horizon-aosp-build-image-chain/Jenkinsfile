@@ -14,9 +14,9 @@
 
 // Description:
 // Orchestrates the layered Cloud Workstation image chain:
-//   optional horizon-preflight → optional horizon-gnome →
+//   optional horizon-preflight → optional horizon-desktop →
 //   optional horizon-asfp and/or horizon-android-studio (parallel)
-// Threads published BASE_IMAGE URIs between stages. Preflight/GNOME can be skipped to rebuild
+// Threads published BASE_IMAGE URIs between stages. Preflight/desktop can be skipped to rebuild
 // only the selected child IDE images against already-published bases. Child builds default on;
 // uncheck either to skip that image.
 //
@@ -37,29 +37,29 @@ pipeline {
 
           currentBuild.description = "IMAGE_TAG=${params.IMAGE_TAG}" +
             "<br>BUILD_PREFLIGHT=${params.BUILD_HORIZON_PREFLIGHT}" +
-            "<br>BUILD_GNOME=${params.BUILD_HORIZON_GNOME}" +
+            "<br>BUILD_DESKTOP=${params.BUILD_HORIZON_DESKTOP}" +
             "<br>BUILD_ASFP=${buildAsfp}" +
             "<br>BUILD_ANDROID_STUDIO=${buildAndroidStudio}" +
             "<br>NO_PUSH(children)=${params.NO_PUSH}" +
             "<br>${env.BUILD_USER}"
 
-          if (!params.BUILD_HORIZON_PREFLIGHT && !params.BUILD_HORIZON_GNOME && !buildAnyChild) {
-            error('Select at least one image to build (Preflight, GNOME, ASfP, and/or Android Studio).')
+          if (!params.BUILD_HORIZON_PREFLIGHT && !params.BUILD_HORIZON_DESKTOP && !buildAnyChild) {
+            error('Select at least one image to build (Preflight, desktop, ASfP, and/or Android Studio).')
           }
 
           // Start from caller-supplied published URIs; overwrite when a base is built in-chain.
           env.RESOLVED_PREFLIGHT_IMAGE = params.PREFLIGHT_IMAGE?.trim()
-          env.RESOLVED_GNOME_IMAGE = params.GNOME_IMAGE?.trim()
+          env.RESOLVED_DESKTOP_IMAGE = params.DESKTOP_IMAGE?.trim()
 
-          if (!env.RESOLVED_PREFLIGHT_IMAGE && !params.BUILD_HORIZON_PREFLIGHT && params.BUILD_HORIZON_GNOME) {
-            error('PREFLIGHT_IMAGE must be set when BUILD_HORIZON_PREFLIGHT is false and BUILD_HORIZON_GNOME is true (or leave the job default).')
+          if (!env.RESOLVED_PREFLIGHT_IMAGE && !params.BUILD_HORIZON_PREFLIGHT && params.BUILD_HORIZON_DESKTOP) {
+            error('PREFLIGHT_IMAGE must be set when BUILD_HORIZON_PREFLIGHT is false and BUILD_HORIZON_DESKTOP is true (or leave the job default).')
           }
-          if (!env.RESOLVED_GNOME_IMAGE && !params.BUILD_HORIZON_GNOME && buildAnyChild) {
-            error('GNOME_IMAGE must be set when BUILD_HORIZON_GNOME is false and a child IDE image is selected (or leave the job default).')
+          if (!env.RESOLVED_DESKTOP_IMAGE && !params.BUILD_HORIZON_DESKTOP && buildAnyChild) {
+            error('DESKTOP_IMAGE must be set when BUILD_HORIZON_DESKTOP is false and a child IDE image is selected (or leave the job default).')
           }
 
           echo "Initial PREFLIGHT_IMAGE=${env.RESOLVED_PREFLIGHT_IMAGE}"
-          echo "Initial GNOME_IMAGE=${env.RESOLVED_GNOME_IMAGE}"
+          echo "Initial DESKTOP_IMAGE=${env.RESOLVED_DESKTOP_IMAGE}"
         }
       }
     }
@@ -91,16 +91,16 @@ pipeline {
       }
     }
 
-    stage('Build Horizon GNOME') {
+    stage('Build Horizon Desktop') {
       when {
-        expression { return params.BUILD_HORIZON_GNOME }
+        expression { return params.BUILD_HORIZON_DESKTOP }
       }
       steps {
         script {
-          echo "Building horizon-gnome:${params.IMAGE_TAG} with BASE_IMAGE=${env.RESOLVED_PREFLIGHT_IMAGE} (forced push)" +
+          echo "Building horizon-desktop:${params.IMAGE_TAG} with BASE_IMAGE=${env.RESOLVED_PREFLIGHT_IMAGE} (forced push)" +
             ", INSTALL_ANTIGRAVITY_AGENT=${params.INSTALL_ANTIGRAVITY_AGENT}"
           build(
-            job: 'Cloud-Workstations/Workstation-Images/Horizon GNOME',
+            job: 'Cloud-Workstations/Workstation-Images/Horizon Desktop',
             wait: true,
             propagate: true,
             parameters: [
@@ -115,23 +115,23 @@ pipeline {
               string(name: 'ANTIGRAVITY_2_TARBALL_SHA256', value: "${params.ANTIGRAVITY_2_TARBALL_SHA256}"),
             ]
           )
-          env.RESOLVED_GNOME_IMAGE =
-            "${env.CLOUD_REGION}-docker.pkg.dev/${env.CLOUD_PROJECT}/${env.CLOUD_WS_HORIZON_GNOME_IMAGE_NAME}:${params.IMAGE_TAG}"
-          echo "Published GNOME_IMAGE=${env.RESOLVED_GNOME_IMAGE}"
+          env.RESOLVED_DESKTOP_IMAGE =
+            "${env.CLOUD_REGION}-docker.pkg.dev/${env.CLOUD_PROJECT}/${env.CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME}:${params.IMAGE_TAG}"
+          echo "Published DESKTOP_IMAGE=${env.RESOLVED_DESKTOP_IMAGE}"
         }
       }
     }
 
-    stage('Validate GNOME base') {
+    stage('Validate desktop base') {
       when {
         expression { return params.BUILD_HORIZON_ASFP || params.BUILD_HORIZON_ANDROID_STUDIO }
       }
       steps {
         script {
-          if (!env.RESOLVED_GNOME_IMAGE?.trim()) {
-            error('RESOLVED_GNOME_IMAGE is empty; enable BUILD_HORIZON_GNOME or set GNOME_IMAGE.')
+          if (!env.RESOLVED_DESKTOP_IMAGE?.trim()) {
+            error('RESOLVED_DESKTOP_IMAGE is empty; enable BUILD_HORIZON_DESKTOP or set DESKTOP_IMAGE.')
           }
-          echo "Child BASE_IMAGE (horizon-gnome)=${env.RESOLVED_GNOME_IMAGE}"
+          echo "Child BASE_IMAGE (horizon-desktop)=${env.RESOLVED_DESKTOP_IMAGE}"
         }
       }
     }
@@ -154,7 +154,7 @@ pipeline {
                 parameters: [
                   string(name: 'IMAGE_TAG', value: "${params.IMAGE_TAG}"),
                   booleanParam(name: 'NO_PUSH', value: params.NO_PUSH),
-                  string(name: 'BASE_IMAGE', value: "${env.RESOLVED_GNOME_IMAGE}"),
+                  string(name: 'BASE_IMAGE', value: "${env.RESOLVED_DESKTOP_IMAGE}"),
                   string(name: 'BUILDKIT_RELEASE_TAG', value: "${params.BUILDKIT_RELEASE_TAG}"),
                   string(name: 'DOCKER_CREDENTIALS_URL', value: "${params.DOCKER_CREDENTIALS_URL}"),
                 ]
@@ -175,7 +175,7 @@ pipeline {
                 parameters: [
                   string(name: 'IMAGE_TAG', value: "${params.IMAGE_TAG}"),
                   booleanParam(name: 'NO_PUSH', value: params.NO_PUSH),
-                  string(name: 'BASE_IMAGE', value: "${env.RESOLVED_GNOME_IMAGE}"),
+                  string(name: 'BASE_IMAGE', value: "${env.RESOLVED_DESKTOP_IMAGE}"),
                   string(name: 'BUILDKIT_RELEASE_TAG', value: "${params.BUILDKIT_RELEASE_TAG}"),
                   string(name: 'DOCKER_CREDENTIALS_URL', value: "${params.DOCKER_CREDENTIALS_URL}"),
                 ]
