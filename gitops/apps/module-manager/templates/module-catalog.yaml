@@ -81,8 +81,10 @@ spec:
       # MTK Connect is optional: CVD Launcher needs it, CTS and the rest of the module can run without it.
       # Argo reads softFeaturesEnabled from the Helm values (passed to the CVD Launcher and CTS sources);
       # Jenkins cannot see Helm values, so it reads ConfigMap horizon-sdv-soft-features-workloads-android in {prefix}jenkins.
+      # Storage Mirror: aaos-builder mounts the read-only mirror claim when storage-mirror is enabled.
       softDependencies:
         - mtk-connect
+        - storage-mirror
       softFeaturesPropagation: HelmValuesAndConfigMap
       softFeaturesConfigMapNamespaces:
         - {{ printf "%sjenkins" .Values.config.namespacePrefix | quote }}
@@ -125,6 +127,13 @@ spec:
 #      hardDependencies:
 #        - workloads-android
 #        - abfs-service-module
+    - name: storage-mirror
+      path: gitops/modules/storage-mirror-module
+      overviewPath: portal/overview.html
+      overviewService: mod-storage-mirror-overview
+      overviewServiceNamespace: storage-mirror-overview
+      # Owns persistent mirror data (Filestore). Never auto-disable.
+      autoDisableWhenUnused: false
     - name: cloud-workstations
       path: gitops/modules/cloud-workstations-module
       overviewPath: portal/overview.html

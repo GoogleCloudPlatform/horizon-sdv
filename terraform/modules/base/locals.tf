@@ -62,6 +62,16 @@ locals {
       build_version  = "0.3.9"
       deploy_version = "0.3.9"
     }
+    "storage-mirror-module-app" = {
+      directory      = "storage-mirror-module"
+      build_version  = local.versions.images["storage-mirror-module-app"]
+      deploy_version = local.versions.images["storage-mirror-module-app"]
+    }
+    "storage-mirror-sync" = {
+      directory      = "storage-mirror-module"
+      build_version  = local.versions.images["storage-mirror-sync"]
+      deploy_version = local.versions.images["storage-mirror-sync"]
+    }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
       build_version  = local.versions.images["gerrit-mcp-server-app"]
