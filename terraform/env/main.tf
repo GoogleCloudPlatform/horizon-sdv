@@ -575,33 +575,6 @@ module "base" {
       }
     },
     {
-      sa17 = {
-        account_id   = "gke-gerrit-plugins-sa"
-        display_name = "Gerrit Plugin Mirror"
-        description  = "gerrit/gerrit-plugin-mirror: reads Gerrit plugin JARs from the private plugin bucket through WI"
-
-        gke_sas = [
-          {
-            gke_ns = "gerrit"
-            gke_sa = "gerrit-plugin-mirror"
-          }
-        ]
-
-        roles    = toset([])
-        sa_roles = toset([])
-        # The plugin bucket is created by gitops (gitops/templates/gerrit-plugins-bucket.yaml),
-        # so read access is a condition on its name rather than a bucket IAM binding.
-        conditional_roles = [
-          {
-            role        = "roles/storage.objectViewer"
-            title       = "gerrit_plugins_bucket"
-            description = "Object read only on the Gerrit plugin bucket"
-            expression  = "resource.name == \"projects/_/buckets/${var.sdv_gcp_project_id}-gerrit-plugins\" || resource.name.startsWith(\"projects/_/buckets/${var.sdv_gcp_project_id}-gerrit-plugins/objects/\")"
-          }
-        ]
-      }
-    },
-    {
       sa14 = {
         account_id   = "gke-cws-module-sa"
         display_name = "Cloud Workstations Module Controller"

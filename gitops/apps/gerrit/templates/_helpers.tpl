@@ -15,15 +15,6 @@ limitations under the License.
 */}}
 
 {{/*
-"<object> <sha1>" lines for the plugin mirror, from gerrit.plugins.mirrored.
-*/}}
-{{- define "gerrit.pluginMirror.list" -}}
-{{- range .Values.gerrit.plugins.mirrored }}
-{{ required "gerrit.plugins.mirrored[].object is required" .object }} {{ required "gerrit.plugins.mirrored[].sha1 is required" .sha1 }}
-{{- end }}
-{{- end }}
-
-{{/*
 Base URL of the plugin mirror Service.
 */}}
 {{- define "gerrit.pluginMirror.baseURL" -}}

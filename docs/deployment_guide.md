@@ -45,8 +45,6 @@ Horizon SDV is designed to simplify the deployment and management of Android wor
   - Section #3h - Grafana Access via Keycloak Groups [link](#section-3h---grafana-access-via-keycloak-groups)
   - Section #3i - MCP Gateway Registry Access via Keycloak Groups [link](#section-3i---mcp-gateway-registry-access-via-keycloak-groups)
   - Section #3j - Enable Workloads Modules in Developer Portal [link](#section-3j---enable-workloads-modules-in-developer-portal)
-  - Section #3k - Upload the Gerrit plugins [link](#section-3k---upload-the-gerrit-plugins)
-  - Section #3l - Developer Portal and Horizon API Access via Keycloak Groups [link](#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups)
 - Section #4 - Run Cluster Apps [link](#section-4---run-cluster-apps)
   - Section #4a - Horizon Landing Page [link](#section-4a---horizon-developer-portal)
   - Section #4b - Argo CD [link](#section-4b---argo-cd)
@@ -73,7 +71,6 @@ Horizon SDV is designed to simplify the deployment and management of Android wor
   - Section #6g - Jenkins cannot run pipeline as admin [link](#section-6g---jenkins-cannot-run-pipeline-as-admin)
   - Section #6h - Terraform cannot find versions.yaml [link](#section-6h---terraform-cannot-find-versionsyaml)
   - Section #6i - Horizon version not updated after apply [link](#section-6i---horizon-version-not-updated-after-apply)
-  - Section #6j - Gerrit does not start: plugin mirror in Init [link](#section-6j---gerrit-does-not-start-plugin-mirror-in-init)
 
 ## Technologies
 Technologies being used to provision the infrastructure along with the required applications for the GKE cluster.
@@ -358,7 +355,7 @@ Steps to start the Terraform workflow.
   - `-d, --destroy` Deprovision all Terraform-managed infrastructure resources. Example: `./container-deploy.sh -d` or `./container-deploy.sh --destroy`
   - `-h, --help` Display the help message with available commands. Example: `./container-deploy.sh -h` or `./container-deploy.sh --help`
 
-3. The script `./container-deploy.sh` supports [**Google Cloud Shell**](https://docs.cloud.google.com/shell/docs/launching-cloud-shell), Linux or Windows (with [WSL](https://learn.microsoft.com/en-us/windows/wsl/install)).
+3. The script `./container-deploy.sh` supports [**Google Cloud Shell**](https://docs.cloud.google.com/shell/docs/launching-cloud-shell), Linux or Windows (with [WSL](https://learn.microsoft.com/en-us/windows/wsl/install)). On apply, an existing cluster has its Gerrit operator API walked forward to `v1beta18` before Terraform runs. A new project installs that version directly.
 
 > [!Note]
 > GCE Disks or other GCE resources provisioned by the GKE cluster will not be automatically removed while running
@@ -373,7 +370,7 @@ Steps to start the Terraform workflow.
 > [!Important]
 > Use this deployment method ONLY on **Linux** (Ubuntu or Debian based distros), not tested on WSL or other platforms.
 
-1. The below listed tools are required to be installed. kubectl is not required to run `./deploy.sh`. It is required later, in [Section #3c - Connect to GKE via Connect Gateway](#section-3c---connect-to-gke-via-connect-gateway).
+1. The below listed tools are required to be installed. kubectl is not required to run `./deploy.sh`. On apply, an existing cluster is reached through Connect Gateway. If its Gerrit operator API is older than `v1beta18`, apply walks it forward and marks Gerrit indexes not ready before Terraform runs, and downloads kubectl for that walk. A new project has no cluster yet, so the walk is skipped and the operator is installed at `v1beta18`. kubectl is required later, in [Section #3c - Connect to GKE via Connect Gateway](#section-3c---connect-to-gke-via-connect-gateway), for your own commands. See [Gerrit 3.11.1 to 3.14.2](guides/gerrit_3_11_1_to_3_14_2_migration.md).
    1. [Terraform](https://developer.hashicorp.com/terraform/tutorials/aws-get-started/install-cli)
    2. Docker - [Linux](https://docs.docker.com/engine/install/)
    3. [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk)
@@ -784,78 +781,6 @@ Skip or adjust modules if your environment intentionally does not use Android wo
 
 After modules are enabled, run the Jenkins seed job and regenerate workload templates as described in [`workloads/seed.md`](workloads/seed.md).
 
-### Section #3k - Upload the Gerrit plugins
-
-Gerrit needs plugin JARs that the k8s-gerrit image does not ship, today `zookeeper-refdb`. Horizon keeps them in the private bucket `<GCP_PROJECT_ID>-gerrit-plugins`, which Argo CD creates during the first sync. The `gerrit-plugin-mirror` Deployment serves them to Gerrit inside the cluster. **Gerrit does not start until every JAR listed in `gerrit.plugins.mirrored` of `gitops/apps/gerrit/values.yaml` is in the bucket with its sha1.**
-
-Do this once per GCP project, after the first apply. Sub-environments use the same bucket. Docker and the Google Cloud CLI are required, with an account that can write objects to the bucket.
-
-1. Wait until the bucket exists:
-   `gcloud storage buckets describe gs://<GCP_PROJECT_ID>-gerrit-plugins --format='value(name)'`
-2. From the repository root, build the JARs, upload them, and check the bucket. A first build takes a few minutes.
-
-   ```bash
-   tools/scripts/gerrit/gerrit-plugins.sh build
-   tools/scripts/gerrit/gerrit-plugins.sh upload --project <GCP_PROJECT_ID>
-   tools/scripts/gerrit/gerrit-plugins.sh check --project <GCP_PROJECT_ID>
-   ```
-
-   `build` stops if a JAR does not have the sha1 in `values.yaml`. `upload` never overwrites an object in the bucket.
-3. The mirror retries on its own, and Gerrit starts after it. To skip the wait, run:
-   `kubectl -n gerrit rollout restart deploy/gerrit-plugin-mirror`
-4. Check that the mirror logs `Fetched gs://...` and that `gerrit-0` is Running:
-   `kubectl -n gerrit logs deploy/gerrit-plugin-mirror -c fetch`
-   `kubectl -n gerrit get pods`
-
-When a Horizon update changes `gerrit.plugins.mirrored`, run step 2 again before or right after the apply. The new version goes to a new object path; the old object stays in the bucket.
-
-### Section #3l - Developer Portal and Horizon API Access via Keycloak Groups
->[!NOTE]
->Admin access to Keycloak is required for this section.
-
-The Developer Portal, Horizon API, Horizon CLI and Module Manager share three roles, viewer, developer and admin, each including the one below it. A user's role comes from their Keycloak group, through a client role on the `horizon-api` client that the `keycloak-post-horizon-api` setup job creates and maps on every deployment.
-
-#### Available Groups
-| Keycloak Group | `horizon-api` Client Role | Horizon Role | Access Level |
-|----------------|---------------------------|--------------|--------------|
-| `administrators` | `admin` | Admin | Developer access, plus manage modules and portal settings, submit Admin-only templates, abort or delete any workflow, and open the Admin applications |
-| `developers` | `developer` | Developer | Submit developer templates, abort own workflows, and view workflows and logs in Argo Workflows |
-| `viewers`, or no group | none | Viewer | Read-only access to modules, the catalog, workflows, logs and artifacts |
-
-Every signed-in `horizon` realm user is at least a viewer, including users created on first sign-in by an identity provider. Per-endpoint permissions are in [Interfaces](architecture/06_interfaces.md). Users see their role under **Your access** in the Developer Portal and with `horizon auth status`.
-
-#### Steps to Assign a User to a Group
-Follow [Section #3e](#section-3e---jenkins-access-via-keycloak-groups) and select `developers` or `administrators`. The change applies when the user's access token expires, or at once after signing in again (`horizon auth login` in the CLI).
-
-#### Service Accounts
-Service accounts get client roles directly. `horizon-api-ci`, used by CI with client credentials (see [Horizon CLI](architecture/03_horizon-cli.md)), has `developer`. The `impersonate` client role lets a service account submit on behalf of a user through `submittedBy` or `X-Horizon-Submitted-By`; no account has it by default.
-
-To grant `admin` or `impersonate`, only where a pipeline needs it: in Keycloak open `Clients`, the client, then **Service accounts roles** > **Assign role**, switch to client roles and select the `horizon-api` role. Deployments keep the grant.
-
-#### Default Users
-Set `sdv_keycloak_create_default_users = true` with the usernames and temporary passwords from [Section #2c](#section-2c---configure-terraform-variables) to create one user per role in the main environment and every sub-environment:
-
-| Default Username | Keycloak Group |
-|------------------|----------------|
-| `horizon-default-admin` | `administrators` |
-| `horizon-default-developer` | `developers` |
-| `horizon-default-viewer` | `viewers` |
-
-Users set a new password at first sign-in. Sign in the first time with **Sign in with SSO (Keycloak)** in the Developer Portal or with `horizon auth login --device`; the portal's username and password form does not accept a temporary password. An existing user is left unchanged: its password is never reset and its groups are never changed. Setting the flag back to `false` deletes no one. The default admin cannot use the Keycloak console, which needs `realm_admin` ([Section #4c](#section-4c---keycloak)).
-
-#### Role Checks
->[!WARNING]
->Role checks are on by default (`sdv_enable_role_checks = true`). Setting it to `false` is deprecated and will no longer be possible in the next major Horizon release.
-
-With role checks off, every signed-in user can make every call; token audience checks and the submitter taken from the token still apply. Before turning them on for existing users and pipelines, follow the [RBAC Upgrade Guide](guides/rbac_upgrade_guide.md). Check the result with `horizon auth status` (`Role checks: enabled`).
-
-#### Adding a Role
-1. In `terraform/modules/sdv-container-images/images/keycloak/keycloak-post-horizon-api/keycloak.mjs`, add the client role to `horizonApiClientRoles` and map it to an existing Keycloak group in `clientRoleToGroup`.
-2. Insert the role into `roleOrder`, lowest first, identically in `gitops/apps/horizon-api/values.yaml` and `gitops/apps/module-manager/values.yaml`.
-3. Increase `build_version` and `deploy_version` of `keycloak-post-horizon-api` in `terraform/modules/base/locals.tf` and run the deployment script.
-
-Templates can then require the role with the `horizon-sdv.io/required-role` annotation, see [Creating Modules](architecture/05_creating-modules.md#2-who-may-submit-an-exposed-template).
-
 ---
 
 ## Section #4 - Run Cluster Apps
@@ -925,8 +850,6 @@ Refer section [Section #3d - Setup Keycloak](#section-3d---setup-keycloak) for s
 
 ### Section #4d - Gerrit
 Gerrit is a web-based code review tool built on top of the git version control system.
-
-Gerrit starts only after its plugins are uploaded ([Section #3k](#section-3k---upload-the-gerrit-plugins)).
 
 1. Open Gerrit at `https://<SUB_DOMAIN>.<HORIZON_DOMAIN>/gerrit`.     
    <img src="images/gerrit_launch.png" width="325" />
@@ -1218,16 +1141,3 @@ Terraform updates the **root** Argo CD Application `horizon-sdv` (Helm values: p
    - Deployment image and ConfigMap `HORIZON_VERSION` match `components.horizoncore`
 
 Also confirm `versions.yaml` was pushed to the branch in `scm_repo_branch` (the deployer clones that remote branch, not only a local commit). See [Section #6h](#section-6h---terraform-cannot-find-versionsyaml) if Terraform cannot read the file.
-
-### Section #6j - Gerrit does not start: plugin mirror in Init
-
-`gerrit-0` is missing or waiting, and `kubectl -n gerrit get pods` shows `gerrit-plugin-mirror` in `Init:Error` or `Init:CrashLoopBackOff`. Read the reason:
-
-`kubectl -n gerrit logs deploy/gerrit-plugin-mirror -c fetch`
-
-| Log | Cause | Fix |
-|-----|-------|-----|
-| `curl: (22) ... 404` | The JAR is not in the bucket at that path. | Upload it ([Section #3k](#section-3k---upload-the-gerrit-plugins)). |
-| `curl: (22) ... 403` | `gke-gerrit-plugins-sa` cannot read the bucket. | Run the deployment apply again; Terraform grants the read access. |
-| `ERROR: no access token from the metadata server` | The Workload Identity binding of `gke-gerrit-plugins-sa`, or the network policy to the metadata server, is missing. | Run the deployment apply again, then sync the root Argo CD application. |
-| `ERROR: sha1 of gs://... is ..., expected ...` | The object in the bucket is not the JAR in `values.yaml`. | Check with `tools/scripts/gerrit/gerrit-plugins.sh check`. The mirror never served this object, so delete it with `gcloud storage rm gs://<GCP_PROJECT_ID>-gerrit-plugins/<object>`, then run `build` and `upload` again. |
