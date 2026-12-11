@@ -15,5 +15,5 @@
 apiVersion: v2
 name: storage-gcs-module-argo-workflows
 description: storage-gcs-upload and storage-gcs-module-internal WorkflowTemplates (deployed after Argo Workflows CRDs are available)
-version: 0.1.0
+version: 0.1.1
 type: application

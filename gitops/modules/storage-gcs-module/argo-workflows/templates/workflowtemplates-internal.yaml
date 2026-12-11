@@ -45,6 +45,8 @@ spec:
         image: curlimages/curl:8.5.0
         securityContext:
           runAsNonRoot: true
+          runAsUser: 100
+          runAsGroup: 101
           allowPrivilegeEscalation: false
         env:
           - name: STORAGE_GCS_API_TOKEN
@@ -96,6 +98,8 @@ spec:
         image: curlimages/curl:8.5.0
         securityContext:
           runAsNonRoot: true
+          runAsUser: 100
+          runAsGroup: 101
           allowPrivilegeEscalation: false
         env:
           - name: STORAGE_GCS_API_TOKEN
@@ -176,6 +180,8 @@ spec:
             value: '{{ "{{inputs.parameters.delaySeconds}}" }}'
         securityContext:
           runAsNonRoot: true
+          runAsUser: 100
+          runAsGroup: 101
           allowPrivilegeEscalation: false
         volumeMounts:
           - name: storage-gcs-api-ca
