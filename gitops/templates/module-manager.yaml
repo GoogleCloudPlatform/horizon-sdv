@@ -30,7 +30,7 @@ spec:
       # Overrides merged on top of gitops/apps/module-manager/values.yaml (module list is in templates/module-catalog.yaml).
       values: |
         image: {{ .Values.config.containerImages.moduleManager | quote }}
-        namespace: module-manager
+        namespace: {{ .Values.config.namespacePrefix }}module-manager
         argocd:
           namespace: {{ .Values.config.namespacePrefix }}argocd
           project: {{ .Values.config.namespacePrefix }}horizon-sdv
@@ -101,7 +101,7 @@ spec:
     path: gitops/apps/module-manager
   destination:
     server: https://kubernetes.default.svc
-    namespace: module-manager
+    namespace: {{ .Values.config.namespacePrefix }}module-manager
   syncPolicy:
     syncOptions:
       - CreateNamespace=true

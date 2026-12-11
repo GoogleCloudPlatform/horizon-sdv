@@ -117,7 +117,7 @@ The create templates no longer accept `delete`, and the Cuttlefish create templa
 
 Two NetworkPolicies are now applied whether `sdv_enable_network_policies` is `true` or `false`, because neither service would otherwise be protected by the role checks:
 
-- **Module Manager** (`allow-module-manager-ingress` in the `module-manager` namespace): port `8082` accepts only the Developer Portal pods. Kubelet health probes on port `8081` still reach it from the node subnets.
+- **Module Manager** (`allow-module-manager-ingress` in the `module-manager` namespace, `<env>-module-manager` on a sub-environment): port `8082` accepts only the environment's own Developer Portal pods. Kubelet health probes on port `8081` still reach it from the node subnets.
 - **Workflow webhook** (`allow-webhook-ingress` in the `argo-events` namespace): the webhook EventSource on port `12000` accepts only pods in the `argo-events` and `horizon-api` namespaces. Before, this policy was applied only with network policies on.
 
 Module Manager also requires a token on every endpoint, including `/openapi.json` and `/swagger`.
