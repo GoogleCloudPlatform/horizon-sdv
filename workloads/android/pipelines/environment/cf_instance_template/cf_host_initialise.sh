@@ -30,8 +30,6 @@
 # Include common functions and variables.
 # shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")"/cf_environment.sh "$0"
-# shellcheck disable=SC1091
-source "$(dirname "${BASH_SOURCE[0]}")/ensure_crosvm_apparmor.sh"
 
 # Apt package name for the JDK (e.g. temurin-21-jdk, openjdk-21-jdk-headless). Default matches cf_create / x86 Jenkins job.
 JAVA_VERSION=${JAVA_VERSION:-temurin-21-jdk}
@@ -583,7 +581,6 @@ function cuttlefish_initialise() {
         fi
     fi
     ensure_cuttlefish_minijail_userns
-    ensure_crosvm_sandbox_apparmor
     ensure_google_cloud_ops_agent
     echo -e "${GREEN}Installing Cuttlefish revision ${CUTTLEFISH_REVISION} completed${NC}"
 }

@@ -32,8 +32,6 @@
 # shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")"/cvd_environment.sh "$0"
 # Colours: GREEN/ORANGE/RED/NC from cvd_environment.sh.
-# shellcheck disable=SC1091
-source "$(dirname "${BASH_SOURCE[0]}")/../../environment/cf_instance_template/ensure_crosvm_apparmor.sh"
 
 declare BOOTED_INSTANCES=0
 
@@ -128,11 +126,38 @@ function cuttlefish_adjust_resources() {
     fi
 }
 
+# cvd symlinks <runtime>/home to $PWD when HOME is not root's home.
+# The virtiofs jail maps only uid 0, so it cannot cross a 0700 directory
+# owned by another user. Debian 13 creates the account home as 0700.
+# Other-execute lets the jail walk the path. Listing stays unchanged.
+function allow_virtiofs_sandbox_traverse() {
+    local dir="${PWD}" mode other changed=0
+    while [[ -n "${dir}" && "${dir}" != "/" ]]; do
+        mode=$(stat -c %a "${dir}" 2>/dev/null || true)
+        other=${mode: -1}
+        case "${other}" in
+            1|3|5|7) ;;
+            *)
+                if sudo chmod o+x "${dir}"; then
+                    changed=1
+                else
+                    echo -e "${ORANGE}WARNING: chmod o+x ${dir} failed${NC}" >&2
+                fi
+                ;;
+        esac
+        dir=$(dirname "${dir}")
+    done
+    if (( changed )); then
+        echo -e "${GREEN}Granted other-execute on the job directory path so the virtiofs sandbox can open its share.${NC}"
+    fi
+}
+
 # Start Cuttlefish Virtual Device (CVD) host.
 function cuttlefish_start() {
     echo -e "${GREEN}cuttlefish_start${NC}"
 
     cd "${HOME}"/cf || exit
+    allow_virtiofs_sandbox_traverse
 
     # Remove log file.
     rm -f "${logfile}"
@@ -259,19 +284,6 @@ function cuttlefish_stop() {
     sudo /usr/bin/cvd reset -y --clean-runtime-dir >/dev/null 2>&1
 }
 
-# Host denial detail for a failed boot. The guest kernel.log does not contain it.
-function record_host_sandbox_denial() {
-    {
-        echo "----- host apparmor (minijail sandbox still enabled) -----"
-        sudo dmesg -T 2>/dev/null | grep -i apparmor || true
-        echo "----- virtiofs shared directory path -----"
-        local shared
-        while IFS= read -r shared; do
-            sudo namei -l "${shared}" || true
-        done < <(sudo find /var/tmp/cvd -type d -name shared 2>/dev/null || true)
-    } >> "${logfile}" 2>&1 || true
-}
-
 # Archive logs
 function cuttlefish_archive_logs() {
     cp -f "${logfile}" "${WORKSPACE}" 2>/dev/null || true
@@ -309,8 +321,6 @@ case "${1}" in
         # CVD can fail to boot any devices, so we retry start.
         # Refer to Google for the reasons why!
         NUM_RETRIES=4
-        # Once per job. The profile file persists; retries do not install it again.
-        ensure_crosvm_sandbox_apparmor
         for (( i = 1; i <= NUM_RETRIES; ++i )); do
             if (( i > 1 )); then
                 echo -e "${ORANGE}Attempt ${i} of ${NUM_RETRIES} (retry after failed boot) ...${NC}"
@@ -328,7 +338,6 @@ case "${1}" in
                 sudo /usr/bin/cvd status
                 break;
             else
-                record_host_sandbox_denial
                 cuttlefish_stop
             fi
         done
