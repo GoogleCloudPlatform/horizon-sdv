@@ -164,6 +164,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: {{ include "cws-ws.requiredRole" "user" }}
+    horizon-sdv.io/required-role-reason: "Starts specified CWS."
     workflows.argoproj.io/description: "Start a Cloud Workstation once its WorkstationConfig is Ready."
 spec:
   entrypoint: main
@@ -183,6 +184,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: {{ include "cws-ws.requiredRole" "user" }}
+    horizon-sdv.io/required-role-reason: "Stops specified CWS."
     workflows.argoproj.io/description: "Stop a Cloud Workstation. Does not wait for its WorkstationConfig to be Ready."
 spec:
   entrypoint: main

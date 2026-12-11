@@ -30,6 +30,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Creates shared CWS configuration."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
@@ -113,6 +114,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Modifies shared CWS configuration."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
@@ -200,7 +202,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: admin
-    horizon-sdv.io/required-role-reason: "Deleting a workstation configuration cannot be undone, so only Horizon administrators can run it."
+    horizon-sdv.io/required-role-reason: "Deletes shared CWS configuration."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
@@ -283,6 +285,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Reads specified CWS configuration."
 spec:
   entrypoint: get-config
   serviceAccountName: workflow-executor
@@ -325,6 +328,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Reads shared CWS configurations."
 spec:
   entrypoint: list-configs
   serviceAccountName: workflow-executor
@@ -372,6 +376,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "7"
     horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Lists existing CWS with specified configuration."
 spec:
   entrypoint: list-workstations-by-config
   serviceAccountName: workflow-executor
