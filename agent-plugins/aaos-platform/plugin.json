@@ -1,4 +1,9 @@
 {
   "name": "AAOS_Platform_Tools",
-  "description": "Plugin for Android Platform Development (AOSP, AAOS). Provides expert skills and MCP tools for resolving build errors (Soong/Blueprint) and automated CTS/VTS test analysis."
+  "description": "Plugin for Android Platform Development (AOSP, AAOS). Provides expert skills and MCP tools for resolving build errors (Soong/Blueprint) and automated CTS/VTS test analysis.",
+  "suggestedPrompts": [
+    "Triage the latest AAOS Soong/Ninja build failure in aaos-build.log and generate a fix patch",
+    "Analyze failing CTS/VTS tests under test-results/ and write per-test root cause fixes",
+    "Inspect Cuttlefish (CVD) host or logcat errors from the latest test run"
+  ]
 }

@@ -1,0 +1,26 @@
+{
+  "name": "antigravity-horizon-sidebar",
+  "displayName": "Horizon Antigravity Plugin Manager",
+  "version": "0.3.6",
+  "logo": "assets/logo.png",
+  "description": "Lightweight Antigravity sidebar and side panel for browsing and installing Horizon SDV agent plugins directly from GoogleCloudPlatform/horizon-sdv.",
+  "author": {
+    "name": "Horizon SDV",
+    "url": "https://github.com/GoogleCloudPlatform/horizon-sdv"
+  },
+  "homepage": "https://github.com/GoogleCloudPlatform/horizon-sdv/tree/main/antigravity-horizon-sidebar",
+  "repository": "https://github.com/GoogleCloudPlatform/horizon-sdv",
+  "category": "development",
+  "keywords": [
+    "horizon",
+    "sdv",
+    "automotive",
+    "antigravity",
+    "plugins"
+  ],
+  "suggestedPrompts": [
+    "Open the Horizon Plugins panel to browse and install Horizon SDV plugins",
+    "Check which Horizon SDV agent plugins are currently installed",
+    "Install a Horizon SDV plugin from GoogleCloudPlatform/horizon-sdv"
+  ]
+}
