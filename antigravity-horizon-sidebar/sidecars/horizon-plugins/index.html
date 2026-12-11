@@ -1,0 +1,1066 @@
+<!-- Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Horizon</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="/logo.png" class="brand-logo" alt="Horizon logo">
+        <div>
+          <h1 class="title">Horizon</h1>
+          <p id="repo-subtitle" class="subtitle">GoogleCloudPlatform/horizon-sdv · agent-plugins</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="installed-pill" class="chip">0 / 0 installed</span>
+        <button type="button" id="btn-refresh" class="btn secondary">Refresh</button>
+      </div>
+    </header>
+
+    <details id="env-strip" class="env-strip">
+      <summary class="env-summary">
+        <span class="env-label">Env</span>
+        <span id="env-pills" class="env-pills">
+          <span class="env-pill"><span class="dot"></span><span class="env-pill-val">Checking…</span></span>
+        </span>
+        <span id="env-install-hint" class="strip-hint hidden">+ Install CLIs</span>
+      </summary>
+      <div id="env-body" class="env-body"></div>
+    </details>
+
+    <details id="sources-strip" class="env-strip">
+      <summary class="env-summary">
+        <span class="env-label">Sources</span>
+        <span id="sources-pills" class="env-pills">
+          <span class="env-pill"><span class="dot"></span><span class="env-pill-val">Horizon SDV</span></span>
+        </span>
+        <span class="strip-hint">+ Add</span>
+      </summary>
+      <div class="env-body">
+        <div id="sources-list"></div>
+        <form id="source-form" class="source-form">
+          <input
+            type="text"
+            id="src-location"
+            class="source-input"
+            placeholder="owner/repo, https://github.com/..., git@host:org/repo.git, or /local/path"
+            required
+          >
+          <div class="source-inputs-row">
+            <input type="text" id="src-ref" class="source-input" placeholder="Branch / ref (default: main)">
+            <input type="text" id="src-subdir" class="source-input" placeholder="Subfolder (agent-plugins or .)">
+            <input type="text" id="src-label" class="source-input" placeholder="Label (optional)">
+          </div>
+          <div id="source-error" class="banner error hidden" role="alert"></div>
+          <div class="source-form-footer">
+            <span class="env-detail">Private GitHub &amp; internal Git repos use SSH keys, git credential helper, or GITHUB_TOKEN.</span>
+            <button type="submit" id="btn-add-source" class="btn primary btn-xs">Add Source</button>
+          </div>
+        </form>
+      </div>
+    </details>
+
+    <div class="meta-strip">
+      <span id="source-label">Loading catalog…</span>
+      <div class="channel-toggle" role="group" aria-label="Skills channel">
+        <button type="button" id="btn-channel-release" class="channel-btn">Release</button>
+        <button type="button" id="btn-channel-main" class="channel-btn active">main</button>
+      </div>
+    </div>
+
+    <div id="source-filter" class="filter-bar hidden" role="tablist" aria-label="Filter by catalog source"></div>
+
+    <div id="status-line" class="status-line hidden" role="status" aria-live="polite"></div>
+
+    <div id="warning-banner" class="banner warn hidden" role="alert"></div>
+
+    <div id="batch-bar" class="batch-bar hidden">
+      <span id="batch-label" class="batch-label">0 selected</span>
+      <div class="batch-actions">
+        <button type="button" id="btn-batch-install" class="btn primary">Install Selected</button>
+        <button type="button" id="btn-batch-copy" class="btn secondary">Copy Selected CLI</button>
+        <button type="button" id="btn-batch-clear" class="btn secondary">Clear</button>
+      </div>
+    </div>
+
+    <main id="plugin-list" class="plugin-list" aria-live="polite"></main>
+  </div>
+
+  <!-- Shared in-panel confirmation pop-up dialog (plugins + CLI tools) -->
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-body">
+      <h2 id="dialog-title" class="dialog-title">Allow Action?</h2>
+      <p id="dialog-summary" class="dialog-summary"></p>
+      <div id="dialog-details" class="dialog-details"></div>
+      <div id="dialog-error" class="banner error hidden" role="alert"></div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="dialog-cancel" class="btn secondary">Cancel</button>
+      <button type="button" id="dialog-confirm" class="btn primary">Allow</button>
+    </div>
+  </dialog>
+
+  <script>
+    const ui = {
+      repoSubtitle: document.getElementById('repo-subtitle'),
+      installedPill: document.getElementById('installed-pill'),
+      btnRefresh: document.getElementById('btn-refresh'),
+      envStrip: document.getElementById('env-strip'),
+      envPills: document.getElementById('env-pills'),
+      envBody: document.getElementById('env-body'),
+      envInstallHint: document.getElementById('env-install-hint'),
+      sourcesStrip: document.getElementById('sources-strip'),
+      sourcesPills: document.getElementById('sources-pills'),
+      sourcesList: document.getElementById('sources-list'),
+      sourceForm: document.getElementById('source-form'),
+      srcLocation: document.getElementById('src-location'),
+      srcRef: document.getElementById('src-ref'),
+      srcSubdir: document.getElementById('src-subdir'),
+      srcLabel: document.getElementById('src-label'),
+      sourceError: document.getElementById('source-error'),
+      btnAddSource: document.getElementById('btn-add-source'),
+      sourceFilter: document.getElementById('source-filter'),
+      sourceLabel: document.getElementById('source-label'),
+      btnChannelRelease: document.getElementById('btn-channel-release'),
+      btnChannelMain: document.getElementById('btn-channel-main'),
+      warningBanner: document.getElementById('warning-banner'),
+      batchBar: document.getElementById('batch-bar'),
+      batchLabel: document.getElementById('batch-label'),
+      btnBatchInstall: document.getElementById('btn-batch-install'),
+      btnBatchCopy: document.getElementById('btn-batch-copy'),
+      btnBatchClear: document.getElementById('btn-batch-clear'),
+      pluginList: document.getElementById('plugin-list'),
+      statusLine: document.getElementById('status-line'),
+      dialog: document.getElementById('confirm-dialog'),
+      dialogTitle: document.getElementById('dialog-title'),
+      dialogSummary: document.getElementById('dialog-summary'),
+      dialogDetails: document.getElementById('dialog-details'),
+      dialogError: document.getElementById('dialog-error'),
+      dialogCancel: document.getElementById('dialog-cancel'),
+      dialogConfirm: document.getElementById('dialog-confirm'),
+    };
+
+    let plugins = [];
+    let sources = [];
+    let officialChannel = 'main';
+    let mainRef = 'main';
+    let latestReleaseRef = null;
+    let activeSourceFilter = 'all';
+    let workspaceUris = [];
+    let installDir = '~/.gemini/config/plugins';
+    let isLoading = false;
+    let pendingAction = null;
+    let actionRunning = false;
+    const selectedKeys = new Set();
+    const expandedKeys = new Set();
+
+    // -------------------------------------------------------------------------
+    // Shared Safe DOM Builders (textContent only, no duplicated row templates)
+    // -------------------------------------------------------------------------
+
+    function el(tag, className = '', text = '') {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function createChip(text, cls = 'chip', title = '') {
+      const chip = el('span', cls, text);
+      if (title) chip.title = title;
+      return chip;
+    }
+
+    function createButton(text, cls, onClick, title = '') {
+      const btn = el('button', cls, text);
+      btn.type = 'button';
+      if (title) btn.title = title;
+      if (onClick) btn.addEventListener('click', () => onClick(btn));
+      return btn;
+    }
+
+    function normalizeDotStatus(status) {
+      return status === 'ok' || status === 'warn' || status === 'error' ? status : 'missing';
+    }
+
+    function createStatusPill({ status, name, value, title }) {
+      const pill = el('span', 'env-pill');
+      if (title) pill.title = title;
+      pill.appendChild(el('span', `dot ${normalizeDotStatus(status)}`));
+      if (name) pill.appendChild(el('span', 'env-pill-name', name));
+      if (value) pill.appendChild(el('span', 'env-pill-val', value));
+      return pill;
+    }
+
+    function createDetailRow({ status, title, badge, detail, code, actions = [] }) {
+      const row = el('div', 'env-row');
+      const main = el('div', 'env-row-main');
+      const head = el('div', 'env-row-head');
+      head.appendChild(el('span', `dot ${normalizeDotStatus(status)}`));
+      head.appendChild(el('span', 'env-tool', title));
+      if (badge) head.appendChild(createChip(badge, 'chip source-chip'));
+      main.appendChild(head);
+      if (detail) main.appendChild(el('span', 'env-detail', detail));
+      if (code) main.appendChild(el('code', 'env-cmd', code));
+      row.appendChild(main);
+
+      if (actions.length > 0) {
+        const actionWrap = el('div', 'env-row-actions');
+        for (const node of actions) actionWrap.appendChild(node);
+        row.appendChild(actionWrap);
+      }
+      return row;
+    }
+
+    function appendDialogItem(name, monoLines) {
+      const item = el('div', 'dialog-item');
+      item.appendChild(el('span', 'dialog-item-name', name));
+      for (const line of monoLines) {
+        if (line) item.appendChild(el('span', 'dialog-mono', line));
+      }
+      ui.dialogDetails.appendChild(item);
+    }
+
+    function getPluginKey(plugin) {
+      return plugin.pluginKey || `${plugin.sourceId || 'horizon-official'}:${plugin.slug}`;
+    }
+
+    function setStatus(text) {
+      ui.statusLine.textContent = text || '';
+      ui.statusLine.classList.toggle('hidden', !text);
+    }
+
+    function flashButton(btn, label, restoreLabel, delayMs = 1600) {
+      if (!btn) return;
+      btn.textContent = label;
+      btn.disabled = true;
+      setTimeout(() => {
+        btn.textContent = restoreLabel;
+        btn.disabled = false;
+      }, delayMs);
+    }
+
+    async function apiPost(path, payload = {}) {
+      const fetcher = window.sidecar && window.sidecar.fetch ? window.sidecar.fetch : fetch;
+      const res = await fetcher(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        let message = `HTTP ${res.status}`;
+        try {
+          const parsed = await res.json();
+          if (parsed && parsed.error) message = parsed.error;
+        } catch {
+          const text = await res.text();
+          if (text) message = text;
+        }
+        throw new Error(message);
+      }
+      return res.json();
+    }
+
+    async function copyText(text, okMessage, btn) {
+      const prevLabel = btn ? btn.textContent : '';
+      try {
+        await navigator.clipboard.writeText(text);
+        setStatus(okMessage);
+        if (btn) flashButton(btn, 'Copied ✓', prevLabel, 1600);
+      } catch (err) {
+        setStatus(`Clipboard unavailable: ${err.message}`);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Environment Readiness Strip & Direct CLI Installation
+    // -------------------------------------------------------------------------
+
+    function renderEnvStatus(env) {
+      const entries = [
+        { key: 'horizon', label: 'horizon', data: env?.horizon },
+        { key: 'gcloud', label: 'gcloud', data: env?.gcloud },
+      ];
+
+      ui.envPills.replaceChildren();
+      ui.envBody.replaceChildren();
+
+      let missingInstallables = 0;
+      for (const entry of entries) {
+        const info = entry.data || { status: 'missing', summary: 'Unknown', detail: '' };
+        if (info.status === 'missing' && info.installable) missingInstallables += 1;
+
+        ui.envPills.appendChild(
+          createStatusPill({
+            status: info.status,
+            name: entry.label,
+            value: info.summary || 'Unknown',
+            title: info.detail || info.summary || entry.label,
+          })
+        );
+
+        const actions = [];
+        if (info.installable && info.installMeta) {
+          const isUpdate = info.status !== 'missing';
+          actions.push(
+            createButton(
+              info.installMeta.actionLabel || (isUpdate ? 'Update' : 'Install'),
+              isUpdate ? 'btn secondary btn-xs' : 'btn primary btn-xs',
+              () => openConfirmDialog({ kind: 'install-tool', tool: info.installMeta })
+            )
+          );
+        }
+        if (info.copyCommand) {
+          actions.push(
+            createButton(info.copyLabel || 'Copy cmd', 'btn secondary btn-xs', (btn) => {
+              copyText(info.copyCommand, `Copied ${entry.label} command to clipboard.`, btn);
+            })
+          );
+        }
+
+        ui.envBody.appendChild(
+          createDetailRow({
+            status: info.status,
+            title: `${entry.label}: ${info.summary || 'Unknown'}`,
+            detail: info.detail,
+            code: info.copyCommand,
+            actions,
+          })
+        );
+      }
+
+      ui.envInstallHint.classList.toggle('hidden', missingInstallables === 0);
+      if (missingInstallables > 0) {
+        ui.envInstallHint.textContent = missingInstallables === 1 ? '+ Install CLI' : '+ Install CLIs';
+      }
+    }
+
+    async function loadEnvStatus() {
+      try {
+        renderEnvStatus(await apiPost('/api/env', {}));
+      } catch (err) {
+        ui.envPills.replaceChildren(createStatusPill({ status: 'warn', value: 'Check failed' }));
+        ui.envBody.replaceChildren(el('span', 'env-detail', `Environment check failed: ${err.message}`));
+        ui.envInstallHint.classList.add('hidden');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Starter Prompt Dispatch
+    // -------------------------------------------------------------------------
+
+    async function runStarterPrompt(prompt, plugin, btn, textEl) {
+      btn.disabled = true;
+      textEl.textContent = 'Sending to chat…';
+      try {
+        const agent = window.sidecar && window.sidecar.agent;
+        if (window.sidecar && window.sidecar.conversationId && agent && typeof agent.sendMessage === 'function') {
+          await agent.sendMessage(prompt);
+          setStatus(`Sent starter prompt from ${plugin.displayName} to chat.`);
+          textEl.textContent = 'Sent to chat ✓';
+        } else if (agent && typeof agent.startConversation === 'function') {
+          const res = await agent.startConversation(prompt, plugin.displayName);
+          const newId = res && (res.conversationId || res.conversation_id);
+          if (newId && window.sidecar && window.sidecar.ui && typeof window.sidecar.ui.toggleConversation === 'function') {
+            window.sidecar.ui.toggleConversation(newId);
+          }
+          setStatus(`Started new chat with prompt from ${plugin.displayName}.`);
+          textEl.textContent = 'Started chat ✓';
+        } else {
+          await navigator.clipboard.writeText(prompt);
+          setStatus(`Copied starter prompt from ${plugin.displayName} to clipboard.`);
+          textEl.textContent = 'Copied prompt ✓';
+        }
+        setTimeout(() => {
+          textEl.textContent = prompt;
+          btn.disabled = false;
+        }, 1600);
+      } catch (err) {
+        setStatus(`Could not send starter prompt: ${err.message}`);
+        textEl.textContent = prompt;
+        btn.disabled = false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Additional / Private Catalog Sources Strip
+    // -------------------------------------------------------------------------
+
+    async function handleRemoveSource(src, btn) {
+      btn.disabled = true;
+      btn.textContent = 'Removing…';
+      try {
+        const payload = await apiPost('/api/sources/remove', { id: src.id, workspaceUris });
+        if (activeSourceFilter === src.id) activeSourceFilter = 'all';
+        applyPayload(payload);
+        setStatus(`Removed catalog source "${src.label}".`);
+      } catch (err) {
+        setStatus(`Could not remove source: ${err.message}`);
+        btn.disabled = false;
+        btn.textContent = 'Remove';
+      }
+    }
+
+    function renderSources() {
+      ui.sourcesPills.replaceChildren();
+      ui.sourcesList.replaceChildren();
+      ui.sourceFilter.replaceChildren();
+
+      for (const src of sources) {
+        ui.sourcesPills.appendChild(
+          createStatusPill({
+            status: src.status,
+            name: src.label,
+            value: `(${src.pluginCount})`,
+            title: src.warning || `${src.location}${src.ref ? ` (${src.ref})` : ''}`,
+          })
+        );
+
+        const locParts = [src.location];
+        if (src.ref) locParts.push(`ref: ${src.ref}`);
+        if (src.subdir) locParts.push(`dir: ${src.subdir}`);
+
+        const actions = [];
+        if (src.builtin) actions.push(createChip('Official', 'chip source-chip'));
+        else if (src.managed) actions.push(createChip('Managed (env)', 'chip source-chip'));
+        else actions.push(createButton('Remove', 'btn secondary btn-xs', (btn) => handleRemoveSource(src, btn)));
+
+        ui.sourcesList.appendChild(
+          createDetailRow({
+            status: src.status,
+            title: `${src.label} (${src.pluginCount})`,
+            badge: src.type,
+            detail: src.warning ? `${locParts.join(' · ')} — ${src.warning}` : locParts.join(' · '),
+            actions,
+          })
+        );
+      }
+
+      if (sources.length > 1) {
+        ui.sourceFilter.classList.remove('hidden');
+        const filterItems = [
+          { id: 'all', label: `All (${plugins.length})` },
+          ...sources.map((s) => ({ id: s.id, label: `${s.label} (${s.pluginCount})` })),
+        ];
+        for (const item of filterItems) {
+          ui.sourceFilter.appendChild(
+            createButton(
+              item.label,
+              'filter-pill' + (activeSourceFilter === item.id ? ' active' : ''),
+              () => {
+                activeSourceFilter = item.id;
+                renderSources();
+                renderPlugins();
+              }
+            )
+          );
+        }
+      } else {
+        activeSourceFilter = 'all';
+        ui.sourceFilter.classList.add('hidden');
+      }
+    }
+
+    ui.sourceForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      ui.sourceError.classList.add('hidden');
+      ui.sourceError.textContent = '';
+
+      const location = ui.srcLocation.value.trim();
+      if (!location) return;
+
+      ui.btnAddSource.disabled = true;
+      ui.btnAddSource.textContent = 'Adding…';
+      try {
+        const payload = await apiPost('/api/sources/add', {
+          location,
+          ref: ui.srcRef.value.trim(),
+          subdir: ui.srcSubdir.value.trim(),
+          label: ui.srcLabel.value.trim(),
+          workspaceUris,
+        });
+        ui.srcLocation.value = '';
+        ui.srcRef.value = '';
+        ui.srcSubdir.value = '';
+        ui.srcLabel.value = '';
+        applyPayload(payload);
+        const added = payload.addedSource;
+        const summary = sources.find((s) => s.id === added?.id);
+        setStatus(
+          summary && summary.status === 'error'
+            ? `Added "${added.label}" with warning: ${summary.warning}`
+            : `Added catalog source "${added?.label || location}" (${summary ? summary.pluginCount : 0} plugins).`
+        );
+      } catch (err) {
+        ui.sourceError.textContent = err.message;
+        ui.sourceError.classList.remove('hidden');
+      } finally {
+        ui.btnAddSource.disabled = false;
+        ui.btnAddSource.textContent = 'Add Source';
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // Shared In-Panel Confirmation Dialog (Plugins + CLI Tools)
+    // -------------------------------------------------------------------------
+
+    function openConfirmDialog(action) {
+      pendingAction = action;
+      actionRunning = false;
+      ui.dialogError.classList.add('hidden');
+      ui.dialogError.textContent = '';
+      ui.dialogDetails.replaceChildren();
+
+      if (action.kind === 'install-tool') {
+        const tool = action.tool;
+        const isUpdate = tool.actionLabel === 'Update';
+        ui.dialogTitle.textContent = isUpdate ? `Allow Updating ${tool.displayName}?` : `Allow Installing ${tool.displayName}?`;
+        ui.dialogSummary.textContent = tool.note || `This installs ${tool.displayName} directly on your workstation.`;
+        ui.dialogConfirm.textContent = isUpdate ? `Allow & Update` : `Allow & Install`;
+        ui.dialogConfirm.className = 'btn primary';
+        appendDialogItem(tool.displayName, [
+          `Source: ${tool.sourceLabel}`,
+          `Target: ${tool.targetPath}`,
+        ]);
+      } else if (action.kind === 'uninstall') {
+        const plugin = action.plugins[0];
+        const dirName = plugin.installedDir || plugin.slug;
+        ui.dialogTitle.textContent = 'Allow Plugin Removal?';
+        ui.dialogSummary.textContent = 'This removes the selected plugin from your Antigravity plugins directory.';
+        ui.dialogConfirm.textContent = 'Allow & Uninstall';
+        ui.dialogConfirm.className = 'btn danger';
+        appendDialogItem(plugin.displayName, [`Target: ${installDir}/${dirName}`]);
+      } else {
+        const isUpdate = action.kind === 'update';
+        const count = action.plugins.length;
+        const isSwitch = isUpdate && count === 1 && Boolean(action.plugins[0].channelMismatch);
+        ui.dialogTitle.textContent = isSwitch
+          ? 'Allow Switching Plugin Version?'
+          : isUpdate
+            ? 'Allow Plugin Update?'
+            : count === 1
+              ? 'Allow Plugin Installation?'
+              : `Allow Installing ${count} Plugins?`;
+        ui.dialogSummary.textContent = isSwitch
+          ? 'This replaces the installed copy with the selected branch/release from the configured catalog source.'
+          : isUpdate
+            ? 'This fetches the selected branch/release from the configured catalog source and replaces the installed copy.'
+            : 'This installs the selected plugin(s) from the active branch/release into your Antigravity plugins directory.';
+        ui.dialogConfirm.textContent = isSwitch
+          ? 'Allow & Switch'
+          : isUpdate
+            ? 'Allow & Update'
+            : 'Allow & Install';
+        ui.dialogConfirm.className = 'btn primary';
+
+        for (const plugin of action.plugins) {
+          const loc = plugin.githubUrl || plugin.sourceLocation || plugin.sourceLabel;
+          const lines = [`Source: ${plugin.sourceLabel || 'Horizon SDV'} (${loc})`];
+          if (plugin.sourceRef) lines.push(`Version / Ref: ${plugin.sourceRef}`);
+          lines.push(`Target: ${installDir}/${plugin.slug}`);
+          appendDialogItem(plugin.displayName, lines);
+        }
+      }
+
+      ui.dialogCancel.disabled = false;
+      ui.dialogConfirm.disabled = false;
+      ui.dialog.showModal();
+    }
+
+    ui.dialogCancel.addEventListener('click', () => {
+      if (!actionRunning) {
+        pendingAction = null;
+        ui.dialog.close();
+      }
+    });
+
+    ui.dialog.addEventListener('cancel', (event) => {
+      if (actionRunning) event.preventDefault();
+    });
+
+    ui.dialogConfirm.addEventListener('click', async () => {
+      if (!pendingAction || actionRunning) return;
+      actionRunning = true;
+      ui.dialogCancel.disabled = true;
+      ui.dialogConfirm.disabled = true;
+      ui.dialogError.classList.add('hidden');
+      ui.dialogError.textContent = '';
+
+      const action = pendingAction;
+      const isSwitch =
+        action.kind === 'update' &&
+        action.plugins.length === 1 &&
+        Boolean(action.plugins[0].channelMismatch);
+      ui.dialogConfirm.textContent =
+        action.kind === 'uninstall'
+          ? 'Uninstalling…'
+          : isSwitch
+            ? 'Switching…'
+            : action.kind === 'update' || (action.kind === 'install-tool' && action.tool.actionLabel === 'Update')
+              ? 'Updating…'
+              : 'Installing…';
+
+      try {
+        if (action.kind === 'install-tool') {
+          const payload = await apiPost('/api/env/install', {
+            tool: action.tool.id,
+            workspaceUris,
+          });
+          renderEnvStatus(payload);
+          const res = payload.installResult;
+          const pathHint = res && !res.inPath ? ' Expand Env to copy the PATH export command.' : '';
+          setStatus(`Installed ${action.tool.displayName} (${res?.version || 'ready'}) at ${res?.installedPath || action.tool.targetPath}.${pathHint}`);
+        } else if (action.kind === 'uninstall') {
+          const plugin = action.plugins[0];
+          const payload = await apiPost('/api/plugins/uninstall', {
+            slug: plugin.slug,
+            sourceId: plugin.sourceId,
+            workspaceUris,
+          });
+          selectedKeys.delete(getPluginKey(plugin));
+          applyPayload(payload);
+          setStatus(`Uninstalled ${plugin.displayName}. Reload or start a new turn for changes to take effect.`);
+        } else {
+          const targets = action.plugins.map((p) => ({ sourceId: p.sourceId, slug: p.slug }));
+          const payload = await apiPost('/api/plugins/install', { targets, workspaceUris });
+          for (const p of action.plugins) selectedKeys.delete(getPluginKey(p));
+          applyPayload(payload);
+          const verb = isSwitch ? 'Switched' : action.kind === 'update' ? 'Updated' : 'Installed';
+          const refSuffix = isSwitch && action.plugins[0].sourceRef ? ` to ${action.plugins[0].sourceRef}` : '';
+          setStatus(
+            `${verb} ${targets.length === 1 ? action.plugins[0].displayName : `${targets.length} plugins`}${refSuffix}. Active on your next turn.`
+          );
+        }
+        pendingAction = null;
+        ui.dialog.close();
+      } catch (err) {
+        ui.dialogError.textContent = `Action failed: ${err.message}`;
+        ui.dialogError.classList.remove('hidden');
+        ui.dialogCancel.disabled = false;
+        ui.dialogConfirm.disabled = false;
+        ui.dialogConfirm.textContent =
+          action.kind === 'uninstall'
+            ? 'Retry Uninstall'
+            : isSwitch
+              ? 'Retry Switch'
+              : action.kind === 'update'
+                ? 'Retry Update'
+                : 'Retry Install';
+      } finally {
+        actionRunning = false;
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // Plugin List Rendering
+    // -------------------------------------------------------------------------
+
+    function renderBatchBar() {
+      const count = selectedKeys.size;
+      ui.batchBar.classList.toggle('hidden', count === 0);
+      ui.batchLabel.textContent = `${count} selected`;
+    }
+
+    function statusChipMeta(state) {
+      if (state === 'enabled') return { text: 'Installed', cls: 'chip ok' };
+      if (state === 'disabled') return { text: 'Disabled', cls: 'chip warn' };
+      return { text: 'Not installed', cls: 'chip' };
+    }
+
+    function renderPlugins() {
+      const installedCount = plugins.filter((p) => p.installState !== 'not_installed').length;
+      ui.installedPill.textContent = `${installedCount} / ${plugins.length} installed`;
+      ui.installedPill.className = 'chip' + (installedCount > 0 ? ' ok' : '');
+
+      ui.pluginList.replaceChildren();
+
+      const visiblePlugins =
+        activeSourceFilter === 'all' ? plugins : plugins.filter((p) => p.sourceId === activeSourceFilter);
+
+      if (visiblePlugins.length === 0) {
+        ui.pluginList.appendChild(
+          el(
+            'div',
+            'banner',
+            plugins.length === 0
+              ? 'No plugins found in configured catalog sources.'
+              : 'No plugins found in the selected source.'
+          )
+        );
+        renderBatchBar();
+        return;
+      }
+
+      const sortedPlugins = [...visiblePlugins].sort((a, b) => {
+        if (Boolean(a.recommended) !== Boolean(b.recommended)) return a.recommended ? -1 : 1;
+        return String(a.slug || '').localeCompare(String(b.slug || ''));
+      });
+
+      const hasConversation = Boolean(window.sidecar && window.sidecar.conversationId);
+      const showSourceBadge = sources.length > 1;
+
+      for (const plugin of sortedPlugins) {
+        const pluginKey = getPluginKey(plugin);
+        const isInstalled = plugin.installState !== 'not_installed';
+        const isEnabled = plugin.installState === 'enabled';
+        const isSelected = selectedKeys.has(pluginKey);
+        const prompts = Array.isArray(plugin.suggestedPrompts) ? plugin.suggestedPrompts : [];
+
+        const card = el(
+          'article',
+          'plugin-card' + (isSelected ? ' selected' : '') + (plugin.recommended ? ' recommended' : '')
+        );
+
+        const top = el('div', 'card-top');
+        const titleRow = el('label', 'card-title-row');
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = isSelected;
+        checkbox.ariaLabel = `Select ${plugin.displayName}`;
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) selectedKeys.add(pluginKey);
+          else selectedKeys.delete(pluginKey);
+          card.classList.toggle('selected', checkbox.checked);
+          renderBatchBar();
+        });
+
+        const heading = el('div', 'card-heading');
+        heading.appendChild(el('span', 'plugin-name', plugin.displayName));
+        heading.appendChild(
+          el(
+            'span',
+            'plugin-slug',
+            plugin.sourceId && plugin.sourceId !== 'horizon-official'
+              ? `${plugin.sourceLabel || plugin.sourceId} · ${plugin.slug}`
+              : `agent-plugins/${plugin.slug}`
+          )
+        );
+        titleRow.appendChild(checkbox);
+        titleRow.appendChild(heading);
+        top.appendChild(titleRow);
+
+        const badges = el('div', 'card-badges');
+        if (showSourceBadge && plugin.sourceLabel) {
+          badges.appendChild(createChip(plugin.sourceLabel, 'chip source-chip', plugin.sourceLocation || plugin.sourceLabel));
+        }
+        if (plugin.recommended) {
+          badges.appendChild(createChip('Recommended', 'chip recommended', plugin.recommendReason || ''));
+        }
+        const statusMeta = statusChipMeta(plugin.installState);
+        badges.appendChild(createChip(statusMeta.text, statusMeta.cls));
+        if (plugin.channelMismatch && plugin.installedRef) {
+          badges.appendChild(
+            createChip(
+              `on ${shortRefLabel(plugin.installedRef)}`,
+              'chip warn',
+              `Installed from ${plugin.installedRef}; current channel is ${plugin.sourceRef}`
+            )
+          );
+        }
+        top.appendChild(badges);
+        card.appendChild(top);
+
+        if (plugin.recommendReason) {
+          card.appendChild(el('p', 'recommend-note', `Matches workspace: ${plugin.recommendReason}`));
+        }
+        if (plugin.description) {
+          card.appendChild(el('p', 'plugin-desc', plugin.description));
+        }
+
+        const chips = el('div', 'chips');
+        if (plugin.skills.length > 0) {
+          chips.appendChild(createChip(`${plugin.skills.length} ${plugin.skills.length === 1 ? 'skill' : 'skills'}`, 'chip', plugin.skills.join(', ')));
+        }
+        if (plugin.agents.length > 0) {
+          chips.appendChild(createChip(`${plugin.agents.length} ${plugin.agents.length === 1 ? 'agent' : 'agents'}`, 'chip', plugin.agents.join(', ')));
+        }
+        if (plugin.hasRules) chips.appendChild(createChip('Rules'));
+        if (plugin.hasMcp) chips.appendChild(createChip('MCP'));
+        if (plugin.version) chips.appendChild(createChip(`v${plugin.version}`));
+        if (chips.childElementCount > 0) card.appendChild(chips);
+
+        const actions = el('div', 'card-actions');
+        const btnGroup = el('div', 'btn-group');
+        const targetLabel =
+          plugin.channelMismatch && plugin.sourceRef
+            ? `Switch to ${plugin.sourceRef === latestReleaseRef ? 'Release' : shortRefLabel(plugin.sourceRef)}`
+            : isInstalled
+              ? 'Update'
+              : 'Install';
+        const actionCls = !isInstalled || plugin.channelMismatch ? 'btn primary' : 'btn secondary';
+        btnGroup.appendChild(
+          createButton(targetLabel, actionCls, () =>
+            openConfirmDialog({ kind: isInstalled ? 'update' : 'install', plugins: [plugin] })
+          )
+        );
+        if (isInstalled) {
+          btnGroup.appendChild(
+            createButton('Uninstall', 'btn secondary', () => openConfirmDialog({ kind: 'uninstall', plugins: [plugin] }))
+          );
+        }
+        btnGroup.appendChild(
+          createButton('Copy CLI', 'btn secondary', (btn) =>
+            copyText(plugin.installCommand, `Copied CLI install command for ${plugin.slug}.`, btn)
+          )
+        );
+        actions.appendChild(btnGroup);
+
+        if (typeof plugin.githubUrl === 'string' && plugin.githubUrl.startsWith('https://github.com/')) {
+          const link = el('a', 'gh-link', 'GitHub ↗');
+          link.href = plugin.githubUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          actions.appendChild(link);
+        }
+        card.appendChild(actions);
+
+        if (isEnabled && (plugin.skills.length > 0 || prompts.length > 0)) {
+          const details = el('details', 'card-details');
+          details.open = expandedKeys.has(pluginKey);
+          details.addEventListener('toggle', () => {
+            if (details.open) expandedKeys.add(pluginKey);
+            else expandedKeys.delete(pluginKey);
+          });
+
+          const summaryParts =
+            prompts.length > 0
+              ? [
+                  'Quick launch',
+                  `${prompts.length} ${prompts.length === 1 ? 'prompt' : 'prompts'}`,
+                  ...(plugin.skills.length > 0
+                    ? [`${plugin.skills.length} ${plugin.skills.length === 1 ? 'skill' : 'skills'}`]
+                    : []),
+                ]
+              : [`Installed skills (${plugin.skills.length})`];
+          details.appendChild(el('summary', 'card-details-summary', summaryParts.join(' · ')));
+
+          const body = el('div', 'card-details-body');
+          if (plugin.skills.length > 0) {
+            body.appendChild(el('span', 'drawer-label', 'Skills'));
+            const tags = el('div', 'skill-tags');
+            for (const skill of plugin.skills) tags.appendChild(el('span', 'skill-tag', skill));
+            body.appendChild(tags);
+          }
+          if (prompts.length > 0) {
+            body.appendChild(el('span', 'drawer-label', hasConversation ? 'Run prompt in chat' : 'Start chat with prompt'));
+            const list = el('div', 'prompt-list');
+            for (const prompt of prompts) {
+              const pBtn = el('button', 'prompt-btn');
+              pBtn.type = 'button';
+              pBtn.title = hasConversation ? 'Send prompt to current chat' : 'Start a new chat with this prompt';
+              const icon = el('span', 'prompt-icon', '▶');
+              icon.setAttribute('aria-hidden', 'true');
+              const textEl = el('span', 'prompt-text', prompt);
+              pBtn.appendChild(icon);
+              pBtn.appendChild(textEl);
+              pBtn.addEventListener('click', () => runStarterPrompt(prompt, plugin, pBtn, textEl));
+              list.appendChild(pBtn);
+            }
+            body.appendChild(list);
+          }
+
+          details.appendChild(body);
+          card.appendChild(details);
+        }
+
+        ui.pluginList.appendChild(card);
+      }
+
+      renderBatchBar();
+    }
+
+    // -------------------------------------------------------------------------
+    // Catalog Lifecycle & Workspace Hooks
+    // -------------------------------------------------------------------------
+
+    function formatSourceLabel(payload) {
+      const map = {
+        github: 'Live from GitHub',
+        cache: 'Cached from GitHub',
+        'cache-stale': 'Cached (offline)',
+        local: 'Local checkout',
+        'offline-seed': 'Built-in fallback',
+      };
+      const parts = [map[payload.source] || payload.source];
+      if (payload.fetchedAt) parts.push(`synced ${new Date(payload.fetchedAt).toLocaleTimeString()}`);
+      if (payload.recommendedCount > 0) parts.push(`${payload.recommendedCount} recommended`);
+      return parts.join(' · ');
+    }
+
+    function shortRefLabel(ref) {
+      if (!ref) return '';
+      return String(ref).replace(/^HORIZON_RELEASE_/i, '');
+    }
+
+    function renderChannelToggle() {
+      const hasRelease = Boolean(latestReleaseRef);
+      ui.btnChannelRelease.textContent = hasRelease
+        ? `Release (${shortRefLabel(latestReleaseRef)})`
+        : 'Release';
+      ui.btnChannelRelease.title = hasRelease
+        ? `Use latest release tag (${latestReleaseRef})`
+        : 'No release tag found';
+      ui.btnChannelRelease.disabled = isLoading || !hasRelease;
+      ui.btnChannelRelease.classList.toggle('active', officialChannel === 'release');
+      ui.btnChannelRelease.setAttribute('aria-pressed', String(officialChannel === 'release'));
+
+      ui.btnChannelMain.textContent = mainRef || 'main';
+      ui.btnChannelMain.title = `Use development branch (${mainRef || 'main'})`;
+      ui.btnChannelMain.disabled = isLoading;
+      ui.btnChannelMain.classList.toggle('active', officialChannel !== 'release');
+      ui.btnChannelMain.setAttribute('aria-pressed', String(officialChannel !== 'release'));
+    }
+
+    async function switchChannel(nextChannel) {
+      if (isLoading || nextChannel === officialChannel) return;
+      isLoading = true;
+      renderChannelToggle();
+      ui.btnRefresh.disabled = true;
+      try {
+        const payload = await apiPost('/api/channel', { channel: nextChannel, workspaceUris });
+        applyPayload(payload);
+        const refText = payload.activeRef || nextChannel;
+        setStatus(`Switched official skills channel to ${nextChannel === 'release' ? `Release (${refText})` : refText}.`);
+      } catch (err) {
+        setStatus(`Could not switch channel: ${err.message}`);
+      } finally {
+        isLoading = false;
+        ui.btnRefresh.disabled = false;
+        renderChannelToggle();
+      }
+    }
+
+    function applyPayload(payload) {
+      plugins = Array.isArray(payload.plugins) ? payload.plugins : [];
+      sources = Array.isArray(payload.sources) ? payload.sources : [];
+      officialChannel = payload.channel === 'release' ? 'release' : 'main';
+      mainRef = payload.mainRef || 'main';
+      latestReleaseRef = payload.latestReleaseRef || null;
+      if (payload.installDir) installDir = payload.installDir;
+      ui.repoSubtitle.textContent =
+        sources.length > 1
+          ? `${sources.length} catalog sources · ${payload.repo} (${payload.ref}) + custom`
+          : `${payload.repo} (${payload.ref}) · agent-plugins`;
+      ui.sourceLabel.textContent = formatSourceLabel(payload);
+
+      ui.warningBanner.textContent = payload.warning || '';
+      ui.warningBanner.classList.toggle('hidden', !payload.warning);
+
+      if (activeSourceFilter !== 'all' && !sources.some((s) => s.id === activeSourceFilter)) {
+        activeSourceFilter = 'all';
+      }
+
+      const valid = new Set(plugins.map((p) => getPluginKey(p)));
+      for (const key of Array.from(selectedKeys)) {
+        if (!valid.has(key)) selectedKeys.delete(key);
+      }
+
+      renderChannelToggle();
+      renderSources();
+      renderPlugins();
+    }
+
+    async function loadPlugins(refresh = false) {
+      if (isLoading) return;
+      isLoading = true;
+      renderChannelToggle();
+      ui.btnRefresh.disabled = true;
+      ui.btnRefresh.textContent = refresh ? 'Refreshing…' : 'Loading…';
+      try {
+        const payload = await apiPost('/api/plugins', { refresh, workspaceUris });
+        applyPayload(payload);
+        if (refresh) {
+          const installedCount = plugins.filter((p) => p.installState !== 'not_installed').length;
+          setStatus(`Refreshed at ${new Date().toLocaleTimeString()} · ${installedCount} / ${plugins.length} installed.`);
+        }
+      } catch (err) {
+        ui.sourceLabel.textContent = 'Catalog load failed';
+        setStatus(`Refresh failed: ${err.message}`);
+      } finally {
+        isLoading = false;
+        ui.btnRefresh.disabled = false;
+        ui.btnRefresh.textContent = 'Refresh';
+        renderChannelToggle();
+      }
+    }
+
+    ui.btnChannelRelease.addEventListener('click', () => switchChannel('release'));
+    ui.btnChannelMain.addEventListener('click', () => switchChannel('main'));
+
+    ui.btnRefresh.addEventListener('click', () => {
+      loadEnvStatus();
+      loadPlugins(true);
+    });
+
+    ui.btnBatchInstall.addEventListener('click', () => {
+      const chosen = plugins.filter((p) => selectedKeys.has(getPluginKey(p)));
+      if (chosen.length > 0) openConfirmDialog({ kind: 'install', plugins: chosen });
+    });
+
+    ui.btnBatchCopy.addEventListener('click', () => {
+      const chosen = plugins.filter((p) => selectedKeys.has(getPluginKey(p)));
+      if (chosen.length === 0) return;
+      copyText(chosen.map((p) => p.installCommand).join('\n'), `Copied ${chosen.length} CLI install command(s).`, ui.btnBatchCopy);
+    });
+
+    ui.btnBatchClear.addEventListener('click', () => {
+      selectedKeys.clear();
+      renderPlugins();
+    });
+
+    async function readInitialWorkspaceUris(timeoutMs = 300) {
+      if (!window.sidecar || typeof window.sidecar.getWorkspaceUris !== 'function') return [];
+      try {
+        const res = await Promise.race([
+          window.sidecar.getWorkspaceUris(),
+          new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+        ]);
+        return Array.isArray(res) ? res : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function arraysEqual(a, b) {
+      return a.length === b.length && a.every((v, i) => v === b[i]);
+    }
+
+    async function init() {
+      workspaceUris = await readInitialWorkspaceUris(300);
+      if (window.sidecar && typeof window.sidecar.onWorkspaceChange === 'function') {
+        window.sidecar.onWorkspaceChange((uris) => {
+          const next = Array.isArray(uris) ? uris : [];
+          if (!arraysEqual(workspaceUris, next)) {
+            workspaceUris = next;
+            loadPlugins(false);
+          }
+        });
+      }
+      loadEnvStatus();
+      await loadPlugins(false);
+    }
+
+    init();
+  </script>
+</body>
+</html>

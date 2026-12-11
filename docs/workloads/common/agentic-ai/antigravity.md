@@ -171,6 +171,7 @@ pkill -f antigravity   # or kill -9 <pid> if needed
 **Related bug:** [[Bug] Antigravity Desktop App v2.0 Fails to Reopen After Being Closed on Windows 11 Requires Force Termination](https://github.com/google-antigravity/antigravity-cli/issues/108)
 
 ## References
+* Horizon Antigravity Sidebar extension: [antigravity-horizon-sidebar.md](./antigravity-horizon-sidebar.md)
 * Scripts: workloads/cloud-workstations/pipelines/workstation-images/common-utils/antigravity/
 * Config ops: Cloud Workstations config admin operations
 * GitHub release https://github.com/google-antigravity/antigravity-cli/releases#release-1.1.0

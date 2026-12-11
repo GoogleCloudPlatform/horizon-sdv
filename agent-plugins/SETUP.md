@@ -4,6 +4,9 @@ This directory contains the central, domain-specific AI plugins for the Horizon 
 
 ## 🚀 Installation (For Developers & IDE Users)
 
+> [!TIP]
+> Prefer a graphical sidebar? Install the **[Horizon Extension for Antigravity](../docs/workloads/common/agentic-ai/antigravity-horizon-sidebar.md)** (`antigravity-horizon-sidebar`) to browse, install, switch between Release and `main`, and manage Horizon plugins directly inside Antigravity.
+
 If you are working on a local Cloud Workstation or directly in your IDE, the easiest way to load a plugin is via the official Antigravity CLI.
 
 Use the `agy plugin install` command and point it to the GitHub repository URL of the specific plugin.
