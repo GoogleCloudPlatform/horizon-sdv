@@ -819,7 +819,7 @@ The Developer Portal, Horizon API, Horizon CLI and Module Manager share three ro
 | Keycloak Group | `horizon-api` Client Role | Horizon Role | Access Level |
 |----------------|---------------------------|--------------|--------------|
 | `administrators` | `admin` | Admin | Developer access, plus manage modules and portal settings, submit Admin-only templates, abort or delete any workflow, and open the Admin applications |
-| `developers` | `developer` | Developer | Submit developer templates, abort own workflows, and open Argo Workflows |
+| `developers` | `developer` | Developer | Submit developer templates, abort own workflows, and view workflows and logs in Argo Workflows |
 | `viewers`, or no group | none | Viewer | Read-only access to modules, the catalog, workflows, logs and artifacts |
 
 Every signed-in `horizon` realm user is at least a viewer, including users created on first sign-in by an identity provider. Per-endpoint permissions are in [Interfaces](architecture/06_interfaces.md). Users see their role under **Your access** in the Developer Portal and with `horizon auth status`.
@@ -997,7 +997,7 @@ Argo Workflows is the workflow orchestration tool used to define and execute aut
 
 1. To Access Argo Workflows UI, go to the Horizon Landing page here: `https://<SUB_DOMAIN>.<HORIZON_DOMAIN>` and click on the Open button within the Argo Workflows app card as below.   
    <img src="images/argo_workflows_open.png" width="325" />
-2. Log-in to Argo Workflows by clicking on the "Login" with SSO button. (Your user must be assigned to `developers` or `administrators` on Keycloak for SSO access)   
+2. Log-in to Argo Workflows by clicking on the "Login" with SSO button. (Your user must be assigned to `developers` or `administrators` on Keycloak for SSO access. Members of `developers` have read-only access and submit workflows through the Developer Portal, Horizon API or Horizon CLI.)   
 
 ## Section #5 - Optional - GitHub Setup
 

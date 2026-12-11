@@ -120,6 +120,8 @@ rules:
   - list
   - watch
 ---
+# Read-only: developers submit and abort through Horizon API, where the template's required role,
+# run ownership and the audit log apply. The Argo Workflows server checks none of them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -132,17 +134,6 @@ rules:
   - argoproj.io
   resources:
   - workflows
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - argoproj.io
-  resources:
   - workflowtemplates
   - cronworkflows
   verbs:
