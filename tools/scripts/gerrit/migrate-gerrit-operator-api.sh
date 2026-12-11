@@ -187,19 +187,27 @@ load_target() {
   fi
 }
 
+# Reports whether gcloud indicates that container.googleapis.com or
+# gkehub.googleapis.com is not enabled. Callers skip the operator migration
+# in that case, as they do when the cluster does not exist.
+gcloud_api_disabled() {
+  echo "$1" | grep -qiE 'SERVICE_DISABLED|not enabled|has not been used in project|or it is disabled'
+}
+
 cluster_exists() {
   local err status
   set +e
   err="$(gcloud container clusters describe "$CLUSTER" \
     --location="$REGION" \
     --project="$PROJECT_ID" \
+    --quiet \
     --format='value(name)' 2>&1)"
   status=$?
   set -e
   if [[ "$status" -eq 0 ]]; then
     return 0
   fi
-  if echo "$err" | grep -qiE 'not found|NOT_FOUND|404'; then
+  if echo "$err" | grep -qiE 'not found|NOT_FOUND|404' || gcloud_api_disabled "$err"; then
     return 1
   fi
   log_err "Could not describe GKE cluster ${CLUSTER}: ${err}"
@@ -216,7 +224,7 @@ connect_cluster() {
   export KUBECONFIG="$WORKDIR/kubeconfig"
   local attempt err status
   for attempt in "$REGION" "" "global"; do
-    local -a args=(container fleet memberships get-credentials "$CLUSTER" --project="$PROJECT_ID")
+    local -a args=(container fleet memberships get-credentials "$CLUSTER" --project="$PROJECT_ID" --quiet)
     if [[ -n "$attempt" ]]; then
       args+=(--location="$attempt")
     fi
@@ -226,6 +234,11 @@ connect_cluster() {
     set -e
     if [[ "$status" -eq 0 ]]; then
       return 0
+    fi
+    if gcloud_api_disabled "$err"; then
+      log_info "Cluster ${CLUSTER} has no fleet membership yet. Skipping Gerrit operator migration."
+      DONE=true
+      exit 0
     fi
     if echo "$err" | grep -qiE 'auth|UNAUTHENTICATED|PERMISSION_DENIED|permission|forbidden'; then
       log_err "Connect Gateway login failed: ${err}"
