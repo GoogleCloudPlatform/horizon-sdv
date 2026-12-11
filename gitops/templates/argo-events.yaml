@@ -46,8 +46,9 @@ spec:
       - CreateNamespace=true
     automated: {}
 ---
-# NetworkPolicy: allow webhook EventSource ingress on port 12000 (sensors in argo-events + Horizon API submit).
-{{- if .Values.config.enableNetworkPolicies }}
+# NetworkPolicy: webhook EventSource ingress on TCP 12000 from the argo-events and horizon-api namespaces.
+# Applied even when config.enableNetworkPolicies is false, because the webhook has no token or role check.
+# Any pod in those namespaces can connect. The Argo Workflows server creates Workflows under its SSO RBAC.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -72,7 +73,6 @@ spec:
       ports:
         - protocol: TCP
           port: 12000
-{{- end }}
 ---
 apiVersion: v1
 kind: ServiceAccount

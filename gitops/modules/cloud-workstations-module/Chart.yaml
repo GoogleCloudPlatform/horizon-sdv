@@ -15,7 +15,7 @@
 apiVersion: v2
 name: cloud-workstations-module
 description: Cloud Workstations module (controller, CRDs, Argo Workflows) via Module Manager
-version: 0.1.0
+version: 0.1.1
 type: application
 appVersion: "0.1.0"
 

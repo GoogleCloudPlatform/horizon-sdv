@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +18,7 @@
 import {
   APP_STATUS_HEADER,
   APP_STATUS_STARTING,
-  getGuacamoleUrl,
+  getBackendUrl,
   MAX_BACKOFF_INTERVAL_MS,
   PROGRESS_RING_CIRCUMFERENCE,
 } from "./constants";
@@ -329,10 +330,9 @@ export function manualConnect(): void {
 }
 
 /**
- * Assigns the browser location to the specific protocol path or root fallback.
+ * Assigns the browser location to the Selkies desktop backend, the only
+ * protocol with a browser client.
  */
 export function startRedirect(): void {
-  const protocol = state.config.connectionId;
-  const targetUrl = protocol ? getGuacamoleUrl(protocol) : "/";
-  windowUtils.assign(targetUrl);
+  windowUtils.assign(getBackendUrl(state.config.backendProxyPath));
 }

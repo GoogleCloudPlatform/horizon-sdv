@@ -108,7 +108,7 @@ async function fetchOne(
   }
 }
 
-async function fetchCatalog(): Promise<ModuleCatalog> {
+export async function fetchCatalog(): Promise<ModuleCatalog> {
   const r = await apiMm('/modules');
   if (!r.ok) {
     return emptyCatalog;

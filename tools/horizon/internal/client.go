@@ -230,7 +230,7 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, jsonBody []byt
 		}
 	}
 	if code < 200 || code > 299 {
-		return nil, fmt.Errorf("%s %s: HTTP %d %s", method, path, code, truncate(string(b), 400))
+		return nil, httpError(method, path, code, b)
 	}
 	return b, nil
 }
@@ -265,7 +265,7 @@ func (c *Client) DoJSONWithHeaders(ctx context.Context, method, path string, jso
 		}
 	}
 	if code < 200 || code > 299 {
-		return nil, fmt.Errorf("%s %s: HTTP %d %s", method, path, code, truncate(string(b), 400))
+		return nil, httpError(method, path, code, b)
 	}
 	return b, nil
 }
@@ -329,7 +329,7 @@ func (c *Client) GetJSON(ctx context.Context, path string) ([]byte, error) {
 		}
 	}
 	if code < 200 || code > 299 {
-		return nil, fmt.Errorf("GET %s: HTTP %d %s", path, code, truncate(string(b), 400))
+		return nil, httpError(http.MethodGet, path, code, b)
 	}
 	return b, nil
 }
@@ -390,7 +390,7 @@ func (c *Client) StreamGET(ctx context.Context, rawURL string) (*http.Response, 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		return nil, fmt.Errorf("stream GET: HTTP %d %s", resp.StatusCode, truncate(string(b), 400))
+		return nil, httpError("stream GET", "", resp.StatusCode, b)
 	}
 	return resp, nil
 }

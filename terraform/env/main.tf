@@ -559,7 +559,7 @@ module "base" {
           }
         ]
 
-        # Start and stop are the custom role horizonCloudWorkstationsPower in terraform/modules/base.
+        # Start, stop and get are the custom role horizonCloudWorkstationsPower in terraform/modules/base.
         roles    = toset([])
         sa_roles = toset([])
         # Argo archives step logs to the artifact bucket with the pod identity. That bucket is created by
@@ -617,7 +617,8 @@ module "base" {
     local.sdv_gcp_common_secrets_map,
     var.scm_auth_method == "app" ? local.sdv_gcp_github_app_secrets_map : local.sdv_gcp_userpass_secrets_map,
     local.sub_env_secrets,
-    local.sub_env_git_secrets
+    local.sub_env_git_secrets,
+    local.keycloak_default_users_secrets
   )
 
   #sdv_gcp_secrets_map = local.sdv_gcp_secrets_map
@@ -691,6 +692,10 @@ module "base" {
 
   # Network policies configuration
   sdv_enable_network_policies = var.sdv_enable_network_policies
+  # Horizon API and Module Manager role checks
+  sdv_enable_role_checks = var.sdv_enable_role_checks
+  # Default Keycloak users, one per Horizon role
+  sdv_keycloak_create_default_users = var.sdv_keycloak_create_default_users
   # KMS encryption for GKE secrets (optional)
   sdv_enable_kms_encryption = var.sdv_enable_kms_encryption
   # False reuses finished Docker layers. True rebuilds all layers

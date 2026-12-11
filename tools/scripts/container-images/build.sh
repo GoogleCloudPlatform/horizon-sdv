@@ -39,6 +39,10 @@ TFVARS_FILE="${REPO_ROOT}/terraform/env/terraform.tfvars"
 LOCALS_FILE="${REPO_ROOT}/terraform/modules/base/locals.tf"
 VERSIONS_FILE="${REPO_ROOT}/versions.yaml"
 ENV_MAIN_FILE="${REPO_ROOT}/terraform/env/main.tf"
+# Images whose go.mod replaces the shared Go auth library with a relative path to images/shared/horizonauth.
+# They are built with images/ as the context. Keep in sync with horizonauth_image_keys in
+# terraform/modules/sdv-container-images/main.tf.
+HORIZONAUTH_IMAGES=(horizon-api-app module-manager-app horizon-dev-portal)
 
 # ---------------------------------------------------------------------------
 # Defaults
@@ -810,6 +814,11 @@ build_image() {
   local context_dir="${IMAGES_DIR}/${directory}/${name}"
   local dockerfile_path=""
   local platform_flag=""
+
+  if [[ " ${HORIZONAUTH_IMAGES[*]} " == *" ${name} "* ]]; then
+    dockerfile_path="${context_dir}/Dockerfile"
+    context_dir="${IMAGES_DIR}"
+  fi
 
   if [[ ! -d "$context_dir" ]]; then
     log_err "Build context directory not found: ${context_dir}"

@@ -14,6 +14,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */}}
 
+{{/*
+Fixed choices of a parameter. The Portal draws a dropdown and Horizon API rejects other values.
+Entries are always quoted: the catalog reads only strings, so an unquoted true would drop the dropdown.
+*/}}
+{{- define "cws.enum" -}}
+enum:
+{{- range .enum }}
+  - {{ . | quote }}
+{{- end }}
+{{- end -}}
+
 {{/* WorkflowTemplate spec.arguments.parameters from values.imageBuild.parameters. */}}
 {{- define "cws.imageArguments" -}}
 {{- range .Values.imageBuild.parameters }}
@@ -22,11 +33,14 @@ limitations under the License.
   {{- if .description }}
   description: {{ .description | quote }}
   {{- end }}
+  {{- if .enum }}
+  {{- include "cws.enum" . | nindent 2 }}
+  {{- end }}
 {{- end }}
 {{- end -}}
 
 {{/*
-Sensor trigger: submitted-by / submitted-from, then one mapping per imageBuild parameter.
+Sensor trigger: submitted-by / submitted-by-name / submitted-from, then one mapping per imageBuild parameter.
 src.value is the template default so omitted API fields still submit a Workflow.
 */}}
 {{- define "cws.imageSensor" -}}
@@ -36,8 +50,13 @@ src.value is the template default so omitted API fields still submit a Workflow.
   dest: metadata.annotations.horizon-sdv\.io/submitted-by
 - src:
     dependencyName: webhook-dep
+    dataKey: body.submittedBy
+    value: ""
+  dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
+- src:
+    dependencyName: webhook-dep
     dataKey: body.horizonSubmittedFrom
-    value: {{ (index .Values.imageBuild.parameters 0).value | quote }}
+    value: ""
   dest: metadata.labels.horizon-sdv\.io/submitted-from
 {{- range $i, $p := .Values.imageBuild.parameters }}
 - src:
@@ -103,7 +122,7 @@ passwordSecret:
 
 {{- define "cws.commonBuildParams" -}}
 - name: horizonSubmittedFrom
-  value: '{{ "{{" }}workflow.parameters.horizonSubmittedFrom{{ "}}" }}'
+  value: ""
 - name: cloudProject
   value: {{ include "cws.cloudProject" . | quote }}
 - name: cloudRegion
@@ -260,15 +279,23 @@ print_status() {
     ((.status.conditions // [])[] | "condition \(.type)=\(.status) reason=\(.reason // "-") message=\(.message // "-")")'
 }
 
-# wait_ready RESOURCE NAME TIMEOUT
+# wait_ready RESOURCE NAME TIMEOUT [CONFIG]
+# CONFIG is the parent config of a Workstation. The controller deletes a Workstation whose config is
+# being deleted or does not exist, so a disappearing Workstation is explained from that config.
 wait_ready() {
-  local resource=$1 name=$2 timeout=$3 deadline last="" line json state
+  local resource=$1 name=$2 timeout=$3 config=${4:-} deadline last="" line json state cfg
   deadline=$(( $(date +%s) + 10#$timeout ))
   echo "Waiting up to ${timeout}s for $name to become Ready"
   while :; do
     if ! json=$(cr_json "$resource" "$name"); then
       echo "Read failed, retrying"
     elif [[ -z "$json" ]]; then
+      [[ -n "$config" ]] || fail "$name no longer exists"
+      if cfg=$(cr_json "$(resource_for workstationconfig)" "$config") && [[ -z "$cfg" ]]; then
+        fail "workstation '$name' was removed: config '$config' does not exist"
+      elif [[ -n "$cfg" && -n "$(jq -r '.metadata.deletionTimestamp // empty' <<<"$cfg")" ]]; then
+        fail "workstation '$name' was removed: config '$config' is being deleted"
+      fi
       fail "$name no longer exists"
     else
       line=$(progress_line <<<"$json")
@@ -281,6 +308,11 @@ wait_ready() {
       if [[ "$state" == failed ]]; then
         print_status <<<"$json"
         fail "$name failed; see the conditions above"
+      fi
+      # The controller removes a Workstation whose config is deleting or gone, so check the config on every poll.
+      if [[ -n "$config" ]] && cfg=$(cr_json "$(resource_for workstationconfig)" "$config"); then
+        [[ -n "$cfg" ]] || fail "workstation '$name' cannot become Ready: config '$config' does not exist"
+        [[ -z "$(jq -r '.metadata.deletionTimestamp // empty' <<<"$cfg")" ]] || fail "workstation '$name' cannot become Ready: config '$config' is being deleted"
       fi
     fi
     if (( $(date +%s) >= deadline )); then
@@ -346,12 +378,14 @@ Platform values for the config workflows, passed to steps as env. Rendering fail
 {{/*
 Ordered parameter list of cws-create-config ("create") or cws-update-config ("update").
 Usage: include "cws.configParamList" (dict "root" . "mode" "create") | fromJsonArray
+On update, updateRequired parameters have no default and no enum. The Portal preselects the first
+enum entry when there is no default, so an untouched update would replace the image or the disks.
 */}}
 {{- define "cws.configParamList" -}}
 {{- $out := list -}}
 {{- range .root.Values.configParameters -}}
 {{- if and .updateRequired (eq $.mode "update") -}}
-{{- $out = append $out (merge (dict "description" (printf "REQUIRED: %s" .description)) (omit . "value")) -}}
+{{- $out = append $out (merge (dict "description" (printf "REQUIRED: %s" .description)) (omit . "value" "enum")) -}}
 {{- else if not (and .createOnly (eq $.mode "update")) -}}
 {{- $out = append $out . -}}
 {{- end -}}
@@ -361,11 +395,8 @@ Usage: include "cws.configParamList" (dict "root" . "mode" "create") | fromJsonA
 
 {{/*
 WorkflowTemplate spec.arguments.parameters from a list of {name, value?, description?}.
-horizonSubmittedFrom comes first, as the Sensor maps it to index 0.
 */}}
 {{- define "cws.arguments" -}}
-- name: horizonSubmittedFrom
-  value: ""
 {{- range . }}
 - name: {{ .name }}
   {{- if hasKey . "value" }}
@@ -373,6 +404,9 @@ horizonSubmittedFrom comes first, as the Sensor maps it to index 0.
   {{- end }}
   {{- with .description }}
   description: {{ . | quote }}
+  {{- end }}
+  {{- if .enum }}
+  {{- include "cws.enum" . | nindent 2 }}
   {{- end }}
 {{- end }}
 {{- end -}}
@@ -434,7 +468,6 @@ spec:
                   name: {{ .template }}
                 arguments:
                   parameters:
-                    - name: horizonSubmittedFrom
                     {{- range .params }}
                     - name: {{ .name }}
                     {{- end }}
@@ -445,12 +478,13 @@ spec:
               dest: metadata.annotations.horizon-sdv\.io/submitted-by
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.horizonSubmittedFrom
-              dest: metadata.labels.horizon-sdv\.io/submitted-from
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedFrom
-              dest: spec.arguments.parameters.0.value
+              dest: metadata.labels.horizon-sdv\.io/submitted-from
             {{- range $i, $p := .params }}
             - src:
                 dependencyName: webhook-dep
@@ -458,7 +492,7 @@ spec:
                 {{- if hasKey $p "value" }}
                 value: {{ $p.value | quote }}
                 {{- end }}
-              dest: spec.arguments.parameters.{{ add1 $i }}.value
+              dest: spec.arguments.parameters.{{ $i }}.value
             {{- end }}
 {{- end -}}
 
@@ -584,12 +618,13 @@ param_image() {
   local choice tag path
   choice=$(trim "$containerImage")
   tag=$(param_str containerImageTag latest)
+  [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] \
+    || log_error "containerImageTag must be a valid image tag (letters, digits, '_', '.', '-'; up to 128 characters), got '${tag}'."
   case "$choice" in
-    ""|"C-OSS (VCS)") path=$CWS_IMAGE_CODE_OSS ;;
+    ""|C-OSS) path=$CWS_IMAGE_CODE_OSS ;;
     AS) path=$CWS_IMAGE_ANDROID_STUDIO ;;
     ASfP) path=$CWS_IMAGE_ASFP ;;
-    */*) printf '%s' "$choice"; return ;;
-    *) log_error "containerImage must be 'C-OSS (VCS)', 'AS', 'ASfP' or a full image URI, got '${choice}'." ;;
+    *) log_error "containerImage must be 'C-OSS', 'AS' or 'ASfP', got '${choice}'." ;;
   esac
   printf '%s' "${CWS_REGION}-docker.pkg.dev/${CWS_PROJECT_ID}/${path}:${tag}"
 }
@@ -617,21 +652,25 @@ param_ports() {
 
 # Bare emails become user:<email> (as the Terraform IAM binding did). Bare, user:, group: and
 # serviceAccount: entries must be emails, so a typo fails here rather than at IAM after the config exists.
+# domain:, principal:// and principalSet:// are rejected: they would grant a whole domain or principal set.
+# Same email rule as principals_json in the workstation helpers.
 # Duplicates are dropped ignoring case, first spelling kept, as the controller compares members.
 param_admins() {
-  local parsed bad
+  local parsed bad rejected
   parsed=$(jq -cn --arg v "$wsAdminIamMembers" '
-    def email: test("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    def email: "[^@[:space:]:]+@[^@[:space:].]+(\\.[^@[:space:].]+)+";
     ($v | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))) as $in
+    | ($in | map(select(test("^(user:|group:|serviceAccount:)" + email + "$") or test("^" + email + "$") | not))) as $invalid
     | {
-        bad: ($in | map(select(
-          if test("^(user|group|serviceAccount):") then (sub("^[^:]+:"; "") | email | not)
-          elif test("^(domain:|principal://|principalSet://)") then false
-          else (email | not) end)) | join(", ")),
+        rejected: ($invalid | map(select(test("^(domain|principal|principalSet):"))) | join(", ")),
+        bad: ($invalid | map(select(test("^(domain|principal|principalSet):") | not)) | join(", ")),
         members: ($in
-          | map(if test("^(user:|group:|serviceAccount:|domain:|principal://|principalSet://)") then . else "user:" + . end)
+          | map(if test("^(user:|group:|serviceAccount:)") then . else "user:" + . end)
           | reduce .[] as $m ([]; if any(.[]; ascii_downcase == ($m | ascii_downcase)) then . else . + [$m] end))
       }')
+  rejected=$(jq -r .rejected <<<"$parsed")
+  [[ -z "$rejected" ]] \
+    || log_error "wsAdminIamMembers entries must be a person, a group or a service account. domain:, principal:// and principalSet:// are not allowed, got '${rejected}'."
   bad=$(jq -r .bad <<<"$parsed")
   [[ -z "$bad" ]] \
     || log_error "wsAdminIamMembers entries must be email addresses, optionally prefixed with user:, group: or serviceAccount:, got '${bad}'."
@@ -673,6 +712,7 @@ parse_config_inputs() {
   P_NO_PUBLIC_IP=$(param_bool hostDisablePublicIpAddresses true)
   P_NO_SSH=$(param_bool hostDisableSsh true)
   P_NESTED=$(param_bool hostEnableNestedVirtualization false)
+  P_GPU=$(param_bool hostEnableGpu false)
   P_PD_REQUIRED=$(param_bool pdRequired false)
   P_PD_MOUNT=$(param_str pdMountPath /home)
   P_PD_FS=$(param_str pdFsType "")
@@ -701,6 +741,9 @@ parse_config_inputs() {
 # The snapshot rule is checked on the user input, so a snapshot works once pdFsType and pdSizeGb are blank.
 check_config_rules() {
   local pd_size=${P_PD_SIZE/null/200}
+  if [[ "$P_GPU" == true && "$P_MACHINE" != n1-* ]]; then
+    log_error "hostEnableGpu needs an N1 host machine type, for example n1-standard-8, got hostMachineType '${P_MACHINE}'."
+  fi
   if [[ -n "$P_PD_SNAPSHOT" && ( -n "$P_PD_FS" || "$P_PD_SIZE" != null ) ]]; then
     log_error "If a Persistent disk 'source snapshot' is set then 'file system type' or 'disk size' cannot be specified."
   fi
@@ -728,7 +771,7 @@ config_spec() {
     --arg mode "$1" --arg cluster "$CWS_CLUSTER_ID" --arg project "$CWS_PROJECT_ID" \
     --arg image "$P_IMAGE" --argjson idle "$P_IDLE" --argjson running "$P_RUNNING" --argjson zones "$P_ZONES" \
     --arg machine "$P_MACHINE" --argjson pool "$P_POOL" --argjson boot "$P_BOOT" \
-    --argjson noPublicIp "$P_NO_PUBLIC_IP" --argjson noSsh "$P_NO_SSH" --argjson nested "$P_NESTED" \
+    --argjson noPublicIp "$P_NO_PUBLIC_IP" --argjson noSsh "$P_NO_SSH" --argjson nested "$P_NESTED" --argjson gpu "$P_GPU" \
     --argjson pdRequired "$P_PD_REQUIRED" --arg pdMount "$P_PD_MOUNT" --arg pdFs "$P_PD_FS" --arg pdDisk "$P_PD_DISK" \
     --argjson pdSize "$P_PD_SIZE" --arg pdReclaim "$P_PD_RECLAIM" --arg pdSnapshot "$P_PD_SNAPSHOT" \
     --argjson edRequired "$P_ED_REQUIRED" --arg edMount "$P_ED_MOUNT" --arg edDisk "$P_ED_DISK" \
@@ -747,13 +790,13 @@ config_spec() {
         + unless_empty("env"; $env)
         + (if $user != null then {runAsUser: $user} else {} end)
       ),
-      host: {gceInstance: {
+      host: {gceInstance: ({
         machineType: $machine,
         poolSize: $pool,
         bootDiskSizeGB: $boot,
         disablePublicIPAddresses: $noPublicIp,
         enableNestedVirtualization: $nested
-      }},
+      } + (if $gpu then {accelerators: [{type: "nvidia-tesla-t4", count: 1}]} else {} end))},
       disableSsh: $noSsh,
       allowedPorts: $ports,
       admins: $admins
@@ -787,7 +830,7 @@ config_update_patch() {
     .spec as $current
     | ($current
         | del(.idleTimeout, .runningTimeout, .container, .persistentDirectories, .ephemeralDirectories, .disableSsh, .allowedPorts, .admins)
-        | .host.gceInstance = ((.host.gceInstance // {}) | del(.machineType, .poolSize, .bootDiskSizeGB, .disablePublicIPAddresses, .enableNestedVirtualization))
+        | .host.gceInstance = ((.host.gceInstance // {}) | del(.machineType, .poolSize, .bootDiskSizeGB, .disablePublicIPAddresses, .enableNestedVirtualization, .accelerators))
       ) * $managed
     | {spec: merge_patch($current; .)}'
 }
@@ -809,6 +852,7 @@ config_details() {
       host_disable_public_ip_addresses: $s.host.gceInstance.disablePublicIPAddresses,
       host_disable_ssh: $s.disableSsh,
       host_enable_nested_virtualization: $s.host.gceInstance.enableNestedVirtualization,
+      host_gpu: (($s.host.gceInstance.accelerators // []) | length > 0),
       pd_required: ($pd != null),
       pd_mount_path: $pd.mountPath,
       pd_fs_type: $pd.gcePD.fsType,

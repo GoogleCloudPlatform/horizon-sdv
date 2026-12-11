@@ -95,8 +95,8 @@ spec:
           esac
           # Kubernetes admission binds create/delete to mtkconnect.horizon-sdv.io/owner == the
           # authenticated ServiceAccount (kubectl whoami). That is the authorization boundary.
-          # submittedBy is only a same-SA filter: the Sensor fills it from horizonSubmittedBy
-          # (Horizon-authenticated identity), never from a caller-supplied submittedBy field.
+          # submittedBy is only a same-SA filter. Horizon API sets it to the caller's token username;
+          # only a caller with the impersonate role can name another user.
           OWNER="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
           if [ -z "${OWNER}" ]; then
             echo "could not determine authenticated Kubernetes identity" >&2
@@ -226,6 +226,8 @@ metadata:
     horizon-sdv.io/module: mtk-connect
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Creates or deletes an MTK Connect testbench the caller owns or is listed on."
 spec:
   entrypoint: submit
   serviceAccountName: workflow-executor
@@ -254,7 +256,7 @@ spec:
         description: "Local port of the MTK Connect tunnel client for ADB (1024 to 65535)."
       - name: submittedBy
         value: ""
-        description: "Horizon-authenticated user (from horizonSubmittedBy). Used for access.users and the same-SA filter; admission uses the Kubernetes ServiceAccount owner annotation."
+        description: "Horizon-authenticated username, set by Horizon from the caller's token. Used for access.users and the same-SA filter; admission uses the Kubernetes ServiceAccount owner annotation."
       - name: deviceCount
         value: "1"
         description: "Number of ADB devices on the testbench (1 to 8)."

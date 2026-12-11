@@ -208,8 +208,8 @@ sequenceDiagram
 The live-stream path is protected by several layers, all rooted in Keycloak/OIDC plus Kubernetes controls.
 
 1. **Browser to Portal (edge auth + TLS).** The SPA requires a Keycloak login (public client `horizon-dev-portal`). TLS is terminated at the GKE Gateway (`secure: false` internally means TLS is handled at the edge, not disabled end-to-user).
-2. **Portal Go proxy to Horizon API (confidential client).** The proxy authenticates to the Horizon API using a confidential Keycloak client (`horizon-api-ci`), with `HORIZON_API_CI_CLIENT_SECRET` injected from a Secret. The streaming request reaching the API carries a valid bearer token.
-3. **Horizon API (OIDC validation).** The API validates tokens against Keycloak via `--oidc-issuer-url` (signature, issuer, expiry). Audience/client-id enforcement is optional and off by default (`oidcSkipClientIdCheck: true`, `oidcClientId: ""`); unless configured, it does not restrict `aud`/`azp`, only that the token is a valid Keycloak-issued one.
+2. **Portal Go proxy to Horizon API (user token).** The proxy forwards the signed-in user's own access token, so Horizon API sees the real caller. Before forwarding, it checks the token with the same shared library as Horizon API (`horizonauth`): signature, issuer, expiry, access tokens only, and `horizon-api` in `aud`. A token Horizon API would reject never leaves the proxy, and the portal holds no client secret.
+3. **Horizon API (OIDC validation).** The API validates access tokens locally against Keycloak's cached signing keys via `--oidc-issuer-url` (signature, issuer, expiry). It also requires `horizon-api` in the token's `aud` (`oidcClientId`), so tokens issued to other applications in the realm are rejected. Keycloak adds that audience to tokens of the portal, CLI and CI clients.
 4. **Horizon API to Argo Workflows server (SA bearer + RBAC).** The Argo server runs with `--auth-mode=client` (SSO for humans). The Horizon API connects using its ServiceAccount bearer token, scoped by a Role in the workflows namespace that grants `argoproj.io` workflows, `pods` and `pods/log` (`horizon-api/templates/rbac.yaml`). Its ClusterRole (`rbac-cluster.yaml`) is read-only, for the module CRs and workflow templates. The log API is authenticated and authorized, not open.
 5. **Network isolation.** The portal namespace has `default-deny-all` with explicit allows: DNS, HTTPS and HTTP egress (excluding the metadata server), Module Manager on `8082`, and the `horizon-api` namespace. The Argo server only accepts ingress on `2746`. These NetworkPolicies are applied when `enableNetworkPolicies` is true, which is the default.
 6. **Archived logs (completed workflows).** Fallback historical logs live in the GCS artifact bucket, reached via Workload Identity (Google IAM), and artifacts are handed out as short-lived signed URLs, not public objects.
@@ -269,12 +269,14 @@ Afterwards:
 
 `cloud-workstations` is drained before anything else changes, because only its controller can delete the Google Cloud resources behind it:
 
-1. Module Manager pauses the module's core Application, `mod-cloud-workstations-core`, so Argo CD doesn't recreate what is being deleted.
+1. Module Manager pauses the parent Application, `mod-cloud-workstations`, and the core Application, `mod-cloud-workstations-core`, so Argo CD doesn't recreate what is being deleted.
 2. It deletes the workstations, then the workstation configurations, then the workstation cluster. Before each next step it waits up to 20 minutes until both the Horizon objects and their Config Connector objects are gone.
-3. After a successful drain, the disable continues as above.
+3. After a successful drain, it deletes the core Application and only then resumes it, so Argo CD prunes it without syncing it again. The disable continues as above, and the parent Application is also deleted before it resumes.
 4. Once the parent Application is gone, Module Manager deletes the module's three CRDs.
 
-If a step of the drain times out, the disable fails and nothing else changes: the module stays enabled, the core Application resumes, and you can retry.
+The drain keeps running if the client disconnects, for example when the portal tab is closed, within a time budget of the three stage timeouts plus a margin. The dependent sweep and soft-feature resync that follow also keep running after a disconnect, and they have no time limit of their own. Other modules still stop when the request is cancelled.
+
+While the drain runs, the portal shows the module as `UNINSTALL IN PROGRESS`. If a step of the drain times out, the disable fails and nothing else changes: the module stays enabled, both Applications resume, and you can retry. If Module Manager restarts during the drain while the module is still enabled, it resumes both Applications on startup. If it restarts after the module is already disabled, it finishes the parent delete and resumes only Applications that are being deleted. Module Manager runs as a single pod that is replaced rather than rolled, so an old pod and a new one never overlap.
 
 If a module sets `autoDisableWhenUnused`, Module Manager checks after every enable and disable whether the last enabled module that depends on it (hard or soft) has gone, and disables it if so.
 

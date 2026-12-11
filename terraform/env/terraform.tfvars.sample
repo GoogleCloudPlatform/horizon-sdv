@@ -141,6 +141,30 @@ sdv_keycloak_admin_password = "Change_Me_123"
 # Keycloak Horizon Realm Admin Password (Plain text)
 sdv_keycloak_horizon_admin_password = "Change_Me_123"
 
+# Default Keycloak users, one per Horizon role
+# Set to true to create an admin user (administrators group), a developer user (developers
+# group) and a viewer user (viewers group) in the horizon realm of the main environment and
+# every sub-environment. Each password is temporary and must be changed at first sign-in, through
+# SSO (Keycloak) rather than the Developer Portal password form. The passwords follow the same
+# rules as sdv_keycloak_horizon_admin_password.
+# Any other horizon realm user who is not in administrators or developers is a viewer.
+# Default: false
+sdv_keycloak_create_default_users       = false
+sdv_keycloak_default_admin_username     = "horizon-default-admin"
+sdv_keycloak_default_admin_password     = "Change_Me_123"
+sdv_keycloak_default_developer_username = "horizon-default-developer"
+sdv_keycloak_default_developer_password = "Change_Me_123"
+sdv_keycloak_default_viewer_username    = "horizon-default-viewer"
+sdv_keycloak_default_viewer_password    = "Change_Me_123"
+
+# Horizon API and Module Manager role checks
+# Enforces the viewer, developer and admin permission matrix, for the main environment and
+# every sub-environment. Set to false to let every signed-in user make every call; the token
+# and audience checks stay on. The next major Horizon release removes the option to disable
+# role checks. See the deployment guide.
+# Default: true
+sdv_enable_role_checks = true
+
 # ========================================
 # ARM64 Cuttlefish
 # ========================================
@@ -267,7 +291,9 @@ sdv_abfs_build_node_pool_version = "1.32.7-gke.1079000"
 # Network Policies Configuration
 # ========================================
 # Enable/disable network policies for all workloads
-# Set to false to disable all NetworkPolicy resources (useful for debugging connectivity issues)
+# Set to false to disable the NetworkPolicy resources (useful for debugging connectivity issues).
+# Policies that close an access gap stay on, such as the one that limits the Module Manager API
+# to the Developer Portal.
 # Default: true (network policies enabled for security)
 sdv_enable_network_policies = true
 # Optional: DNSSEC Configuration

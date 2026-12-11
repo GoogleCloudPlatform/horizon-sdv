@@ -33,7 +33,7 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ .Values.workflowTemplateName | quote }}
+              - {{ printf "^%s$" .Values.workflowTemplateName | quote }}
   triggers:
     - template:
         name: submit-aaos-builder-runtime-image
@@ -44,7 +44,7 @@ spec:
               apiVersion: argoproj.io/v1alpha1
               kind: Workflow
               metadata:
-                generateName: webhook-aaos-rti-
+                generateName: webhook-aaos-builder-runtime-image-
                 namespace: {{ include "aaos-builder-runtime-image.workflowNamespace" . | quote }}
               spec:
                 workflowTemplateRef:
@@ -67,6 +67,11 @@ spec:
                 dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedBy
               dest: metadata.annotations.horizon-sdv\.io/submitted-by
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedFrom
@@ -115,3 +120,66 @@ spec:
                 dependencyName: webhook-dep
                 dataKey: body.antigravitySdkVersion
               dest: spec.arguments.parameters.10.value
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: webhook-aaos-builder-runtime-image-delete
+  namespace: {{ .Values.namespacePrefix }}argo-events
+  annotations:
+    argocd.argoproj.io/sync-wave: "9"
+spec:
+  eventBusName: default
+  template:
+    serviceAccountName: sensor-submit-workflow
+  dependencies:
+    - name: webhook-dep
+      eventSourceName: webhook
+      eventName: workflow-dispatch
+      filters:
+        data:
+          - path: body.workflowTemplateName
+            type: string
+            value:
+              - {{ printf "^%s-delete$" .Values.workflowTemplateName | quote }}
+  triggers:
+    - template:
+        name: submit-aaos-builder-runtime-image-delete
+        argoWorkflow:
+          operation: submit
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: webhook-aaos-builder-runtime-image-delete-
+                namespace: {{ include "aaos-builder-runtime-image.workflowNamespace" . | quote }}
+              spec:
+                workflowTemplateRef:
+                  name: {{ printf "%s-delete" .Values.workflowTemplateName | quote }}
+                arguments:
+                  parameters:
+                    - name: horizonSubmittedFrom
+                    - name: imageTag
+          parameters:
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedBy
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedFrom
+              dest: metadata.labels.horizon-sdv\.io/submitted-from
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.horizonSubmittedFrom
+              dest: spec.arguments.parameters.0.value
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.imageTag
+              dest: spec.arguments.parameters.1.value

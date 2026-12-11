@@ -138,6 +138,8 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Selects which Android manifest the ABFS uploaders seed."
 spec:
   entrypoint: select-uploader-config
   serviceAccountName: {{ .Values.jobServiceAccountName }}

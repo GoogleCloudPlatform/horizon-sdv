@@ -23,14 +23,14 @@ scm:
   authMethod: ""
 # When set, the run step reads CLOUD_PROJECT / CLOUD_REGION / CLOUD_ZONE from this ConfigMap via container env.
 cloudEnvConfigMapName: "horizon-workflow-cloud-env"
-workflowTemplateName: remotive-instance-template
-# Cluster mutex name — at most one remotive-instance-template Workflow runs at a time. "" disables.
+# Cluster mutex name — at most one remotive instance-template Workflow (create or delete) runs at a time. "" disables.
 instanceTemplateConcurrencyMutexName: remotive-instance-template
 podGcStrategy: OnWorkflowCompletion
 workflowTtlSecondsAfterCompletion:
 
 # Webhook / workflow-dispatch body fields mapped to WorkflowTemplate parameters (Sensors).
 # Sensors target parameters by name (GJSON #(name=="…")), not array index — safe to reorder.
+# createOnly fields are omitted on the delete template, which only needs the instance name.
 webhookWorkflowParameters:
   - name: horizonSubmittedFrom
     bodyKey: horizonSubmittedFrom
@@ -38,20 +38,32 @@ webhookWorkflowParameters:
     bodyKey: instanceName
   - name: machineType
     bodyKey: machineType
+    createOnly: true
   - name: osProject
     bodyKey: osProject
+    createOnly: true
   - name: osFamily
     bodyKey: osFamily
+    createOnly: true
   - name: bootDiskSize
     bodyKey: bootDiskSize
+    createOnly: true
   - name: bootDiskType
     bodyKey: bootDiskType
+    createOnly: true
   - name: maxRunDuration
     bodyKey: maxRunDuration
+    createOnly: true
   - name: enableNestedVirtualization
     bodyKey: enableNestedVirtualization
-  - name: delete
-    bodyKey: delete
+    createOnly: true
+
+# One WorkflowTemplate and Sensor per profile. The delete profile runs stage 3 only
+# and shares the create profile's naming stem (instance-template-<instanceName>).
+workflowProfiles:
+  - workflowTemplateName: remotive-instance-template
+  - workflowTemplateName: remotive-instance-template-delete
+    deleteOnly: true
 
 # KCC prerequisites for publishing ComputeInstanceTemplate CRs.
 kcc:

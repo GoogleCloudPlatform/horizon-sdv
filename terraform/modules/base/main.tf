@@ -55,14 +55,16 @@ module "sdv_wi" {
   ]
 }
 
-# Start and stop for the Cloud Workstations start and stop workflows. The controller never holds these.
+# Start and stop for the Cloud Workstations start and stop workflows, and get for their live-state step.
+# The controller never holds these. No create or delete: those stay with Config Connector.
 resource "google_project_iam_custom_role" "cws_workstation_power" {
   project     = data.google_project.project.project_id
   role_id     = "horizonCloudWorkstationsPower"
   title       = "Horizon Cloud Workstations start and stop"
-  description = "Start and stop workstations and poll the resulting long-running operation"
+  description = "Start, stop and read workstations and poll the resulting long-running operation"
   permissions = [
     "workstations.operations.get",
+    "workstations.workstations.get",
     "workstations.workstations.start",
     "workstations.workstations.stop",
   ]
@@ -73,7 +75,7 @@ resource "google_project_iam_member" "cws_workstation_power" {
   role    = google_project_iam_custom_role.cws_workstation_power.id
   member  = "serviceAccount:gke-cws-workstation-power-sa@${data.google_project.project.project_id}.iam.gserviceaccount.com"
 
-  # Start and stop only apply to workstations in the Horizon cluster. Operation names are
+  # Start, stop and get only apply to workstations in the Horizon cluster. Operation names are
   # projects/PROJECT/locations/REGION/operations/ID, so polling cannot be limited to that cluster.
   condition {
     title       = "horizon_workstation_cluster"
@@ -133,6 +135,17 @@ resource "google_project_iam_member" "cws_module_controller" {
   }
 
   depends_on = [module.sdv_wi]
+}
+
+# Module controller checks cws-workflow:latest with a manifest HEAD request. Scoped to the one repository.
+resource "google_artifact_registry_repository_iam_member" "cws_module_controller_reader" {
+  project    = data.google_project.project.project_id
+  location   = var.sdv_location
+  repository = var.sdv_artifact_registry_repository_id
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:gke-cws-module-sa@${data.google_project.project.project_id}.iam.gserviceaccount.com"
+
+  depends_on = [module.sdv_artifact_registry, module.sdv_wi]
 }
 
 # Ensure service-<number>@gcp-sa-workstations.iam.gserviceaccount.com exists.
@@ -374,6 +387,12 @@ module "sdv_gke_apps" {
 
   # Network policies configuration
   enable_network_policies = var.sdv_enable_network_policies
+
+  # Horizon API and Module Manager role checks
+  enable_role_checks = var.sdv_enable_role_checks
+
+  # Default Keycloak users, one per Horizon role
+  keycloak_create_default_users = var.sdv_keycloak_create_default_users
 
   use_static_dns_a_records = var.sdv_dns_use_static_a_records
 

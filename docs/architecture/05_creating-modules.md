@@ -121,7 +121,7 @@ If either catalog field is missing, **Overview** in the portal shows a configura
 Skip this if the module has no user-facing pipelines.
 
 1. Under `argo-workflows/templates/workflowtemplates.yaml`, set `metadata.name` uniquely (cluster-wide in the workflows namespace). Set label `horizon-sdv.io/module: example`.
-2. To list the template in the Developer Portal and Horizon API catalog, add the label `horizon-sdv.io/expose: "true"`. See [Expose label](#expose-label-catalog-and-portal-links). Internal templates (like `sample-hard-smoke-test`) omit expose.
+2. To list the template in the Developer Portal and Horizon API catalog, add the label `horizon-sdv.io/expose: "true"`. See [Expose label](#expose-label-catalog-and-portal-links). Internal templates (like `sample-hard-smoke-test`) omit expose. To require a role above `developer` to submit it, add the annotations in [Who may submit an exposed template](#2-who-may-submit-an-exposed-template).
 3. Duplicate the Sensor in `argo-workflows/templates/sensors.yaml`. The EventSource filter `body.workflowTemplateName` **must** equal the WorkflowTemplate name. Map submit body fields onto Workflow parameters the same way the sample sensors do (`horizonSubmittedFrom`, your parameters). Horizon API only POSTs to the Argo Events webhook; without a matching Sensor, submit returns success from the API's point of view of dispatch but no Workflow is created.
 4. Point the child Application `path` at `gitops/modules/example-module/argo-workflows` and pass `workflowNamespace` / `eventsNamespace` as in the sample.
 
@@ -256,7 +256,30 @@ To hide it, remove the label or set it to `"false"`. The WorkflowTemplate still 
 
 Commit the change and sync the module. The catalog picks it up without a restart; refresh the portal to see it.
 
-### 2. Exposing child applications in the portal
+### 2. Who may submit an exposed template
+
+A role applies to a whole WorkflowTemplate, so do not mix safe and dangerous actions in one template. An option that deletes, clears or changes shared state, for example a `delete` parameter, goes into its own template marked `admin`, and is removed from the routine template and its sensor mapping. Each new template needs its own sensor. The roles, the Keycloak groups they come from, and how to add a role are in [Section #3l - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups).
+
+Submit needs the `developer` role. To require a higher role, add these annotations to the WorkflowTemplate:
+
+```yaml
+metadata:
+  annotations:
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Wipes the shared build cache for everyone."
+```
+
+`horizon-sdv.io/required-role` is the minimum role for that template. With the annotation absent or blank, the role is `developer`. Name a role from the role order. The default order is `viewer`, `developer`, `admin`. A role that is not in the order refuses every caller, so a new role can be required once it has been added to the order.
+
+`horizon-sdv.io/required-role-reason` is optional. It is the `reason` in the 403 body when a caller is below the role. With no reason, the body says `Requires the <role> role.`
+
+Horizon API reads both annotations when it rebuilds the catalog, on the same sync as the expose label, and returns them as `requiredRole` and `requiredRoleReason`. The check runs only while role checks are on (`config.roleChecks: true`). Submit needs `developer` before the template role, so a viewer is refused on every template.
+
+To show a warning above the submit form in the Developer Portal, add `horizon-sdv.io/submit-warning` on the same template. The catalog returns it as `submitWarning`, and the portal shows that text above the submit form. With no annotation, the form has no warning.
+
+The build renders each workflow chart and fails when an exposed template has no `horizon-sdv.io/required-role` and its name or a parameter contains `delete`, `clear`, `destroy`, `purge`, `wipe`, `reset`, or `ACTION`. An explicit `developer` passes that failure. A `developer` template that still has such a parameter is reported as a candidate to split into its own template. Templates that are not exposed are ignored. Run it with `python3 tools/scripts/lint_required_role.py`.
+
+### 3. Exposing child applications in the portal
 
 A child Argo CD Application appears under the module's **Applications** tab when it carries these labels and annotation:
 
@@ -276,7 +299,7 @@ metadata:
 
 To remove the link, remove the `horizon-sdv.io/portal-url` annotation or set the `horizon-sdv.io/expose` label to `"false"`, then commit and sync.
 
-### 3. Visibility follows module enablement
+### 4. Visibility follows module enablement
 
 Even with `horizon-sdv.io/expose: "true"`, a WorkflowTemplate is only accessible while its module is enabled and READY. When the module is disabled:
 

@@ -15,6 +15,7 @@
 # Argo Events Sensors (one per WorkflowTemplate; same EventSource webhook / workflow-dispatch).
 # SCM, pipeline repo, run stage, and cloud env are chart/GitOps — not mapped from the webhook body.
 # Webhook fields -> Workflow parameters by name (values.webhookWorkflowParameters); requires Argo Events with GJSON array queries (1.6+).
+# createOnly fields are omitted on deleteOnly profiles. forceImageBuild (sshSkip) is also omitted on updateSshOnly profiles. SSH-key sensors map the bake fields and always run stage 2.
 {{- $root := . }}
 {{- range .Values.workflowProfiles }}
 ---
@@ -38,7 +39,7 @@ spec:
           - path: body.workflowTemplateName
             type: string
             value:
-              - {{ .workflowTemplateName | quote }}
+              - {{ printf "^%s$" .workflowTemplateName | quote }}
   triggers:
     - template:
         name: submit-{{ .workflowTemplateName }}
@@ -62,6 +63,11 @@ spec:
                 dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedBy
               dest: metadata.annotations.horizon-sdv\.io/submitted-by
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedFrom

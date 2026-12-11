@@ -32,6 +32,8 @@ install_aosp_tooling() {
   ln -sf /usr/lib/x86_64-linux-gnu/libncurses.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5
   ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
 
+  install -m 755 /google/scripts/cvd_clean_stale.sh /usr/local/bin/cvd-clean-stale
+
   log "Cleaning up /cuttlefish artifacts..."
   rm -rf /cuttlefish
 }

@@ -21,22 +21,25 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/acn-horizon-sdv/horizon-api/internal/argo"
-	"github.com/acn-horizon-sdv/horizon-api/internal/auth"
 	"github.com/acn-horizon-sdv/horizon-api/internal/catalog"
 	"github.com/acn-horizon-sdv/horizon-api/internal/invoke"
 	"github.com/acn-horizon-sdv/horizon-api/internal/softfeature"
 	"github.com/acn-horizon-sdv/horizon-api/internal/workflow"
+	"github.com/acn-horizon-sdv/horizonauth"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type Options struct {
 	Catalog          *catalog.Catalog
-	OIDC             *auth.OIDC
+	Verifier         *horizonauth.Verifier
+	Authorizer       *horizonauth.Authorizer
+	Audit            *horizonauth.AuditLogger
 	WorkflowsNS      string
 	HTTPAddr         string
 	EventsWebhookURL string
@@ -77,26 +80,57 @@ type Server struct {
 	srv *http.Server
 }
 
+// authedHandler serves a request from a caller whose token was verified.
+type authedHandler func(http.ResponseWriter, *http.Request, *horizonauth.Principal)
+
 func New(opt Options) *Server {
+	if opt.Authorizer == nil {
+		order, err := horizonauth.ParseRoleOrder(horizonauth.DefaultRoleOrder)
+		if err != nil {
+			panic("horizonauth.DefaultRoleOrder: " + err.Error())
+		}
+		opt.Authorizer = horizonauth.NewAuthorizer(order, false)
+	}
+	if opt.Audit == nil {
+		opt.Audit = horizonauth.NewAuditLogger(opt.Authorizer, os.Stdout)
+	}
 	mux := http.NewServeMux()
 	s := &Server{opt: opt}
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	// Register routes only through public, authed (reads) and audited (writes), so every route
+	// declares its capability and every write emits one audit log entry.
+	public := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, h)
+	}
+	authed := func(pattern string, c capability, h authedHandler) {
+		mux.HandleFunc(pattern, s.withAuth(c, h))
+	}
+	audited := func(pattern string, c capability, action string, target func(*http.Request) string, h authedHandler) {
+		mux.HandleFunc(pattern, opt.Audit.Wrap(action, target, s.withAuth(c, h)))
+	}
+	public("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("GET /v1/catalog", s.withAuth(s.handleCatalog))
-	mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
-	mux.HandleFunc("GET /swagger", s.handleSwagger)
-	mux.HandleFunc("POST /v1/modules/{module}/workflowTemplates/{template}/submit", s.withAuth(s.handleSubmit))
-	mux.HandleFunc("GET /v1/workflows/running", s.withAuth(s.handleWorkflowsRunning))
-	mux.HandleFunc("GET /v1/workflows/history", s.withAuth(s.handleWorkflowsHistory))
-	mux.HandleFunc("GET /v1/workflows/{workflowName}/log", s.withAuth(s.handleWorkflowLogs))
-	mux.HandleFunc("GET /v1/workflows/{workflowName}/downloadArtifact/{artifactName}", s.withAuth(s.handleWorkflowDownloadArtifact))
-	mux.HandleFunc("GET /v1/workflows/{workflowName}", s.withAuth(s.handleWorkflowGet))
-	mux.HandleFunc("DELETE /v1/workflows/{workflowName}", s.withAuth(s.handleWorkflowDelete))
-	mux.HandleFunc("POST /v1/workflows/{workflowName}/abort", s.withAuth(s.handleWorkflowAbort))
-	mux.HandleFunc("GET /v1/artifacts/buckets", s.withAuth(s.handleArtifactsListBuckets))
-	mux.HandleFunc("GET /v1/artifacts/buckets/{bucket}/objects", s.withAuth(s.handleArtifactsListObjects))
+	// The API description is public so that the Swagger page loads before sign-in.
+	public("GET /openapi.json", s.handleOpenAPI)
+	public("GET /swagger", s.handleSwagger)
+
+	authed("GET /v1/me", capView, s.handleMe)
+	authed("GET /v1/catalog", capView, s.handleCatalog)
+	audited("POST /v1/modules/{module}/workflowTemplates/{template}/submit", capSubmit, "workflows.submit", submitAuditTarget, s.handleSubmit)
+	authed("GET /v1/workflows/running", capView, s.handleWorkflowsRunning)
+	authed("GET /v1/workflows/history", capView, s.handleWorkflowsHistory)
+	authed("GET /v1/workflows/{workflowName}/log", capView, s.handleWorkflowLogs)
+	authed("GET /v1/workflows/{workflowName}/downloadArtifact/{artifactName}", capView, s.handleWorkflowDownloadArtifact)
+	authed("GET /v1/workflows/{workflowName}", capView, s.handleWorkflowGet)
+	// Admin only, including for the caller's own workflows.
+	audited("DELETE /v1/workflows/{workflowName}", capDelete, "workflows.delete", workflowAuditTarget, s.handleWorkflowDelete)
+	// capAbortOwn is the floor. The handler also requires capAbortOthers unless the caller
+	// owns the workflow.
+	audited("POST /v1/workflows/{workflowName}/abort", capAbortOwn, "workflows.abort", workflowAuditTarget, s.handleWorkflowAbort)
+	authed("GET /v1/artifacts/buckets", capView, s.handleArtifactsListBuckets)
+	authed("GET /v1/artifacts/buckets/{bucket}/objects", capView, s.handleArtifactsListObjects)
+
 	s.srv = &http.Server{Addr: opt.HTTPAddr, Handler: mux}
 	return s
 }
@@ -121,34 +155,41 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 }
 
-func (s *Server) bearerAuth(r *http.Request) (*auth.Principal, error) {
-	h := strings.TrimSpace(r.Header.Get("Authorization"))
-	parts := strings.SplitN(h, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
-		return nil, fmt.Errorf("missing bearer")
+func (s *Server) bearerAuth(r *http.Request) (*horizonauth.Principal, error) {
+	raw, err := horizonauth.BearerToken(r)
+	if err != nil {
+		return nil, err
 	}
-	raw := strings.TrimSpace(parts[1])
-	if raw == "" {
-		return nil, fmt.Errorf("empty token")
-	}
-	if strings.Count(raw, ".") != 2 {
-		return nil, fmt.Errorf("Keycloak access token JWT required")
-	}
-	return s.opt.OIDC.Verify(r.Context(), raw)
+	return s.opt.Verifier.Verify(r.Context(), raw)
 }
 
-func (s *Server) withAuth(next func(http.ResponseWriter, *http.Request, *auth.Principal)) http.HandlerFunc {
+// withAuth verifies the caller's token and then applies the minimum role of capability c. With
+// role checks off the role is not applied, so every signed-in caller reaches next.
+func (s *Server) withAuth(c capability, next authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.bearerAuth(r)
 		if err != nil {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		horizonauth.SetAuditPrincipal(w, p)
+		if f := s.opt.Authorizer.Check(p, c.RequiredRole, c.Reason); f != nil {
+			horizonauth.WriteForbidden(w, f)
+			return
+		}
 		next(w, r, p)
 	}
 }
 
-func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+func submitAuditTarget(r *http.Request) string {
+	return r.PathValue("module") + "/" + r.PathValue("template")
+}
+
+func workflowAuditTarget(r *http.Request) string {
+	return r.PathValue("workflowName")
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request, _ *horizonauth.Principal) {
 	if r.Method != http.MethodGet {
 		http.NotFound(w, r)
 		return
@@ -185,7 +226,7 @@ func (s *Server) handleSwagger(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(html))
 }
 
-func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *horizonauth.Principal) {
 	if r.Method != http.MethodPost {
 		http.NotFound(w, r)
 		return
@@ -199,6 +240,10 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	ent, ok := s.opt.Catalog.Get(module, tpl)
 	if !ok {
 		http.Error(w, "unknown or disabled template", http.StatusNotFound)
+		return
+	}
+	if f := s.opt.Authorizer.Check(p, ent.RequiredRole, ent.RequiredRoleReason); f != nil {
+		horizonauth.WriteForbidden(w, f)
 		return
 	}
 	var req struct {
@@ -230,33 +275,20 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *auth.Pr
 			}
 		}
 	}
-	// Default: portal header, else body submittedBy, else JWT subject (same as other modules).
-	// MTK Connect testbench create/delete filter on submittedBy, so a body value must not
-	// impersonate another user for that module.
-	horizonSubmittedBy := workflow.ParseSubmittedByHeader(r)
-	if module != "mtk-connect" {
-		if req.Parameters != nil {
-			if v := strings.TrimSpace(req.Parameters[workflow.SubmitParamSubmittedBy]); v != "" {
-				horizonSubmittedBy = v
-			}
-		}
-	}
-	if horizonSubmittedBy == "" {
-		horizonSubmittedBy = strings.TrimSpace(p.Subject)
-	}
+	owner, submittedBy := callerIdentity(r, p, req.Parameters)
 	body := map[string]interface{}{
 		"workflowTemplateName":            ent.TemplateName,
 		"workflowTemplateNamespace":       ent.Namespace,
 		"horizonModule":                   module,
-		workflow.WebhookFieldSubmittedBy:  horizonSubmittedBy,
+		workflow.WebhookFieldSubmittedBy:  owner,
+		workflow.SubmitParamSubmittedBy:   submittedBy,
 		workflow.SubmitParamSubmittedFrom: submittedFrom,
-	}
-	if horizonSubmittedBy != "" {
-		body[workflow.SubmitParamSubmittedBy] = horizonSubmittedBy
 	}
 	if req.Parameters != nil {
 		for k, v := range req.Parameters {
-			if k == workflow.SubmitParamSubmittedFrom || k == workflow.SubmitParamSubmittedBy {
+			if k == workflow.SubmitParamSubmittedFrom ||
+				k == workflow.SubmitParamSubmittedBy ||
+				k == workflow.WebhookFieldSubmittedBy {
 				continue
 			}
 			body[k] = v
@@ -295,6 +327,33 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "dispatched"})
 }
 
+// roleImpersonate is the horizon-api client role that lets a service account name the user a
+// run is for.
+const roleImpersonate = "impersonate"
+
+// callerIdentity returns who a submitted workflow belongs to, taken from the verified token.
+// owner is the token subject. submittedBy is the caller's username, or the subject when the
+// token has none. Only a caller with the impersonate role may name another user, in the
+// submittedBy parameter or the X-Horizon-Submitted-By header; the owner is still that caller.
+// From any other caller both are ignored. None of this depends on the role-check setting.
+func callerIdentity(r *http.Request, p *horizonauth.Principal, params map[string]string) (owner, submittedBy string) {
+	owner = p.Subject
+	submittedBy = strings.TrimSpace(p.Username)
+	if submittedBy == "" {
+		submittedBy = owner
+	}
+	if !p.HasClientRole(roleImpersonate) {
+		return owner, submittedBy
+	}
+	if v := strings.TrimSpace(params[workflow.SubmitParamSubmittedBy]); v != "" {
+		return owner, v
+	}
+	if v := workflow.ParseSubmittedByHeader(r); v != "" {
+		return owner, v
+	}
+	return owner, submittedBy
+}
+
 func enumContains(values []string, got string) bool {
 	for _, v := range values {
 		if v == got {
@@ -318,7 +377,7 @@ func validateParams(ent catalog.Entry, got map[string]string) error {
 		if p.Default != "" {
 			continue
 		}
-		// Resolved from headers / JWT unless a body value is accepted for the module.
+		// Horizon API fills these in: submitted-from from the header or body, submittedBy from the caller's token.
 		if p.Name == workflow.SubmitParamSubmittedFrom || p.Name == workflow.SubmitParamSubmittedBy {
 			continue
 		}
@@ -327,6 +386,9 @@ func validateParams(ent catalog.Entry, got map[string]string) error {
 		}
 	}
 	for k, v := range got {
+		if k == workflow.WebhookFieldSubmittedBy {
+			continue
+		}
 		if k == "" || !allowed[k] {
 			return fmt.Errorf("unknown or empty parameter key %q", k)
 		}
