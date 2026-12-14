@@ -42,7 +42,7 @@ spec:
   # A remote URL must stay under github.com/GoogleCloudPlatform/docker-credential-gcr releases.
   # Leave empty to use defaults.dockerCredentialsUrl. Submitters cannot override this.
   # If you set this, also set dockerCredentialsSha256 below to the SHA-256 of the new archive
-  # (sha256sum <archive>). An empty digest falls back to the default one and the build fails.
+  # (sha256sum <archive>).
   dockerCredentialsUrl: ""
   # SHA-256 of the release archive. Required when the URL is remote. Leave empty to use
   # defaults.dockerCredentialsSha256. Update this together with a new release URL.

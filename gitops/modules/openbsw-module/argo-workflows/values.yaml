@@ -96,7 +96,7 @@ builderImage:
       description: "Image tag to build and push. Allowed characters: a-z 0-9 _ - . /"
     # Jenkins BUILDKIT_RELEASE_TAG, passed to common-docker-image-build.
     # DOCKER_CREDENTIALS_URL is not a workflow parameter. common-docker-image-build reads the
-    # pinned archive URL and SHA-256 from the workloads-common chart (TAA-2502).
+    # pinned archive URL and SHA-256 from the workloads-common chart.
     - name: buildkitReleaseTag
       value: v0.24.0
       description: "moby/buildkit image tag used for the build."

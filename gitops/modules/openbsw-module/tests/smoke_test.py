@@ -71,7 +71,7 @@ JENKINS_JOBS = {
     "openbsw-delete-mtkc-testbench": "environment/delete_mtkc_testbench",
 }
 # Submitters must not choose these. DOCKER_CREDENTIALS_URL is downloaded and executed, so
-# common-docker-image-build reads the pinned archive URL and SHA-256 from the chart (TAA-2502).
+# common-docker-image-build reads the pinned archive URL and SHA-256 from the chart.
 JENKINS_PARAMS_NOT_EXPOSED = {
     "openbsw-builder-image": {"DOCKER_CREDENTIALS_URL"},
 }
@@ -546,7 +546,7 @@ def check_jenkins_parameters(templates):
             fail(f"{name} must expose every Jenkins parameter of {job} in camelCase; missing {missing}")
         if exposed:
             fail(f"{name} must not expose {exposed}; those values are pinned in the chart")
-    print("Jenkins parameters: all exposed as workflow parameters")
+    print("Jenkins parameters: exposed as workflow parameters, except JENKINS_PARAMS_NOT_EXPOSED")
 
 
 def check_docker_credentials(build, common_docs):
