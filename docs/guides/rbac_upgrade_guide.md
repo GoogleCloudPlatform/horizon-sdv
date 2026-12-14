@@ -36,7 +36,7 @@ A release includes RBAC if `terraform/env/variables.tf` defines `sdv_enable_role
 
 ## Overview
 
-RBAC adds three roles, viewer, developer and admin, driven by the Keycloak groups `viewers`, `developers` and `administrators`. The roles, groups and client roles are described in [Deployment Guide - Section #3l](../deployment_guide.md#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups).
+RBAC adds three roles, viewer, developer and admin, driven by the Keycloak groups `viewers`, `developers` and `administrators`. The roles, groups and client roles are described in [Deployment Guide - Section #3k](../deployment_guide.md#section-3k---developer-portal-and-horizon-api-access-via-keycloak-groups).
 
 **Role checks are on after the upgrade.** The new Terraform variable `sdv_enable_role_checks` defaults to `true`, so from the first deployment of a release with RBAC every user gets the access of their role. Prepare users and pipelines first, as in [Section #1](#section-1---before-the-upgrade-prepare-for-role-checks). Setting the variable to `false` keeps role checks off for a transition period; that option is deprecated and is removed in the next major Horizon release.
 
@@ -58,7 +58,7 @@ The changes in [Section #2](#section-2---changes-that-apply-on-upgrade) close se
 
 Once a release with RBAC is deployed, users get the access of their role. Prepare the following first. The Keycloak groups already exist before RBAC, so do this before you run the deployment script.
 
-**Users in no group lose write access.** A signed-in user in neither `developers` nor `administrators` is a viewer: they can no longer submit, abort or delete workflows, or change modules and portal settings. Add every user who submits or aborts workflows to `developers`, and every user who manages modules or portal settings to `administrators`, as in [Deployment Guide - Section #3l](../deployment_guide.md#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups).
+**Users in no group lose write access.** A signed-in user in neither `developers` nor `administrators` is a viewer: they can no longer submit, abort or delete workflows, or change modules and portal settings. Add every user who submits or aborts workflows to `developers`, and every user who manages modules or portal settings to `administrators`, as in [Deployment Guide - Section #3k](../deployment_guide.md#section-3k---developer-portal-and-horizon-api-access-via-keycloak-groups).
 
 **Admin-only templates return `403` for `horizon-api-ci`.** The service account has the `developer` client role. The following templates require `admin`, so a pipeline that submits them with `horizon-api-ci` is refused unless the service account is granted `admin` ([Deployment Guide - Service Accounts](../deployment_guide.md#service-accounts)). The client role exists only after the upgrade, so grant it right after the deployment, and grant it only where a pipeline genuinely needs it.
 
@@ -166,7 +166,7 @@ If you deployed with `sdv_enable_role_checks = false`, set it to `true` once use
 
 ## Related documentation
 
-- [Deployment Guide - Section #3l - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups)
+- [Deployment Guide - Section #3k - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3k---developer-portal-and-horizon-api-access-via-keycloak-groups)
 - [Horizon Portal - Roles and access](../architecture/02_horizon-portal.md#roles-and-access)
 - [Interfaces](../architecture/06_interfaces.md): minimum role per endpoint, the `403` body and `GET /v1/me`
 - [How to create a new module - Who may submit an exposed template](../architecture/05_creating-modules.md#2-who-may-submit-an-exposed-template)
