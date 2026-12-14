@@ -90,6 +90,7 @@ pipelineJob('Android/Tests/CTS Execution') {
           <li>cuttlefish-vm-v1555</li>
           <li>cuttlefish-vm-main</li>
           <li>cuttlefish-vm-v1553-arm64</li>
+          <li>cuttlefish-vm-v1555-arm64</li>
           <li>cuttlefish-vm-main-arm64</li>
         </ul>''')
       trim(true)

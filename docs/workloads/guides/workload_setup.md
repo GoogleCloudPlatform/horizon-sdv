@@ -487,6 +487,7 @@ _Note: the default naming mechanism can be used_
   - `instance-template-cuttlefish-vm-v1555`
   - `instance-template-cuttlefish-vm-main-arm64`
   - `instance-template-cuttlefish-vm-v1553-arm64`
+  - `instance-template-cuttlefish-vm-v1555-arm64`
 
 <hr width="25%"></details>
 

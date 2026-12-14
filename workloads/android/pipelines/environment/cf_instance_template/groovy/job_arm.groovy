@@ -89,11 +89,14 @@ the repo credentials, i.e.
       description('''<p>The branch/tag version of Android Cuttlefish to use, e.g.</p>
         <ul>
           <li>v1.55.3</li>
+          <li>v1.55.5</li>
           <li>main</li>
           <li>horizon/main</li>
           <li>horizon/v1.55.3</li>
+          <li>horizon/v1.55.5</li>
         </ul>
         <p>Mandatory for instance creation, not applicable for deletion if <code>CUTTLEFISH_INSTANCE_NAME</code> is defined.</p>
+        <p>Revision <code>v1.55.5</code> publishes Jenkins cloud label <code>cuttlefish-vm-v1555-arm64</code>. The ARM image stays Ubuntu 22.04.</p>
         <p>Reference: <a href="https://github.com/google/android-cuttlefish.git" target="_blank">android-cuttlefish.git</a></p>''')
       trim(true)
     }
