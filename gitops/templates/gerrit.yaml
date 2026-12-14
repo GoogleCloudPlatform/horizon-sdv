@@ -99,6 +99,8 @@ spec:
           nginx:
             image: {{ .Values.config.nginx.image }}
             tag: {{ .Values.config.nginx.tag | quote }}
+          containerImages:
+            gerritPluginMirror: {{ .Values.config.containerImages.gerritPluginMirror | quote }}
           gerrit:
             apiVersion: {{ .Values.config.chartVersions.gerrit.apiVersion | quote }}
             imageTag: {{ .Values.config.chartVersions.gerrit.imageTag | quote }}
@@ -300,32 +302,6 @@ spec:
     ports:
     - protocol: TCP
       port: 8080   # Plugin mirror HTTP
-{{- end }}
----
-# Allow the plugin mirror to get Workload Identity tokens from the GKE metadata server.
-# Calico evaluates policies after the DNAT of 169.254.169.254:80 to the gke-metadata-server
-# on 169.254.169.252:988, so both addresses are allowed (see argo-workflows.yaml).
-# HTTPS to storage.googleapis.com is covered by allow-gerrit-egress-to-internet.
-{{- if .Values.config.enableNetworkPolicies }}
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-plugin-mirror-egress-to-metadata-server
-  namespace: {{ .Values.config.namespacePrefix }}gerrit
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: gerrit-plugin-mirror
-  policyTypes:
-  - Egress
-  egress:
-  - to:
-    - ipBlock:
-        cidr: 169.254.169.254/32
-    - ipBlock:
-        cidr: 169.254.169.252/32
 {{- end }}
 ---
 # Allow Gerrit post-jobs to access Gerrit

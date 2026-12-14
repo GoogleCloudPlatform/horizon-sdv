@@ -20,7 +20,8 @@ locals {
     module.sdv_gke_cluster.name
   )
 
-  # nginx image tag for GitOps sidecars (token-injector, module-overview). Source: tools.nginx.tag
+  # nginx image tag for GitOps sidecars (token-injector, module-overview) and the
+  # gerrit-plugin-mirror runtime stage (build-arg NGINX_VERSION). Source: tools.nginx.tag
   # in the repo-root versions.yaml; do not hardcode it here.
   common_nginx_version = local.versions.tools.nginx.tag
 
@@ -71,6 +72,13 @@ locals {
       directory      = "gerrit"
       build_version  = local.versions.images["gerrit-post"]
       deploy_version = local.versions.images["gerrit-post"]
+    }
+    # Bazelisk in this image is the linux/amd64 binary. The runtime stage is nginx.
+    "gerrit-plugin-mirror" = {
+      directory      = "gerrit"
+      build_version  = local.versions.images["gerrit-plugin-mirror"]
+      deploy_version = local.versions.images["gerrit-plugin-mirror"]
+      platform       = "linux/amd64"
     }
     "grafana-post" = {
       directory      = "grafana"

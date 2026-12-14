@@ -475,6 +475,44 @@ PY
     exit 1
   fi
 }
+# Read tools.nginx.tag from versions.yaml. gerrit-plugin-mirror uses it as --build-arg NGINX_VERSION.
+read_nginx_tag() {
+  local py_out=""
+  if ! py_out="$(python3 - "$VERSIONS_FILE" 2>&1 <<'PY'
+import sys
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required to read versions.yaml", file=sys.stderr)
+    sys.exit(2)
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    data = yaml.safe_load(f)
+tools = data.get("tools") if isinstance(data, dict) else None
+if not isinstance(tools, dict):
+    print(f"{path}: missing or invalid 'tools' mapping", file=sys.stderr)
+    sys.exit(1)
+nginx = tools.get("nginx")
+if not isinstance(nginx, dict):
+    print(f"{path}: missing or invalid tools.nginx", file=sys.stderr)
+    sys.exit(1)
+nginx_tag = nginx.get("tag")
+if nginx_tag is None or isinstance(nginx_tag, (dict, list)):
+    print(f"{path}: missing or invalid tools.nginx.tag", file=sys.stderr)
+    sys.exit(1)
+print(str(nginx_tag).strip(), end="")
+PY
+  )"; then
+    log_err "Could not read tools.nginx.tag from ${VERSIONS_FILE}."
+    [[ -n "$py_out" ]] && log_err "${py_out}"
+    exit 1
+  fi
+  NGINX_TAG="$py_out"
+  if [[ -z "$NGINX_TAG" ]]; then
+    log_err "tools.nginx.tag in ${VERSIONS_FILE} is empty."
+    exit 1
+  fi
+}
 # Image tags from versions.yaml (images.<key>). locals.tf references them as
 # local.versions.images["<key>"].
 declare -gA YAML_IMAGES=()
@@ -530,6 +568,7 @@ parse_image_catalog() {
   read_go_version
   read_kubectl_version
   read_alpine_version
+  read_nginx_tag
 
   # Node image tag and pip release from versions.yaml. build_image passes each one
   # only to the images that declare that build-arg.
@@ -760,6 +799,10 @@ build_image() {
       build_args_raw+=",NODE_VERSION=${NODE_VERSION}"
       ;;
   esac
+  # nginx tag only for gerrit-plugin-mirror. Same condition as the NGINX_VERSION merge in base/main.tf.
+  if [[ "$name" == "gerrit-plugin-mirror" ]]; then
+    build_args_raw+=",NGINX_VERSION=${NGINX_TAG}"
+  fi
 
   # The portal embeds the horizon CLI; stamp it with the Horizon version, as Terraform does
   # (terraform/modules/base/main.tf passes HORIZON_CLI_VERSION = local.horizon_core_version).

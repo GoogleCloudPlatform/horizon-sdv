@@ -45,6 +45,13 @@ fi
 
 echo "Starting deployment shell..."
 
+# The image copies deploy.sh at build time and is kept once it exists. Mount the
+# scripts from this checkout so an existing image still runs the Gerrit operator
+# API walk. The build context is only this directory, so the image cannot copy
+# the script that lives under tools/scripts/gerrit.
+DEPLOY_SH="${REPO_ROOT}/tools/scripts/deployment/deploy.sh"
+MIGRATE_SH="${REPO_ROOT}/tools/scripts/gerrit/migrate-gerrit-operator-api.sh"
+
 # docker run does not inherit the host environment. Forward the image-build
 # settings so this wrapper and deploy.sh use the same variables.
 docker run --rm -it \
@@ -56,6 +63,8 @@ docker run --rm -it \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$GCLOUD_CONFIG_VOLUME:/root/.config/gcloud" \
   -v "$LOCAL_TFVARS:/tmp/terraform.tfvars" \
+  -v "$DEPLOY_SH:/usr/local/bin/deploy.sh:ro" \
+  -v "$MIGRATE_SH:/usr/local/bin/migrate-gerrit-operator-api.sh:ro" \
   -w /workspace \
   $IMAGE_NAME \
   /usr/local/bin/deploy.sh "$@"

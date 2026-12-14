@@ -66,7 +66,7 @@ The session lasts for the browser tab and is refreshed automatically while you u
 
 ### Roles and access
 
-Your role is **Viewer**, **Developer** or **Admin**, from your Keycloak group. Each role includes everything the role below it can do. The groups, what each role allows and the role checks setting are in [Section #3l - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3l---developer-portal-and-horizon-api-access-via-keycloak-groups).
+Your role is **Viewer**, **Developer** or **Admin**, from your Keycloak group. Each role includes everything the role below it can do. The groups, what each role allows and the role checks setting are in [Section #3k - Developer Portal and Horizon API Access via Keycloak Groups](../deployment_guide.md#section-3k---developer-portal-and-horizon-api-access-via-keycloak-groups).
 
 The role chip next to your username opens **Your access**: your name, the role order with your role marked, and a matrix of what each role can do, from `GET /v1/me` on Horizon API. If role checks are off on the platform, the panel says so, and every signed-in user can do everything. The role rules on this page apply while role checks are on.
 

@@ -149,23 +149,6 @@ EOT
         "roles/iam.serviceAccountTokenCreator",
       ])
     }
-    gerrit_plugins = {
-      name         = "gerrit-plugins"
-      prefix_style = "gke"
-      gke_sas = [
-        { ns = "gerrit", sa = "gerrit-plugin-mirror" }
-      ]
-      roles = toset([])
-      # Sub-environments read the plugin bucket of the main environment.
-      conditional_roles = [
-        {
-          role        = "roles/storage.objectViewer"
-          title       = "gerrit_plugins_bucket"
-          description = "Object read only on the Gerrit plugin bucket"
-          expression  = "resource.name == \"projects/_/buckets/${var.sdv_gcp_project_id}-gerrit-plugins\" || resource.name.startsWith(\"projects/_/buckets/${var.sdv_gcp_project_id}-gerrit-plugins/objects/\")"
-        }
-      ]
-    }
     monitoring = {
       name         = "monitoring"
       account_name = "monitoring"
