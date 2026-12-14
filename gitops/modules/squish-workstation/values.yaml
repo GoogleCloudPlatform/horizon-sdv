@@ -29,11 +29,12 @@ repo:
   url: ""
   revision: HEAD
 
-# Namespace for the Config Connector resources (WorkstationCluster, WorkstationConfig, IAM, Artifact Registry)
-# and the Developer Portal overview service.
+# Namespace for the Config Connector resources (WorkstationCluster, WorkstationConfig, IAM, Artifact Registry).
+# Owned by the child Application (CreateNamespace=true); it holds KCC CRs only, no pods.
 appNamespace: squish-workstation-app
 overviewServiceName: mod-squish-workstation-overview
-overviewNamespace: squish-workstation-app
+# Overview Deployment/Service runs in module-manager (injected by Module Manager from ModuleCatalog).
+overviewNamespace: module-manager
 
 # Environment config injected by Module Manager (projectID, region, namespacePrefix, scm.authMethod, nginx, ...).
 config: {}
@@ -53,7 +54,12 @@ squish:
   network: sdv-network
   subnetwork: sdv-subnet
 
-  # GCP resource IDs. The cluster name must not clash with the Jenkins-managed sdv-cloud-ws-cluster.
+  # Workstation cluster. With createCluster: true the module creates clusterName (must not clash with the
+  # Jenkins-managed sdv-cloud-ws-cluster; a cluster costs a control-plane fee and ~20 minutes to provision).
+  # Set createCluster: false and existingClusterExternal to attach the WorkstationConfig to an existing cluster
+  # in the same region, e.g. projects/<id>/locations/<region>/workstationClusters/sdv-cloud-ws-cluster.
+  createCluster: true
+  existingClusterExternal: ""
   clusterName: squish-workstation-cluster
   configName: squish-workstation-config
   # Artifact Registry repository (DOCKER) that receives the Squish image built by squish-workstation-init.
@@ -78,10 +84,12 @@ squish:
   workstation:
     machineType: e2-standard-8
     # Number of pre-started VMs kept ready for fast startup (billed while idle).
-    poolSize: 1
+    poolSize: 0
     bootDiskSizeGB: 50
     enableNestedVirtualization: false
-    disablePublicIPAddresses: false
+    # No external IPs: sdv-subnet has Cloud NAT and Private Google Access (and constraints/compute.vmExternalIpAccess
+    # may forbid them).
+    disablePublicIPAddresses: true
     idleTimeout: 1200s
     runningTimeout: 43200s
     persistentDisk:
@@ -100,6 +108,13 @@ squish:
 
   # Config Connector options.
   kcc:
+    # Resource-level IAMPolicyMembers (roles/secretmanager.secretAccessor on the license secret,
+    # roles/artifactregistry.reader on the image repository, both for the workstation VM service account).
+    # Off by default: Horizon's gke-config-connector-sa (roles/editor) lacks secretmanager.secrets.setIamPolicy and
+    # artifactregistry.repositories.setIamPolicy. When false, an administrator pre-provisions these bindings
+    # (see README "Prerequisites").
+    resourceIamBindings:
+      enabled: false
     # Project-level IAMPolicyMembers (roles/logging.logWriter for the workstation VM service account and the
     # squish.creators roles). Off by default: Config Connector runs in cluster mode, and granting its service account
     # roles/resourcemanager.projectIamAdmin would let any chart create arbitrary project IAM bindings. When false,

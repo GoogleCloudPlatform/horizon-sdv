@@ -150,7 +150,7 @@ spec:
       path: gitops/modules/squish-workstation
       overviewPath: portal/overview.html
       overviewService: mod-squish-workstation-overview
-      overviewServiceNamespace: squish-workstation-app
+      overviewServiceNamespace: {{ .Values.namespace | quote }}
       # common-docker-image-build / prepare-pipeline-git-creds ClusterWorkflowTemplates for the Squish image build.
       hardDependencies:
         - workloads-common

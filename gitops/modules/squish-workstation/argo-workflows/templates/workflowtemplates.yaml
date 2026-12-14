@@ -16,8 +16,9 @@
 #   repository, base image) and
 #   builds/pushes the Squish workstation image with the common-docker-image-build ClusterWorkflowTemplate
 #   (workloads-common). Run once after enabling the module and whenever the image should be rebuilt.
-# squish-workstation-execute: smoke test. Creates (if missing) and starts a test workstation from the Squish
-#   WorkstationConfig, checks that the Squish license and installation are present, then stops it.
+# squish-workstation-execute: smoke test (admin only). Creates (if missing) and starts a test workstation
+#   (ID restricted to squish-smoke-*) from the Squish WorkstationConfig, checks that the Squish license and
+#   installation are present; the onExit handler stops (and optionally deletes) it, also on abort or eviction.
 # Argo Events: Sensors webhook-squish-workstation-init / webhook-squish-workstation-execute (templates/sensors.yaml).
 {{- $umbrellaCreds := include "squish-workstation-wf.umbrellaCreds" . }}
 {{- $dockerArtifactPathName := printf "%s/%s" .Values.squish.artifactRepository .Values.squish.imageName }}
@@ -36,6 +37,7 @@ spec:
   entrypoint: run-init
   serviceAccountName: {{ .Values.serviceAccounts.init }}
   archiveLogs: true
+  activeDeadlineSeconds: 3600
   arguments:
     parameters:
       - name: horizonSubmittedFrom
@@ -109,8 +111,20 @@ spec:
                 - name: platform
                   value: linux/amd64
     - name: check-prerequisites
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnTransientError
       container:
         image: {{ .Values.cloudSdkImage | quote }}
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+            ephemeral-storage: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+            ephemeral-storage: 1Gi
         command: [bash, -euo, pipefail, -c]
         env:
           - name: PROJECT
@@ -150,8 +164,21 @@ spec:
               echo "ERROR: repository '${REPOSITORY}' not found. Check that Argo CD Application mod-{{ .Values.parentModuleName }}-squish-workstation-app is Synced/Healthy."
               exit 1
             fi
+            # tags list / images list instead of images describe: describe also queries Container Analysis, which
+            # workflow-executor may not read (PERMISSION_DENIED even when the image exists).
             echo "Checking base image '${BASE_IMAGE}'..."
-            if ! gcloud artifacts docker images describe "${BASE_IMAGE}" --project="${PROJECT}" > /dev/null; then
+            if [[ "${BASE_IMAGE}" == *@sha256:* ]]; then
+              BASE_REPO="${BASE_IMAGE%@*}"
+              BASE_DIGEST="${BASE_IMAGE#*@}"
+              IMAGE_FOUND="$(gcloud artifacts docker images list "${BASE_REPO}" --project="${PROJECT}" \
+                --format='value(version)' | grep -xF "${BASE_DIGEST}" || true)"
+            else
+              BASE_REPO="${BASE_IMAGE%:*}"
+              BASE_TAG="${BASE_IMAGE##*:}"
+              IMAGE_FOUND="$(gcloud artifacts docker tags list "${BASE_REPO}" --project="${PROJECT}" \
+                --format='value(tag)' | grep -xF "${BASE_TAG}" || true)"
+            fi
+            if [[ -z "${IMAGE_FOUND}" ]]; then
               echo "ERROR: base image '${BASE_IMAGE}' not found. Publish horizon-gnome with the Jenkins job"
               echo "'Cloud Workstations > Workstation Images > Horizon GNOME' (or the image chain job), or pass baseImage."
               exit 1
@@ -169,10 +196,16 @@ metadata:
     horizon-sdv.io/module: {{ .Values.parentModuleName }}
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    # Runs as workflow-executor-elevated (roles/workstations.admin): admins only (Horizon API role checks).
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Runs as workflow-executor-elevated and creates, stops and deletes Cloud Workstations."
+    horizon-sdv.io/submit-warning: "Starts a billed e2-standard-8 test workstation (ID must start with squish-smoke-)."
 spec:
   entrypoint: run-execution
+  onExit: cleanup-workstation
   serviceAccountName: {{ .Values.serviceAccounts.execute }}
   archiveLogs: true
+  activeDeadlineSeconds: 1800
   arguments:
     parameters:
       - name: horizonSubmittedFrom
@@ -180,7 +213,7 @@ spec:
         description: "Where the submit call originated (Horizon); mirrored on workflow label horizon-sdv.io/submitted-from."
       - name: workstationId
         value: squish-smoke-test
-        description: "ID of the test workstation (created from the Squish WorkstationConfig if it does not exist). 1-63 characters [a-z0-9-], starting with a letter."
+        description: "ID of the test workstation (created from the Squish WorkstationConfig if it does not exist). Must start with squish-smoke-; max 63 characters [a-z0-9-], not ending with '-'."
       - name: verifySquish
         value: "true"
         description: "When true, check over SSH that the Squish license and installation are present on the workstation."
@@ -196,6 +229,15 @@ spec:
     - name: smoke-test
       container:
         image: {{ .Values.cloudSdkImage | quote }}
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+            ephemeral-storage: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+            ephemeral-storage: 1Gi
         command: [bash, -euo, pipefail, -c]
         env:
           - name: PROJECT
@@ -210,14 +252,13 @@ spec:
             value: "{{ "{{" }}workflow.parameters.workstationId{{ "}}" }}"
           - name: VERIFY_SQUISH
             value: "{{ "{{" }}workflow.parameters.verifySquish{{ "}}" }}"
-          - name: DELETE_WORKSTATION
-            value: "{{ "{{" }}workflow.parameters.deleteWorkstation{{ "}}" }}"
         args:
           - |
-            # Validate the workstation ID (GCP resource ID rules) before it is used in any command.
-            WORKSTATION_RE='^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+            # Validate the workstation ID before it is used in any command. Restricted to the dedicated smoke-test
+            # prefix so that the elevated service account can never stop or delete a user's workstation.
+            WORKSTATION_RE='{{ include "squish-workstation-wf.workstationIdRegex" . }}'
             if [[ ! "${WORKSTATION}" =~ ${WORKSTATION_RE} ]]; then
-              echo "ERROR: invalid workstationId. Expected 1-63 characters [a-z0-9-], starting with a letter and not ending with '-'."
+              echo "ERROR: invalid workstationId. Must start with 'squish-smoke-' (max 63 characters [a-z0-9-], not ending with '-')."
               exit 1
             fi
 
@@ -227,27 +268,33 @@ spec:
             IMAGE="$(gcloud workstations configs describe "${CONFIG}" --cluster="${CLUSTER}" --region="${REGION}" \
               --project="${PROJECT}" --format='value(container.image)')"
             echo "Configured image: ${IMAGE}"
-            if ! gcloud artifacts docker images describe "${IMAGE}" > /dev/null; then
+            if [[ -z "${IMAGE}" ]]; then
+              echo "ERROR: WorkstationConfig '${CONFIG}' has no container.image configured."
+              exit 1
+            fi
+            # tags list / images list instead of images describe (Container Analysis PERMISSION_DENIED).
+            if [[ "${IMAGE}" == *@sha256:* ]]; then
+              IMAGE_REPO="${IMAGE%@*}"
+              IMAGE_DIGEST="${IMAGE#*@}"
+              IMAGE_FOUND="$(gcloud artifacts docker images list "${IMAGE_REPO}" --project="${PROJECT}" \
+                --format='value(version)' | grep -xF "${IMAGE_DIGEST}" || true)"
+            else
+              IMAGE_REPO="${IMAGE%:*}"
+              IMAGE_TAG="${IMAGE##*:}"
+              IMAGE_FOUND="$(gcloud artifacts docker tags list "${IMAGE_REPO}" --project="${PROJECT}" \
+                --format='value(tag)' | grep -xF "${IMAGE_TAG}" || true)"
+            fi
+            if [[ -z "${IMAGE_FOUND}" ]]; then
               echo "ERROR: image '${IMAGE}' not found. Run {{ .Values.parentModuleName }}-init first."
               exit 1
             fi
 
-            cleanup() {
-              echo "Stopping workstation '${WORKSTATION}'..."
-              gcloud workstations stop "${WORKSTATION}" "${WS_ARGS[@]}" || true
-              case "${DELETE_WORKSTATION}" in
-                [Tt][Rr][Uu][Ee])
-                  echo "Deleting workstation '${WORKSTATION}' (home disk is retained)..."
-                  gcloud workstations delete "${WORKSTATION}" "${WS_ARGS[@]}" --quiet || true
-                  ;;
-              esac
-            }
-
+            # Stopping (and optional deletion) is done by the onExit handler cleanup-workstation, which also runs
+            # when the workflow is aborted, times out or the pod is evicted.
             if ! gcloud workstations describe "${WORKSTATION}" "${WS_ARGS[@]}" > /dev/null 2>&1; then
               echo "Creating workstation '${WORKSTATION}'..."
               gcloud workstations create "${WORKSTATION}" "${WS_ARGS[@]}"
             fi
-            trap cleanup EXIT
 
             echo "Starting workstation '${WORKSTATION}'..."
             gcloud workstations start "${WORKSTATION}" "${WS_ARGS[@]}"
@@ -263,10 +310,11 @@ spec:
               *) echo "Smoke test passed (Squish verification skipped)."; exit 0 ;;
             esac
 
-            # Fresh, ephemeral pod: accept the workstation host key without prompting.
+            # Fresh, ephemeral pod: trust the workstation host key on first use and pin it for the retries below.
             mkdir -p "${HOME}/.ssh"
-            printf 'Host *\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n' > "${HOME}/.ssh/config"
-            # Startup scripts (/etc/workstation-startup.d) may still be running right after start.
+            printf 'Host *\n  StrictHostKeyChecking accept-new\n  UserKnownHostsFile %s/.ssh/known_hosts\n' "${HOME}" \
+              > "${HOME}/.ssh/config"
+            # squish-license.service fetches the license only after the boot firewall is lifted, so retry.
             for attempt in $(seq 1 20); do
               if gcloud workstations ssh "${WORKSTATION}" "${WS_ARGS[@]}" \
                   --command='test -s ~/.squish-license && test -e ~/squish && echo SQUISH_READY' | grep -q SQUISH_READY; then
@@ -278,3 +326,51 @@ spec:
             done
             echo "ERROR: ~/.squish-license or ~/squish missing on '${WORKSTATION}'. Check the workstation startup logs."
             exit 1
+    - name: cleanup-workstation
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnTransientError
+      container:
+        image: {{ .Values.cloudSdkImage | quote }}
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+            ephemeral-storage: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+            ephemeral-storage: 1Gi
+        command: [bash, -euo, pipefail, -c]
+        env:
+          - name: PROJECT
+            value: {{ .Values.gcpProjectId | quote }}
+          - name: REGION
+            value: {{ .Values.squish.region | quote }}
+          - name: CLUSTER
+            value: {{ .Values.squish.clusterName | quote }}
+          - name: CONFIG
+            value: {{ .Values.squish.configName | quote }}
+          - name: WORKSTATION
+            value: "{{ "{{" }}workflow.parameters.workstationId{{ "}}" }}"
+          - name: DELETE_WORKSTATION
+            value: "{{ "{{" }}workflow.parameters.deleteWorkstation{{ "}}" }}"
+        args:
+          - |
+            # Never act on anything but a smoke-test workstation (an invalid ID was already rejected by smoke-test).
+            WORKSTATION_RE='{{ include "squish-workstation-wf.workstationIdRegex" . }}'
+            if [[ ! "${WORKSTATION}" =~ ${WORKSTATION_RE} ]]; then
+              echo "Invalid workstationId; nothing to clean up."
+              exit 0
+            fi
+            WS_ARGS=(--config="${CONFIG}" --cluster="${CLUSTER}" --region="${REGION}" --project="${PROJECT}")
+            if ! gcloud workstations describe "${WORKSTATION}" "${WS_ARGS[@]}" > /dev/null 2>&1; then
+              echo "Workstation '${WORKSTATION}' does not exist; nothing to clean up."
+              exit 0
+            fi
+            echo "Stopping workstation '${WORKSTATION}'..."
+            gcloud workstations stop "${WORKSTATION}" "${WS_ARGS[@]}" || true
+            if [[ "${DELETE_WORKSTATION}" =~ ^[Tt][Rr][Uu][Ee]$ ]]; then
+              echo "Deleting workstation '${WORKSTATION}' (home disk is retained)..."
+              gcloud workstations delete "${WORKSTATION}" "${WS_ARGS[@]}" --quiet
+            fi

@@ -17,6 +17,14 @@
 # config is created before squish-workstation-init has pushed the image. Workstations can only be started once
 # squish-workstation-init has completed (squish-workstation-execute verifies this).
 # deletion-policy (default abandon) keeps the cluster, config and users' workstations/disks on module disable.
+# squish.createCluster: false attaches the WorkstationConfig to squish.existingClusterExternal instead of creating a
+# dedicated WorkstationCluster (hasKey avoids Helm's `default true` pitfall on an explicit false).
+{{- $createCluster := true }}
+{{- if hasKey .Values.squish "createCluster" }}
+{{- $createCluster = .Values.squish.createCluster }}
+{{- end }}
+{{- if $createCluster }}
+---
 apiVersion: workstations.cnrm.cloud.google.com/v1beta1
 kind: WorkstationCluster
 metadata:
@@ -37,6 +45,7 @@ spec:
     external: projects/{{ .Values.gcpProjectId }}/global/networks/{{ .Values.squish.network }}
   subnetworkRef:
     external: projects/{{ .Values.gcpProjectId }}/regions/{{ .Values.squish.region }}/subnetworks/{{ .Values.squish.subnetwork }}
+{{- end }}
 ---
 apiVersion: workstations.cnrm.cloud.google.com/v1beta1
 kind: WorkstationConfig
@@ -51,7 +60,14 @@ metadata:
     {{- include "squish-workstation-app.labels" . | nindent 4 }}
 spec:
   parentRef:
+{{- if $createCluster }}
     name: {{ .Values.squish.clusterName }}
+{{- else }}
+    {{- if not .Values.squish.existingClusterExternal }}
+    {{- fail "squish.createCluster is false: set squish.existingClusterExternal (projects/<id>/locations/<region>/workstationClusters/<cluster>)." }}
+    {{- end }}
+    external: {{ .Values.squish.existingClusterExternal | quote }}
+{{- end }}
   displayName: "Squish"
   idleTimeout: {{ .Values.squish.workstation.idleTimeout | quote }}
   runningTimeout: {{ .Values.squish.workstation.runningTimeout | quote }}

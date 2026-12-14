@@ -73,9 +73,10 @@ fetch_license_key() {
     log "ERROR: Secret Manager secret ${SQUISH_GCP_LICENSE_SECRET} is empty."
     return 1
   fi
-  mkdir -p "${_QT_DIR}"
+  # umask 022: /opt/qt must stay traversable (755) for the non-root workstation user; the script-wide umask is 077.
   (
     umask 022
+    mkdir -p "${_QT_DIR}"
     printf "%s" \
       "${SQUISH_GCP_LICENSE_SECRET}" \
       > "${_QT_DIR}/${_SQUISH_GCP_LICENSE_SECRET_NAME}"

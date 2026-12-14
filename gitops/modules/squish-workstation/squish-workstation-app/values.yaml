@@ -27,6 +27,8 @@ squish:
   region: ""
   network: sdv-network
   subnetwork: sdv-subnet
+  createCluster: true
+  existingClusterExternal: ""
   clusterName: squish-workstation-cluster
   configName: squish-workstation-config
   artifactRepository: squish-workstation
@@ -37,10 +39,10 @@ squish:
   creators: []
   workstation:
     machineType: e2-standard-8
-    poolSize: 1
+    poolSize: 0
     bootDiskSizeGB: 50
     enableNestedVirtualization: false
-    disablePublicIPAddresses: false
+    disablePublicIPAddresses: true
     idleTimeout: 1200s
     runningTimeout: 43200s
     persistentDisk:
@@ -50,6 +52,8 @@ squish:
       reclaimPolicy: RETAIN
   deletionPolicy: abandon
   kcc:
+    resourceIamBindings:
+      enabled: false
     projectIamBindings:
       enabled: false
   build:

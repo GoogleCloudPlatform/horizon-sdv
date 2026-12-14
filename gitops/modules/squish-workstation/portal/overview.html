@@ -26,6 +26,7 @@ limitations under the License. -->
     }
     @media (prefers-color-scheme: dark) {
       body { color: #e2e8f0; }
+      .card { background: rgba(15, 23, 42, 0.6); border-color: #475569; }
     }
     h2 { font-size: 1.25rem; font-weight: 600; margin-top: 1.5rem; margin-bottom: 0.5rem; }
     p, li { font-size: 0.925rem; }
@@ -63,8 +64,9 @@ limitations under the License. -->
     Provides self-service <strong>Google Cloud Workstations</strong> with
     <a href="https://www.qt.io/quality-assurance/squish" target="_blank" rel="noopener">Squish</a>,
     the GUI test automation tool from The Qt Company, preinstalled on the Horizon GNOME desktop.
-    The workstation cluster, configuration, image repository and IAM are provisioned declaratively
-    with Config Connector when the module is enabled.
+    The workstation cluster, configuration, and image repository are provisioned declaratively
+    with Config Connector when the module is enabled (main environment only).
+    Squish is proprietary software of The Qt Company and requires a valid license.
   </p>
 
   <div class="card">
@@ -74,10 +76,14 @@ limitations under the License. -->
         <a href="https://www.qt.io/quality-assurance/squish" target="_blank" rel="noopener">Squish product page</a>),
         stored in Secret Manager as <code>squish-license-key</code>:
         <pre>printf '%s' "$SQUISH_LICENSE_KEY" | \
-  gcloud secrets create squish-license-key --data-file=-</pre>
+  gcloud secrets create squish-license-key \
+    --project="$PROJECT_ID" --replication-policy=automatic --data-file=-</pre>
       </li>
       <li>The <code>horizon-gnome</code> base image, published by the Jenkins job
         <em>Cloud Workstations &gt; Workstation Images &gt; Horizon GNOME</em>.</li>
+      <li><strong>IAM bindings (administrator):</strong> grant the workstation VM service account and the
+        workstation creators the IAM bindings documented in the module <code>README.md</code>
+        (Config Connector IAM bindings are disabled by default).</li>
     </ul>
   </div>
 
@@ -85,7 +91,7 @@ limitations under the License. -->
     <h2>Getting Started</h2>
     <ol>
       <li>Run <code>squish-workstation-init</code> to build and push the Squish image.</li>
-      <li>Optionally run <code>squish-workstation-execute</code> to smoke-test a workstation.</li>
+      <li>Optionally (admins) run <code>squish-workstation-execute</code> to smoke-test a <code>squish-smoke-*</code> workstation.</li>
       <li>Open the <strong>Cloud Workstations</strong> page in the Google Cloud console, create a workstation
         from the <em>Squish</em> configuration, start it and launch it in the browser.</li>
     </ol>
@@ -96,7 +102,7 @@ limitations under the License. -->
     <ul>
       <li><strong>Squish preinstalled:</strong> under <code>/opt/qt/squish</code>, linked as <code>~/squish</code>, licensed automatically at startup.</li>
       <li><strong>Persistent home:</strong> 500 GB <code>pd-balanced</code> disk per workstation (retained on deletion).</li>
-      <li><strong>Fast start:</strong> one pre-started <code>e2-standard-8</code> VM kept in the pool by default.</li>
+      <li><strong>On-demand VMs:</strong> <code>e2-standard-8</code> without external IPs; no pre-started pool VMs by default (<code>poolSize: 0</code>).</li>
     </ul>
   </div>
 </body>

@@ -19,38 +19,12 @@ set -euo pipefail
 # shellcheck disable=SC1091
 source "/google/scripts/common.sh"
 
-_HOME_DIR="/home/${WORKSTATION_USER}"
-_QT_DIR="/opt/qt"
-_SQUISH_DIR="${_QT_DIR}/squish"
-_SQUISH_GCP_LICENSE_SECRET_NAME=".squish-gcp-license-secret"
-_SQUISH_LICENSE_NAME=".squish-license"
+# Runs as root from /etc/workstation-startup.d, before systemd starts and while the boot firewall
+# (traffic_control.sh block) still drops all non-loopback input: only offline steps belong here. The license key is
+# fetched from Secret Manager later by squish-license.service (/usr/local/sbin/fetch-squish-license.sh).
 
-squish_fetch_license_key() {
-  SQUISH_GCP_LICENSE_SECRET=$(
-    cat "${_QT_DIR}/${_SQUISH_GCP_LICENSE_SECRET_NAME}"
-  )
-  SQUISH_LICENSE_KEY=$(
-    gcloud \
-      secrets \
-      versions \
-      access \
-      latest \
-      --secret="${SQUISH_GCP_LICENSE_SECRET}" \
-      --quiet
-  )
-  rm -f "${_HOME_DIR}/${_SQUISH_LICENSE_NAME}"
-  (
-    umask 077
-    set -o noclobber
-    jq \
-      -n \
-      --arg key "${SQUISH_LICENSE_KEY}" \
-      '{format: "local", key: $key}' \
-      > "${_HOME_DIR}/${_SQUISH_LICENSE_NAME}"
-  )
-  chown -h "${WORKSTATION_USER}:" "${_HOME_DIR}/${_SQUISH_LICENSE_NAME}"
-  chmod 0600 "${_HOME_DIR}/${_SQUISH_LICENSE_NAME}"
-}
+_HOME_DIR="/home/${WORKSTATION_USER}"
+_SQUISH_DIR="/opt/qt/squish"
 
 # /home is a persistent disk: the link survives restarts, so (re)create it idempotently.
 squish_make_symlink() {
@@ -60,7 +34,6 @@ squish_make_symlink() {
 
 main() {
   echo "Setting Squish..."
-  squish_fetch_license_key
   squish_make_symlink
 }
 

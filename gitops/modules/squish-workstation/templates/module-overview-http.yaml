@@ -13,20 +13,12 @@
 # limitations under the License.
 #
 # In-cluster static overview HTML for the Developer Portal (Module Manager GET /modules/{name}/overview).
-# The Namespace is rendered here (wave 0) because the parent Application's destination is the module-manager
-# namespace, so CreateNamespace=true would not create overviewNamespace (same pattern as storage-gcs-module).
+# overviewNamespace is module-manager (ModuleCatalog overviewServiceNamespace, injected by Module Manager), like
+# remotive-topology: the namespace already exists, and squish-workstation-app stays owned by the child KCC
+# Application (KCC CRs only, no pods), so disabling the module never races namespace GC against KCC finalizers.
+# config.nginx is injected by Module Manager; for standalone `helm lint` pass
+# --set config.nginx.image=nginx,config.nginx.tag=<tag>.
 {{- include "squish-workstation.requireMainEnv" . }}
-{{- $nginx := ((.Values.config | default dict).nginx | default dict) }}
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: {{ .Values.overviewNamespace }}
-  labels:
-    app.kubernetes.io/name: module-overview
-    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -68,7 +60,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: nginx
-          image: "{{ $nginx.image | default "nginx" }}:{{ $nginx.tag | default "1.27-alpine" }}"
+          image: {{ .Values.config.nginx.image }}:{{ .Values.config.nginx.tag }}
           ports:
             - containerPort: 80
               name: http

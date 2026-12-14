@@ -13,11 +13,14 @@
 # limitations under the License.
 #
 # Workstation VM service account and its IAM bindings.
-# The license secret and Artifact Registry bindings are scoped to those resources, so Config Connector never needs
-# resourcemanager.projects.setIamPolicy for them (no Terraform change for this module).
-# Project-level bindings (roles/logging.logWriter for the VM and the squish.creators self-service roles) need
-# resourcemanager.projects.setIamPolicy and are therefore opt-in (squish.kcc.projectIamBindings.enabled);
-# when disabled an administrator pre-provisions them (see README).
+# All IAMPolicyMembers are opt-in, because Horizon's cluster-mode Config Connector service account
+# (gke-config-connector-sa, roles/editor) holds no *.setIamPolicy permission; an unconditional binding would fail
+# with 403 and block the later sync waves (WorkstationCluster, WorkstationConfig). When disabled, an administrator
+# pre-provisions the bindings (see README "Prerequisites"):
+# - squish.kcc.resourceIamBindings.enabled: VM bindings scoped to the license secret and the image repository
+#   (needs secretmanager.secrets.setIamPolicy / artifactregistry.repositories.setIamPolicy on those resources).
+# - squish.kcc.projectIamBindings.enabled: roles/logging.logWriter for the VM and the squish.creators self-service
+#   roles (needs resourcemanager.projects.setIamPolicy).
 # The service account and the VM bindings follow squish.deletionPolicy so that abandoned WorkstationConfigs and
 # user workstations keep working. Creator bindings never carry it: removing a creator must revoke access.
 # IAMPolicyMember spec is immutable: names include a hash of member and role so that changing
@@ -36,8 +39,9 @@ metadata:
 spec:
   displayName: "Squish Cloud Workstation VM"
   description: "Runs Squish Cloud Workstation VMs (Horizon SDV module {{ .Values.parentModuleName }})"
+{{- if ((.Values.squish.kcc | default dict).resourceIamBindings | default dict).enabled }}
 ---
-# License key read at workstation start (/etc/workstation-startup.d/200_setting-squish.sh).
+# License key read at workstation start (squish-license.service, /usr/local/sbin/fetch-squish-license.sh).
 apiVersion: iam.cnrm.cloud.google.com/v1beta1
 kind: IAMPolicyMember
 metadata:
@@ -80,7 +84,8 @@ spec:
     apiVersion: artifactregistry.cnrm.cloud.google.com/v1beta1
     kind: ArtifactRegistryRepository
     name: {{ .Values.squish.artifactRepository }}
-{{- if .Values.squish.kcc.projectIamBindings.enabled }}
+{{- end }}
+{{- if ((.Values.squish.kcc | default dict).projectIamBindings | default dict).enabled }}
 ---
 # Cloud Logging from the workstation VM (Horizon GNOME base: /google/scripts/cloud_logging_setup.sh).
 apiVersion: iam.cnrm.cloud.google.com/v1beta1

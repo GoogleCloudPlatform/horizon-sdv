@@ -51,7 +51,8 @@ COPY assets/ /
 
 # Perform centralized workstation configuration (hooks, packages, and integration).
 # Hard build assertions: configure_workstation.sh's run_hooks() only logs a warning when a hook fails, so verify
-# that Squish was installed, that the runtime secret reference is present and that no license material is left.
+# that Squish was installed, that /opt/qt is traversable by the non-root workstation user, that the runtime secret
+# reference is present and that no license material is left.
 RUN CURL_OPTS="${CURL_OPTS}" \
     EXTRA_PKGS="${EXTRA_PKGS}" \
     GCP_PROJECT="${GCP_PROJECT}" \
@@ -60,7 +61,9 @@ RUN CURL_OPTS="${CURL_OPTS}" \
     SQUISH_SHA256="${SQUISH_SHA256}" \
     /google/scripts/build/configure_workstation.sh && \
     test -d /opt/qt/squish/bin && \
+    test "$(stat -c %a /opt/qt)" = "755" && \
     test -s /opt/qt/.squish-gcp-license-secret && \
+    test -x /usr/local/sbin/fetch-squish-license.sh && \
     ! test -e /root/.squish-license && \
     ! test -e /root/.squish && \
     ! test -e /tmp/squish-license-key

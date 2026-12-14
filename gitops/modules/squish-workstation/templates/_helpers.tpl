@@ -17,14 +17,28 @@ limitations under the License.
 {{/*
 Squish settings passed to both child charts, with region and network resolved from the
 Module Manager config (config.region, config.network, config.subnetwork) where available.
+With createCluster: false, clusterName is taken from existingClusterExternal so that the workflows
+(gcloud --cluster) address the existing cluster. hasKey avoids Helm's `default true` pitfall on an explicit false.
 */}}
 {{- define "squish-workstation.settings" -}}
 {{- $config := .Values.config | default dict -}}
+{{- $createCluster := true -}}
+{{- if hasKey .Values.squish "createCluster" -}}
+{{- $createCluster = .Values.squish.createCluster -}}
+{{- end -}}
 {{- $resolved := dict
   "region" (.Values.squish.region | default $config.region | default "")
   "network" ($config.network | default .Values.squish.network)
   "subnetwork" ($config.subnetwork | default .Values.squish.subnetwork)
+  "createCluster" $createCluster
 -}}
+{{- if not $createCluster -}}
+{{- $external := .Values.squish.existingClusterExternal | default "" -}}
+{{- if not (regexMatch "^projects/[^/]+/locations/[^/]+/workstationClusters/[^/]+$" $external) -}}
+{{- fail "squish.createCluster is false: set squish.existingClusterExternal to projects/<id>/locations/<region>/workstationClusters/<cluster>." -}}
+{{- end -}}
+{{- $_ := set $resolved "clusterName" (base $external) -}}
+{{- end -}}
 {{- merge $resolved (deepCopy .Values.squish) | toYaml -}}
 {{- end -}}
 

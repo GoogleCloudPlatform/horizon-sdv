@@ -42,3 +42,11 @@ passwordSecret:
   key: password
 {{- end }}
 {{- end -}}
+
+{{/*
+Allowed smoke-test workstation IDs (squish-workstation-execute): the dedicated squish-smoke- prefix, so the elevated
+service account can never stop or delete a user's workstation. Max 63 characters, not ending with '-'.
+*/}}
+{{- define "squish-workstation-wf.workstationIdRegex" -}}
+^squish-smoke-[a-z0-9-]{0,49}[a-z0-9]$
+{{- end -}}
