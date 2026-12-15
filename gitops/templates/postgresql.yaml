@@ -43,6 +43,9 @@ spec:
                 adminPasswordKey: postgres-password
                 userPasswordKey: password
         primary:
+          # Keep the cluster autoscaler from evicting the database when it scales down a node
+          podAnnotations:
+            cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
           networkPolicy:
             enabled: false
           persistence:

@@ -156,7 +156,7 @@ resource "google_container_cluster" "sdv_cluster" {
   # Enable autoscaling
   cluster_autoscaling {
     enabled             = false
-    autoscaling_profile = "OPTIMIZE_UTILIZATION"
+    autoscaling_profile = "BALANCED"
   }
 
   # monitoring configuration
