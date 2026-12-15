@@ -47,6 +47,12 @@ echo "  LINUX_DISTRIBUTION=${EFFECTIVE_LINUX_DISTRIBUTION}"
 echo "  ABFS_DISTRIBUTION_REGISTRY=${EFFECTIVE_ABFS_DISTRIBUTION_REGISTRY}"
 echo "  destination=${DESTINATION}:${EFFECTIVE_IMAGE_TAG} push=${PUSH}"
 
+# Keep the shared Dockerfile's SDK default if Jenkins supplies no version.
+set --
+if [ -n "${ANTIGRAVITY_SDK_VERSION:-}" ]; then
+  set -- --opt "build-arg:ANTIGRAVITY_SDK_VERSION=${ANTIGRAVITY_SDK_VERSION}"
+fi
+
 cd "${WORKSPACE}/workloads/android/pipelines/environment/docker_image_template/"
 buildctl build \
   --frontend=dockerfile.v0 \
@@ -62,7 +68,7 @@ buildctl build \
   --opt build-arg:PACKER_VERSION="${PACKER_VERSION}" \
   --opt build-arg:ENABLE_GEMINI_AI_ASSISTANT="${ENABLE_GEMINI_AI_ASSISTANT}" \
   --opt build-arg:GEMINI_CLI_VERSION="${GEMINI_CLI_VERSION}" \
-  --opt build-arg:GOOGLE_ADK_VERSION="${GOOGLE_ADK_VERSION}" \
+  "$@" \
   --opt platform=linux/amd64 \
   --registry-auth-tlscontext "host=${REGISTRY},insecure=true" \
   --output="type=image,name=${DESTINATION}:${EFFECTIVE_IMAGE_TAG},push=${PUSH}"
