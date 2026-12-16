@@ -50,8 +50,34 @@ limitations under the License. -->
 <td valign="top" width="12%"><p>TAA-2240</p></td>
 <td valign="top" width="24%"><p><strong>Android Build File System (ABFS) improvements and bug fixes</strong></p></td>
 <td valign="top" width="64%">
-<p>The AAOS Builder image now includes Git LFS. The Developer Portal shows when uploaders finish seeding the selected Android revision. Operators can skip seeding Gerrit changes for predefined revisions.</p>
-<p>ABFS client authentication is enabled by default. New build cache claims request 375 GiB instead of 750 GiB. See <a href="https://github.com/GoogleCloudPlatform/horizon-sdv/pull/218">PR #218</a> for upgrade instructions.</p>
+<p>Horizon SDV 5.1.0 improves the ABFS modules introduced in Release 5.0.0.</p>
+
+<p><strong>AAOS build integration</strong></p>
+<ul>
+<li><p>The AAOS Builder image now includes Git LFS.</p></li>
+<li><p>New ABFS build cache claims request 375 GiB instead of 750 GiB.</p></li>
+</ul>
+
+<p><strong>Uploader configuration and performance</strong></p>
+<ul>
+<li><p>The Developer Portal shows seeding progress and completion time for the selected Android revision.</p></li>
+<li><p>Operators can skip seeding Gerrit changes for predefined Android revisions by setting <code>enableGerritSupport</code> to <code>false</code>.</p></li>
+<li><p>CPU and memory requests for the ABFS server and uploaders now reflect measured usage.</p></li>
+</ul>
+
+<p><strong>Infrastructure and reliability</strong></p>
+<ul>
+<li><p>The ABFS service and client modules now share the same CASFS installer DaemonSet implementation.</p></li>
+<li><p>Disabling ABFS modules cleans up orphaned GKE node pools. Routine syncs preserve pools with matching license metadata.</p></li>
+<li><p>The ABFS service module now specifies the correct Google Cloud project for its Config Connector resources.</p></li>
+<li><p>The Developer Portal catalog no longer lists the <code>abfs-smoke-test</code> workflow.</p></li>
+</ul>
+
+<p><strong>Authentication</strong></p>
+<p>ABFS client authentication is enabled by default. TLS remains disabled.</p>
+
+<p><strong>Upgrade considerations</strong></p>
+<p>See <a href="https://github.com/GoogleCloudPlatform/horizon-sdv/pull/218">PR #218</a> for upgrade instructions and configuration requirements.</p>
 </td>
 </tr>
 </tbody>
