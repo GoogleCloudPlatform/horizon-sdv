@@ -25,6 +25,7 @@ set -euo pipefail
 GERRIT_OPERATOR_NS="gerrit-operator"
 TARGET_VERSION="v1beta18"
 STORAGE_ANNOTATION="horizon-sdv/storage-version"
+PAUSE_ANNOTATION="horizon-sdv/gerrit-migration-paused"
 OPERATOR_REPO="https://github.com/GerritCodeReview/k8s-gerrit.git"
 # Keep in step with versions.yaml tools.kubectl.version.
 KUBECTL_VERSION="v1.37.3"
@@ -310,10 +311,12 @@ already_current() {
   return 0
 }
 
+# Applications are annotated before auto-sync is removed, so a run that stops
+# part-way leaves a marker the next run uses to restore auto-sync at the end.
 pause_gerrit_apps() {
   : >"$PAUSED_FILE"
-  local ns name auto apps
-  if ! apps="$(kubectl get applications.argoproj.io -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')"; then
+  local ns name state auto marked apps
+  if ! apps="$(kubectl_retry get applications.argoproj.io -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')"; then
     log_err "Could not list Argo CD applications. Auto-sync has to be paused before the operator changes."
     return 1
   fi
@@ -323,14 +326,49 @@ pause_gerrit_apps() {
       continue
     fi
     # gitops sets automated: {}. jsonpath prints that map when auto-sync is on
-    # and prints nothing when the field is absent.
-    auto="$(kubectl -n "$ns" get application "$name" -o jsonpath='{.spec.syncPolicy.automated}' 2>/dev/null || true)"
-    if [[ -z "$auto" ]]; then
-      continue
+    # and prints nothing when the field is absent. A failed read must stop the
+    # walk: read as empty, it would leave auto-sync on or skip the restore.
+    if ! state="$(kubectl_retry get application "$name" -n "$ns" --ignore-not-found \
+      -o jsonpath="{.spec.syncPolicy.automated}|{.metadata.annotations.${PAUSE_ANNOTATION}}")"; then
+      log_err "Could not read Argo CD application ${ns}/${name}."
+      return 1
     fi
-    log_info "Pausing auto-sync on ${ns}/${name}."
-    kubectl -n "$ns" patch application "$name" --type=json \
-      -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]' >/dev/null || return 1
+    [[ -n "$state" ]] || continue
+    auto="${state%|*}"
+    marked="${state##*|}"
+    if [[ -n "$auto" ]]; then
+      log_info "Pausing auto-sync on ${ns}/${name}."
+      kubectl_retry patch application "$name" -n "$ns" --type=merge \
+        -p "{\"metadata\":{\"annotations\":{\"${PAUSE_ANNOTATION}\":\"true\"}}}" >/dev/null || return 1
+      kubectl_retry patch application "$name" -n "$ns" --type=json \
+        -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]' >/dev/null || return 1
+    elif [[ "$marked" == "true" ]]; then
+      log_info "Auto-sync on ${ns}/${name} is still paused from an earlier run."
+    else
+      # An older run removed auto-sync before this annotation existed. Mark the
+      # application so this run, and a later run if this one stops, turns it back on.
+      log_info "Auto-sync on ${ns}/${name} is off from an earlier run. This run will turn it back on."
+      kubectl_retry patch application "$name" -n "$ns" --type=merge \
+        -p "{\"metadata\":{\"annotations\":{\"${PAUSE_ANNOTATION}\":\"true\"}}}" >/dev/null || return 1
+    fi
+    printf '%s %s\n' "$ns" "$name" >>"$PAUSED_FILE"
+  done <<<"$apps"
+}
+
+# Queues for restore the applications an earlier run paused, for runs that
+# find nothing left to migrate and skip pause_gerrit_apps.
+collect_marked_apps() {
+  : >"$PAUSED_FILE"
+  local ns name marked apps
+  if ! apps="$(kubectl_retry get applications.argoproj.io -A \
+    -o jsonpath="{range .items[*]}{.metadata.namespace}{\" \"}{.metadata.name}{\" \"}{.metadata.annotations.${PAUSE_ANNOTATION}}{\"\\n\"}{end}")"; then
+    log_err "Could not list Argo CD applications to restore auto-sync paused by an earlier run."
+    return 1
+  fi
+  while read -r ns name marked; do
+    [[ -n "$ns" && -n "$name" && "${marked:-}" == "true" ]] || continue
+    is_gerrit_app "$name" || continue
+    log_info "Auto-sync on ${ns}/${name} is still paused from an earlier run."
     printf '%s %s\n' "$ns" "$name" >>"$PAUSED_FILE"
   done <<<"$apps"
 }
@@ -341,8 +379,8 @@ resume_paused() {
   while read -r ns name; do
     [[ -n "${ns:-}" && -n "${name:-}" ]] || continue
     log_info "Restoring auto-sync on ${ns}/${name}."
-    if ! kubectl -n "$ns" patch application "$name" --type=merge \
-      -p '{"spec":{"syncPolicy":{"automated":{}}}}' >/dev/null; then
+    if ! kubectl_retry patch application "$name" -n "$ns" --type=merge \
+      -p "{\"metadata\":{\"annotations\":{\"${PAUSE_ANNOTATION}\":null}},\"spec\":{\"syncPolicy\":{\"automated\":{}}}}" >/dev/null; then
       log_err "Could not restore auto-sync on ${ns}/${name}."
       failed=1
     fi
@@ -392,13 +430,64 @@ ensure_source() {
   git -C "$WORKDIR/k8s-gerrit" sparse-checkout set helm-charts/gerrit-operator helm-charts/gerrit-operator-crds
 }
 
-apply_operator_chart() {
-  local rev="$1" tag="$2" expect="$3"
+# Retries a kubectl command on failure. Connect Gateway occasionally resets
+# connections mid-run, and the apply commands used here are idempotent.
+# Stdout from a failed attempt is discarded so a captured name list cannot
+# splice a partial reply onto the successful one. Stderr is left on the terminal.
+kubectl_retry() {
+  local attempt max=6 tmp
+  tmp="$(mktemp "${WORKDIR:-/tmp}/kubectl-retry.XXXXXX")"
+  for ((attempt = 1; attempt <= max; attempt++)); do
+    if kubectl "$@" >"$tmp"; then
+      cat "$tmp"
+      rm -f "$tmp"
+      return 0
+    fi
+    : >"$tmp"
+    if [[ "$attempt" -lt "$max" ]]; then
+      log_warn "kubectl $1 failed (attempt ${attempt}/${max}). Retrying in 15s." >&2
+      sleep 15
+    fi
+  done
+  rm -f "$tmp"
+  return 1
+}
+
+# Removes gerritoperator CRDs that the chart being applied no longer ships.
+# kubectl apply never deletes them, and an obsolete CRD keeps its old storage
+# version, which blocks align_stored_to_storage. Only empty CRDs are removed.
+prune_obsolete_crds() {
+  local crds="$1" shipped crd plural objects count
+  if ! shipped="$(kubectl_retry create --dry-run=client -f "$crds" -o name)"; then
+    log_err "Could not read the custom resource definition names from the operator chart."
+    return 1
+  fi
+  list_crds
+  for crd in "${CRDS[@]}"; do
+    if printf '%s\n' "$shipped" | grep -qxF "$crd"; then
+      continue
+    fi
+    plural="${crd#*/}"
+    # Deleting a definition deletes its objects, so a failed list must stop here
+    # rather than read as zero objects.
+    if ! objects="$(kubectl_retry get "$plural" -A -o name)"; then
+      log_err "Could not list ${plural}. Leaving ${crd} in place."
+      return 1
+    fi
+    count="$(printf '%s\n' "$objects" | grep -c . || true)"
+    if [[ "${count:-0}" -gt 0 ]]; then
+      log_err "${crd} is no longer shipped by the operator chart but still has ${count} object(s). Remove them, then re-run apply."
+      return 1
+    fi
+    log_info "Removing obsolete empty definition ${crd}."
+    kubectl_retry delete "$crd" --ignore-not-found --wait=true --timeout=3m || return 1
+  done
+}
+
+render_operator_chart() {
+  local rev="$1" tag="$2"
   local rendered="$WORKDIR/rendered.yaml"
-  local crds="$WORKDIR/crds.yaml"
-  local rest="$WORKDIR/rest.yaml"
-  local crd got
-  log_info "Installing gerrit-operator ${tag} so the stored API can move to ${expect}."
+  ensure_helm
   ensure_source
   git -C "$WORKDIR/k8s-gerrit" checkout --force "$rev"
   rm -rf "$WORKDIR/k8s-gerrit/helm-charts/gerrit-operator/charts"
@@ -408,17 +497,25 @@ apply_operator_chart() {
     --include-crds \
     --set "image.tag=${tag}" \
     >"$rendered"
-  split_manifests "$rendered" "$crds" "$rest"
-  if [[ ! -s "$crds" ]]; then
+  split_manifests "$rendered" "$WORKDIR/crds.yaml" "$WORKDIR/rest.yaml"
+  if [[ ! -s "$WORKDIR/crds.yaml" ]]; then
     log_err "The operator chart at ${rev} rendered no custom resource definitions."
     return 1
   fi
-  kubectl apply --server-side --force-conflicts \
+}
+
+apply_operator_chart() {
+  local rev="$1" tag="$2" expect="$3"
+  local crd got
+  log_info "Installing gerrit-operator ${tag} so the stored API can move to ${expect}."
+  render_operator_chart "$rev" "$tag"
+  kubectl_retry apply --server-side --force-conflicts \
     --field-manager=horizon-gerrit-operator-migration \
     --request-timeout=5m \
-    -f "$crds"
-  if [[ -s "$rest" ]]; then
-    kubectl apply --request-timeout=5m -f "$rest"
+    -f "$WORKDIR/crds.yaml"
+  prune_obsolete_crds "$WORKDIR/crds.yaml"
+  if [[ -s "$WORKDIR/rest.yaml" ]]; then
+    kubectl_retry apply --request-timeout=5m -f "$WORKDIR/rest.yaml"
   fi
   list_crds
   for crd in "${CRDS[@]}"; do
@@ -555,25 +652,152 @@ align_stored_to_storage() {
   fi
 }
 
+# Operator steps in install order: "rev tag storage-version-it-produces".
+OPERATOR_STEPS=(
+  "c554aa3c427043d223a3e5078af4fdea3db296fc v0.1-811-gc554aa3c v1beta16"
+  "9cb5278d6bece05af9aae4f5f8717b1f096a4d6f v0.1-832-g9cb5278d v1beta17"
+  "fcfe8f33e280b3896e18de98daa3da6d0aa730c1 v0.1-838-gfcfe8f33 v1beta18"
+)
+
+# Prints the operator step that moves storage one version up from $1.
 step_for_storage() {
-  case "$1" in
-    v1beta15)
-      echo "c554aa3c427043d223a3e5078af4fdea3db296fc v0.1-811-gc554aa3c v1beta16"
-      ;;
-    v1beta16)
-      echo "9cb5278d6bece05af9aae4f5f8717b1f096a4d6f v0.1-832-g9cb5278d v1beta17"
-      ;;
-    v1beta17)
-      echo "fcfe8f33e280b3896e18de98daa3da6d0aa730c1 v0.1-838-gfcfe8f33 v1beta18"
-      ;;
-    *)
+  local step rev tag expect
+  for step in "${OPERATOR_STEPS[@]}"; do
+    read -r rev tag expect <<<"$step"
+    if [[ "$(version_number "$expect")" -eq "$(($(version_number "$1") + 1))" ]]; then
+      echo "$step"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Prints the gerrit-operator image. Retries a dropped connection. A missing
+# Deployment returns immediately so the caller can install one.
+deployed_operator_image() {
+  local attempt max=6 tmp err
+  tmp="$(mktemp "${WORKDIR:-/tmp}/kubectl-retry.XXXXXX")"
+  err="$(mktemp "${WORKDIR:-/tmp}/kubectl-retry.XXXXXX")"
+  for ((attempt = 1; attempt <= max; attempt++)); do
+    if kubectl -n "$GERRIT_OPERATOR_NS" get deploy gerrit-operator \
+      -o jsonpath='{.spec.template.spec.containers[0].image}' >"$tmp" 2>"$err"; then
+      cat "$tmp"
+      rm -f "$tmp" "$err"
+      return 0
+    fi
+    if grep -qiE 'NotFound|not found' "$err"; then
+      log_warn "deployment/gerrit-operator was not found in ${GERRIT_OPERATOR_NS}." >&2
+      rm -f "$tmp" "$err"
       return 1
-      ;;
-  esac
+    fi
+    if [[ "$attempt" -lt "$max" ]]; then
+      log_warn "Could not read the gerrit-operator Deployment (attempt ${attempt}/${max}). Retrying in 15s." >&2
+      sleep 15
+    fi
+  done
+  cat "$err" >&2
+  rm -f "$tmp" "$err"
+  return 1
+}
+
+# Prints the build number of a k8s-gerrit operator tag or image, v0.1-<n>-g<sha>,
+# or -1 when it does not match. Build numbers increase along the operator history,
+# so 5.0.0's v0.1-767-g7c0185d9 orders before every step above.
+operator_build() {
+  local tag="${1%%@*}"
+  tag="${tag##*:}"
+  if [[ "$tag" =~ ^v0\.1-([0-9]+)-g ]]; then
+    echo "${BASH_REMATCH[1]}"
+  else
+    echo "-1"
+  fi
+}
+
+crds_share_storage() {
+  local crd storage got
+  [[ "${#CRDS[@]}" -gt 0 ]] || return 1
+  if ! storage="$(storage_version "$PRIMARY_CRD")"; then
+    log_err "Could not read the storage version of ${PRIMARY_CRD}."
+    return 1
+  fi
+  [[ -n "$storage" ]] || return 1
+  for crd in "${CRDS[@]}"; do
+    if ! got="$(storage_version "$crd")"; then
+      log_err "Could not read the storage version of ${crd}."
+      return 1
+    fi
+    [[ "$got" == "$storage" ]] || return 1
+  done
+}
+
+# Deletes empty CRDs the given chart no longer ships, and leaves the Deployment
+# as it is. Used when installing that chart would move the operator backwards.
+prune_chart_crds() {
+  local rev="$1" tag="$2"
+  render_operator_chart "$rev" "$tag"
+  prune_obsolete_crds "$WORKDIR/crds.yaml"
+}
+
+# A previous run can stop after the CRDs moved to a newer storage version but
+# before the operator deployment followed (for example a dropped connection).
+# Re-apply the operator step that matches the current storage version so the
+# deployment catches up, and so obsolete CRDs are pruned.
+reapply_operator_step() {
+  local rev="$1" tag="$2" expect="$3"
+  apply_operator_chart "$rev" "$tag" "$expect"
+  wait_operator
+  wait_gerrit_pods
+}
+
+resume_operator_step() {
+  local storage="$1" step rev tag expect want="" have need image
+  for step in "${OPERATOR_STEPS[@]}"; do
+    read -r rev tag expect <<<"$step"
+    if [[ "$expect" == "$storage" ]]; then
+      want="$step"
+    fi
+  done
+  [[ -n "$want" ]] || return 0
+  read -r rev tag expect <<<"$want"
+  need="$(operator_build "$tag")"
+  if ! image="$(deployed_operator_image)"; then
+    log_warn "Resuming: the gerrit-operator Deployment is missing or unreadable. Re-applying ${tag}."
+    reapply_operator_step "$rev" "$tag" "$expect"
+    return 0
+  fi
+  have="$(operator_build "$image")"
+  if [[ "$have" -gt "$need" ]]; then
+    # The Deployment is already newer. Do not roll it back. An empty CRD the
+    # chart dropped still has to go, or align_stored_to_storage stops the walk.
+    if crds_share_storage; then
+      return 0
+    fi
+    log_warn "Resuming: operator build ${have} is newer than ${tag}. Removing obsolete empty definitions without changing the Deployment."
+    prune_chart_crds "$rev" "$tag"
+    return 0
+  fi
+  if [[ "$have" -lt 0 ]]; then
+    # The read succeeded and the image is not a v0.1-<n>-g<sha> tag. Leave that
+    # Deployment alone, and still drop empty CRDs when storage versions differ.
+    if crds_share_storage; then
+      return 0
+    fi
+    log_warn "Resuming: operator image is not a pinned v0.1 build. Removing obsolete empty definitions without changing the Deployment."
+    prune_chart_crds "$rev" "$tag"
+    return 0
+  fi
+  if [[ "$have" -eq "$need" ]] && crds_share_storage; then
+    return 0
+  fi
+  log_warn "Resuming: CRDs store ${storage} but the operator or definitions are out of step. Re-applying ${tag}."
+  reapply_operator_step "$rev" "$tag" "$expect"
 }
 
 walk_storage() {
   local storage rev tag expect steps=0
+  list_crds
+  storage="$(storage_version "$PRIMARY_CRD")"
+  resume_operator_step "$storage"
   align_stored_to_storage
   storage="$(storage_version "$PRIMARY_CRD")"
   while [[ "$(version_number "$storage")" -lt "$(version_number "$TARGET_VERSION")" ]]; do
@@ -645,15 +869,15 @@ main() {
 
   if already_current && ! needs_index_mark; then
     log_info "Gerrit operator API is already ${TARGET_VERSION}. Skipping migration."
+    collect_marked_apps
     DONE=true
     exit 0
   fi
 
   log_info "Preparing this cluster for the Gerrit operator pins in gitops/values.yaml."
-  pause_gerrit_apps || {
-    resume_paused || true
-    return 1
-  }
+  # No restore if this fails: an earlier run may have left the walk half done.
+  # Recorded applications keep their annotation, and the next run restores them.
+  pause_gerrit_apps
   if ! already_current; then
     walk_storage
   fi
