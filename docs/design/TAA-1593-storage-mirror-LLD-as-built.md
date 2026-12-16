@@ -14,17 +14,22 @@ limitations under the License. -->
 
 # TAA-1593 Storage Mirror module: Low Level Design (as built)
 
-This document describes the Storage Mirror module as implemented by the TAA-1593 change set (`git diff main...HEAD` on
-the TAA-1593 branch, excluding `docs/`). Every statement is taken from that code, its charts, CRDs, Terraform,
-scripts, tests and test harness, or from baseline code they integrate with. It is not a statement of intent.
+**Implementation snapshot: 16 December 2026.** Code references use `3327ff7` on
+`feature/cristian-lucan/TAA-1593-StorageMirrorModule`, including `main` at `4455adbc`.
+This revision updates the 11 December `e9505e4e` attachment on
+[TAA-2306](https://connected-products.atlassian.net/browse/TAA-2306). See the
+[design and decision history](TAA-1593-storage-mirror-design.md) for rationale,
+[test evidence](#165-validation-record) for the scope of validation and
+[acceptance criteria](#18-acceptance-criteria) for outstanding decisions. This snapshot is not an SBX sign-off.
 
 Verification markers:
 
 - **verified by test** names the unit test (`TestName`), the envtest suite (`internal/crdtest`), the API-server
   scenario of the harness (`sim:` prefix, `run.sh --apiserver-only`) or the kind scenario (`run.sh`).
-- **not verified at runtime** marks behaviour that no test exercises (real GCP, Argo CD, Horizon CLI end to end).
+- **not verified at runtime** marks behaviour not covered by the local tests. Earlier SBX observations are
+  identified separately; they do not validate the integrated branch.
 
-Every citation is `<path>:<lines>`. Paths are relative to the repository root, or start with one of these prefixes:
+Source references use paths relative to the repository root or these prefixes, with optional line ranges:
 
 | Prefix | Path |
 |---|---|
@@ -33,6 +38,7 @@ Every citation is `<path>:<lines>`. Paths are relative to the repository root, o
 | `CH/` | `gitops/modules/storage-mirror-module/` |
 | `WF/` | `gitops/modules/storage-mirror-module/argo-workflows/` |
 | `HAPI/` | `terraform/modules/sdv-container-images/images/horizon-api/horizon-api-app/` |
+| `AUTH/` | `terraform/modules/sdv-container-images/images/shared/horizonauth/` |
 | `KC/` | `terraform/modules/sdv-container-images/images/keycloak/keycloak-post-horizon-api/` |
 | `CLI/` | `tools/horizon/` |
 | `E2E/` | `tools/storage-mirror-e2e/` |
@@ -54,9 +60,8 @@ The module adds, as a Module Manager module named `storage-mirror`:
   (`WF/templates/workflowtemplates.yaml:14-18`, `WF/templates/sensors.yaml:14-101`).
 - Two mirror kinds: `repo` (AOSP `repo init --mirror` / `repo sync`) and `git` (one bare repository), each with
   optional git-lfs (`AGT/internal/mirror/agent.go:337-385`, `AGT/internal/mirror/agent.go:583-610`).
-- A Horizon API proxy at `/v1/storage-mirror/*` (`HAPI/internal/api/mirrors.go:54-75`) with an enforced Keycloak
-  realm role (`gitops/apps/horizon-api/values.yaml:74`) created by the Keycloak post job
-  (`KC/storage-mirror-role.mjs:29-74`).
+- A Horizon API proxy at `/v1/storage-mirror/*` with six reads and eight audited mutations. All routes use
+  `platform.view`; mutations additionally require the configured Keycloak realm role by default (sections 9.2 and 11.5).
 - Horizon CLI command `horizon mirror` (`CLI/cmd/mirror/mirror.go:33-43`).
 - The on-disk layout and catalog of the Jenkins mirror jobs (`/mnt/mirror-filestore-pvc/horizon-mirrors/<dir>`,
   `metadata.yaml`) (`CH/values.yaml:71-74`, `AGT/internal/catalog/catalog.go:15-37`).
@@ -116,9 +121,9 @@ flowchart LR
 | Controller Deployment `storage-mirror-module` (1 replica), Service, ServiceAccount | `{prefix}horizon` | SA `storage-mirror-module` | `CH/templates/deployment.yaml:15-136` |
 | Overview nginx `mod-storage-mirror-overview` | `storage-mirror-overview` | default SA; `seccompProfile: RuntimeDefault`, no privilege escalation, capabilities `drop: ALL` plus `CHOWN`, `SETGID`, `SETUID`, `NET_BIND_SERVICE` (stock nginx starts as root on port 80) | `CH/templates/module-overview-http.yaml:18-134`, `CH/templates/module-overview-http.yaml:67-84` |
 | Child Application `mod-storage-mirror-argo-workflows` | `argocd` | n/a | `CH/templates/application-argo-workflows.yaml:17-63` |
-| WorkflowTemplates, semaphore ConfigMap, SA `storage-mirror-sync` | `{prefix}workflows` | SA `storage-mirror-sync` | `WF/templates/workflowtemplates.yaml:20-288` |
+| WorkflowTemplates, semaphore ConfigMap, SA `storage-mirror-sync` | `{prefix}workflows` | SA `storage-mirror-sync` | `WF/templates/workflowtemplates.yaml:20-290` |
 | Sensors | `{prefix}argo-events` | SA `sensor-submit-workflow` (baseline) | `WF/templates/sensors.yaml:20-101` |
-| Horizon API proxy | `{prefix}horizon-api` | Keycloak user token | `HAPI/internal/api/mirrors.go:77-175` |
+| Horizon API proxy | `{prefix}horizon-api` | Keycloak user token, shared Horizon RBAC and mirror realm role for writes | `HAPI/internal/api/mirrors.go`, `AUTH/verifier.go` |
 
 Namespaces are `{namespacePrefix}horizon`, `workflows`, `jenkins`, `horizon-api`, `argo-events`
 (`CH/templates/_helpers.tpl:24-42`).
@@ -129,8 +134,8 @@ Namespaces are `{namespacePrefix}horizon`, `workflows`, `jenkins`, `horizon-api`
 
 | Item | Value | Source |
 |---|---|---|
-| Catalog entry | `name: storage-mirror`, `path: gitops/modules/storage-mirror-module`, overview service `mod-storage-mirror-overview` in `storage-mirror-overview`, `autoDisableWhenUnused: false` | `gitops/apps/module-manager/templates/module-catalog.yaml:123-129` |
-| Soft dependency | `workloads-android` lists `softDependencies: [storage-mirror]` | `gitops/apps/module-manager/templates/module-catalog.yaml:81-83` |
+| Catalog entry | `name: storage-mirror`, `path: gitops/modules/storage-mirror-module`, overview service `mod-storage-mirror-overview` in `storage-mirror-overview`, `autoDisableWhenUnused: false` | `gitops/apps/module-manager/templates/module-catalog.yaml:130-136` |
+| Soft dependencies | `workloads-android` lists `[mtk-connect, storage-mirror]`. `HelmValuesAndConfigMap` propagates the independent flags to Argo through Helm and to Jenkins through a ConfigMap. | `gitops/apps/module-manager/templates/module-catalog.yaml:81-90` |
 | Parent chart | `storage-mirror-module` 0.1.0, appVersion 0.1.0 | `CH/Chart.yaml:15-20` |
 | Child chart | `storage-mirror-module-argo-workflows` 0.1.0 | `WF/Chart.yaml:15-19` |
 | CRDs | `CH/crds/storagemirrorconfigs.yaml`, `CH/crds/storagemirrors.yaml`, generated by `CTL/hack/update-crds.sh:26-44` (controller-gen v0.20.0) | `CH/crds/storagemirrors.yaml:14-24` |
@@ -145,21 +150,21 @@ The API Secrets are not chart templates; the controller creates them (section 11
 
 | Image | Version in Terraform | Build | Runtime | Source |
 |---|---|---|---|---|
-| `storage-mirror-module-app` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/manager` | `gcr.io/distroless/static-debian12:nonroot` | `versions.yaml:89-90`, `terraform/modules/base/locals.tf:60-64`, `CTL/Dockerfile:15-34` |
-| `storage-mirror-sync` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/mirror-agent` | `debian:12-slim` after `apt-get upgrade -y` (`AGT/Dockerfile:32-34`) + `git git-lfs python3 gnupg curl ca-certificates`, `repo` launcher verified with GPG key `8BB9AD79…5C65`, user `horizon-sdv-mirror-ops` (UID 1000) | `versions.yaml:91-92`, `terraform/modules/base/locals.tf:65-69`, `AGT/Dockerfile:17-55` |
-| `horizon-api-app` | 1.1.2 → 1.2.0 | baseline | baseline | `versions.yaml:127-128`, `terraform/modules/base/locals.tf:164-168` |
-| `keycloak-post-horizon-api` | 1.0.1 → 1.1.0 | adds `storage-mirror-role.mjs` | baseline | `versions.yaml:121-122`, `terraform/modules/base/locals.tf:140-144`, `KC/Dockerfile:22` |
+| `storage-mirror-module-app` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/manager` | `gcr.io/distroless/static-debian12:nonroot` | `versions.yaml:95-96`, `terraform/modules/base/locals.tf:66-70`, `CTL/Dockerfile:15-34` |
+| `storage-mirror-sync` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/mirror-agent` | `debian:12-slim` after `apt-get upgrade -y` (`AGT/Dockerfile:32-34`) + `git git-lfs python3 gnupg curl ca-certificates`, `repo` launcher verified with GPG key `8BB9AD79…5C65`, user `horizon-sdv-mirror-ops` (UID 1000) | `versions.yaml:97-98`, `terraform/modules/base/locals.tf:71-75`, `AGT/Dockerfile:17-55` |
+| `horizon-api-app` | 1.2.0 | baseline | baseline | `versions.yaml:129-130`, `terraform/modules/base/locals.tf:162-166` |
+| `keycloak-post-horizon-api` | 1.1.0 | adds `storage-mirror-role.mjs` | baseline | `versions.yaml:123-124`, `terraform/modules/base/locals.tf:138-142`, `KC/Dockerfile:22` |
 
 Go modules: controller `storage-mirror-module` (go 1.27.0, controller-runtime v0.23.3, k8s.io/api v0.35.5,
 robfig/cron v3.0.1, sigs.k8s.io/yaml v1.6.0) (`CTL/go.mod:15-28`); agent `storage-mirror-sync` (go 1.27.0,
 creack/pty v1.1.24, gopkg.in/yaml.v3 v3.0.1) (`AGT/go.mod:15-23`). Both Dockerfiles take the Go image patch from the
 `GO_VERSION` build argument (`CTL/Dockerfile:15-16`, `AGT/Dockerfile:17-18`), which Terraform passes to every image from
-`tools.go.version` in `versions.yaml` (`terraform/modules/base/locals.tf:40`, `terraform/modules/base/main.tf:215-235`).
+`tools.go.version` in `versions.yaml` (`terraform/modules/base/locals.tf:41`, `terraform/modules/base/main.tf:215-235`).
 
 Image references reach the charts through MODULE_CONFIG `containerImages.storageMirrorModule` and
 `containerImages.storageMirrorSync`: Terraform sets them on the root Application
-(`terraform/modules/sdv-gke-apps/main.tf:561-562`) and `gitops/templates/module-manager.yaml` forwards them to Module
-Manager (`gitops/templates/module-manager.yaml:81-82`).
+(`terraform/modules/sdv-gke-apps/main.tf:563-564`) and `gitops/templates/module-manager.yaml` forwards them to Module
+Manager (`gitops/templates/module-manager.yaml:83-84`).
 
 ## 4. CRDs
 
@@ -180,22 +185,22 @@ wave 2 and no finalizer (`CH/templates/storagemirrorconfig.yaml:15-66`).
 
 | Field | Type | Default | Validation | Used by |
 |---|---|---|---|---|
-| `resourceID` | string | `sdv-storage-mirror` | immutable | Filestore name (`CTL/internal/volume/volume.go:57-66`) |
-| `existingInstance` | string | | immutable | replaces `resourceID` as the GCP instance name (`CTL/internal/volume/volume.go:59-61`) |
+| `resourceID` | string | `sdv-storage-mirror` | immutable | Filestore name (`CTL/internal/volume/volume.go:62-70`) |
+| `existingInstance` | string | | immutable | replaces `resourceID` as the GCP instance name (`CTL/internal/volume/volume.go:63-65`) |
 | `capacityGb` | int64 | (chart 2048) | required, 1024..102400; CEL `self < 10240 ? (self % 256 == 0 && self <= 9984) : self % 2560 == 0`; `self >= oldSelf` | instance and PV size (`CTL/api/v1alpha1/types.go:78-84`) |
-| `tier` | string | `ZONAL` | | `CTL/internal/volume/volume.go:113-116` |
+| `tier` | string | `ZONAL` | | `CTL/internal/volume/volume.go:118-121` |
 | `zone` | string | | required | instance location, CSI volume handle |
-| `network` | string | | required | `projects/<project>/global/networks/<network>` (`CTL/internal/volume/volume.go:106-109`) |
-| `reservedIpRange` | string | | | optional instance network field (`CTL/internal/volume/volume.go:110-112`) |
-| `shareName` | string | `mirror` | | file share name (`CTL/internal/volume/volume.go:68-74`) |
+| `network` | string | | required | `projects/<project>/global/networks/<network>` (`CTL/internal/volume/volume.go:111-114`) |
+| `reservedIpRange` | string | | | optional instance network field (`CTL/internal/volume/volume.go:115-117`) |
+| `shareName` | string | `mirror` | | file share name (`CTL/internal/volume/volume.go:73-78`) |
 | `allowDestroy` | bool | false | | Git half of the volume destroy (`CTL/internal/api/volume.go:70-73`) |
 
-The capacity CEL rule is the same rule as `ValidateCapacity` (`CTL/internal/volume/volume.go:290-308`).
+The capacity CEL rule is the same rule as `ValidateCapacity` (`CTL/internal/volume/volume.go:319-336`).
 **Verified by test** `TestConfigCEL` (10000, 10496, 11000 rejected; 12800 accepted) and `TestValidateCapacity`.
 
 `spec.layout` (`CTL/api/v1alpha1/types.go:103-113`), whole object immutable (`self == oldSelf`): `rootSubdir` (default
 `horizon-mirrors`, pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`, so a single path component). The controller uses it as
-the catalog root key (`CTL/internal/controller/config_controller.go:346-353`); mirror-agent derives the same key as the
+the catalog root key (`CTL/internal/controller/config_controller.go:354-361`); mirror-agent derives the same key as the
 basename of the root directory (`AGT/internal/catalog/catalog.go:56-57`). The pod mount path is not a CRD field; it is
 the chart value `mirror.layout.mountPath` rendered into the WorkflowTemplates
 (`CH/templates/application-argo-workflows.yaml:48`). **Verified by test** `TestConfigCEL` (`a/b` rejected).
@@ -215,7 +220,7 @@ selector over StorageMirror labels; empty selects all). Read by the scheduler (s
 |---|---|---|
 | `syncHistoryLimit` | 10 | length of `status.history` (`CTL/internal/controller/status.go:33-36`, `CTL/internal/controller/status.go:186-197`) |
 | `pruneRefs` | | `pruneRefs` run parameter (`CTL/internal/dispatch/dispatch.go:194`) |
-| `gc` | `Aggressive` (enum `Aggressive|Auto|None`) | `gc` run parameter (`CTL/internal/dispatch/dispatch.go:193`) |
+| `gc` | `Aggressive` (options: `Aggressive`, `Auto`, `None`) | `gc` run parameter (`CTL/internal/dispatch/dispatch.go:193`) |
 | `staleAfterDays` | 14 | `Stale` condition (`CTL/internal/controller/status.go:91-100`) |
 
 `spec.consumers` (`CTL/api/v1alpha1/types.go:183-216`): `jenkins.{enabled, namespace=jenkins,
@@ -225,13 +230,13 @@ roClaimName=storage-mirror-ro}`.
 `spec.adoptExisting` (`CTL/api/v1alpha1/types.go:231-233`): import catalog entries without a CR (section 5.7).
 
 The Argo semaphore value (`mirror.concurrency.maxParallelSyncs`) is a chart value only and is not part of the CRD
-(`CH/values.yaml:91-93`, `WF/templates/workflowtemplates.yaml:243-255`).
+(`CH/values.yaml:91-93`, `WF/templates/workflowtemplates.yaml:246-257`).
 
 Status (`CTL/api/v1alpha1/types.go:236-266`): `observedGeneration`, `volume.{phase, instanceName, ip, capacityGb,
 usedBytes, availableBytes, usageReportedAt}`, `volumeInitRequestId`, `volumeInitRequestedAt`, `conditions`.
 
 Conditions set by the controller (`CTL/internal/controller/config_controller.go:110-222`,
-`CTL/internal/controller/config_controller.go:272-302`):
+`CTL/internal/controller/config_controller.go:280-310`):
 
 | Type | Status / Reason |
 |---|---|
@@ -242,7 +247,7 @@ Conditions set by the controller (`CTL/internal/controller/config_controller.go:
 | `SchedulesValid` | `True/Valid`; `False/InvalidSchedule` (a cron that does not parse or never fires, unknown time zone) |
 
 `status.volume.phase` values: `Provisioning`, `Ready`, `Destroyed` (`CTL/internal/controller/config_controller.go:128`,
-`CTL/internal/controller/config_controller.go:156-163`).
+`CTL/internal/controller/config_controller.go:156-165`).
 
 ### 4.2 StorageMirror (`smir`)
 
@@ -254,7 +259,7 @@ Namespaced, status subresource; rule `size(self.metadata.name) <= 63`; print col
 
 | Field | Type | Default | Validation |
 |---|---|---|---|
-| `kind` | string | | required, enum `Repo|Git`, immutable |
+| `kind` | string | | required, `Repo` or `Git`, immutable |
 | `directory` | string | (`metadata.name` at use) | pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`, immutable, `!= 'metadata.yaml'` |
 | `repo.manifestUrl` | string | | pattern `^https://`, immutable |
 | `repo.manifestRef`, `repo.manifestFile` | string | | |
@@ -262,11 +267,11 @@ Namespaced, status subresource; rule `size(self.metadata.name) <= 63`; print col
 | `git.url` | string | | required, pattern `^https://`, immutable |
 | `git.branches` | []string | | |
 | `git.credentialsSecretRef.name` | string | | Secret in the workflows namespace; pattern `^storage-mirror-git-[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, max 63 |
-| `lfs` | string | `Inherit` | enum `Inherit|Disabled|Enabled|Auto` |
+| `lfs` | string | `Inherit` | `Inherit`, `Disabled`, `Enabled`, `Auto` |
 | `schedule` | string | `Inherit` | `Inherit`, `None` or a cron expression (not validated by the CRD; the API rejects one that does not parse or never fires, section 9.1) |
 | `suspend` | bool | | |
 | `syncTimeout` | string | | GNU timeout format, not validated by the CRD |
-| `deletionPolicy` | string | `Retain` | enum `Retain|Delete` |
+| `deletionPolicy` | string | `Retain` | `Retain` or `Delete` |
 
 Sources: `CTL/api/v1alpha1/types.go:293-328` (repo, git, secret ref), `CTL/api/v1alpha1/types.go:330-363` (spec).
 `DirectoryOrName()` returns `spec.directory` or `metadata.name` (`CTL/api/v1alpha1/types.go:496-502`). A `Repo` mirror
@@ -299,7 +304,7 @@ Labels and annotations used on CRs, Workflows and Secrets:
 | `storagemirror.horizon-sdv.io/mirror` | Workflows | `CTL/api/v1alpha1/types.go:56` |
 | `storagemirror.horizon-sdv.io/request-id` | Workflows | `CTL/api/v1alpha1/types.go:57` |
 | `storagemirror.horizon-sdv.io/kind` | StorageMirror (`repo`/`git`) | `CTL/api/v1alpha1/types.go:58`, `CTL/internal/api/mirrors.go:246` |
-| `storagemirror.horizon-sdv.io/access` | PVs (`rw`/`ro`) | `CTL/api/v1alpha1/types.go:59`, `CTL/internal/volume/volume.go:220` |
+| `storagemirror.horizon-sdv.io/access` | PVs (`rw`/`ro`) | `CTL/api/v1alpha1/types.go:59`, `CTL/internal/volume/volume.go:248` |
 | `storagemirror.horizon-sdv.io/sync-requested-at`, `sync-request-id`, `sync-requested-by`, `submitted-from` | StorageMirror annotations (sync or create request) | `CTL/api/v1alpha1/types.go:49`, `CTL/internal/controller/mirror_controller.go:45-56` |
 | `storagemirror.horizon-sdv.io/created-by` | StorageMirror annotation | `CTL/api/v1alpha1/types.go:53` |
 | `storagemirror.horizon-sdv.io/delete-request-id`, `delete-requested-by` | StorageMirror annotations (purge run ID and submitter) | `CTL/api/v1alpha1/types.go:50-52` |
@@ -369,14 +374,10 @@ Parameter order (shared with the chart; **verified by test** `TestParamOrderMatc
 `TestBodyCarriesEveryParameter`, `TestBodyRejectsMultiline`, `TestDispatchPosts`; kind scenarios `create repo mirror`,
 `create git mirror`.
 
-Trust assumption (accepted risk): the controller is not the only possible poster. The webhook EventSource is shared and
-unauthenticated, and `allow-webhook-ingress` admits every pod in `{prefix}argo-events` and `{prefix}horizon-api` and the
-controller pods in `{prefix}horizon` (`gitops/templates/argo-events.yaml:49-83`); with `enableNetworkPolicies: false`
-any pod can post. A direct post naming `storage-mirror-create`, `-sync`, `-delete` or `-volume-init` starts that
-template with the posted parameters, without the admin role (section 11.5) and without a `StorageMirror`; the Sensors
-check only the template name (section 7.3), and the controller does not adopt such runs (section 5.3). The admission
-policies of section 11.4 still apply to its pods. Follow-up (section 17): the controller creates the Workflows itself
-and the Sensors go. The module README states the same assumption (`CH/README.md:104-124`).
+The shared EventSource and the Horizon API are distinct trust boundaries. The platform renders
+`allow-webhook-ingress` independently of `config.enableNetworkPolicies` (`gitops/templates/argo-events.yaml`).
+Network admission is not caller authentication. Section 11 describes the controls and section 18 tracks
+the review decision for 2372-5. The controller does not adopt a Workflow without a matching CR (section 5.3).
 
 ### 5.3 MirrorReconciler
 
@@ -501,7 +502,7 @@ Reconcile (`CTL/internal/controller/config_controller.go:110-187`):
 1. Annotation `volume-destroyed=true`: `volume.phase=Destroyed`, `VolumeReady=False/Destroyed`, stop.
 2. Ensure the FilestoreInstance (below). Without `Ready=True` and an IP: `Provisioning`, requeue in 30 s. When Config
    Connector reports `Ready=False`, `VolumeReady` is `False/InstanceNotReady` with its reason and message
-   (`CTL/internal/controller/config_controller.go:150-163`, `CTL/internal/volume/volume.go:172-184`); otherwise
+   (`CTL/internal/controller/config_controller.go:150-163`, `CTL/internal/volume/volume.go:189-213`); otherwise
    `False/Provisioning`.
 3. Ensure consumers: static PVs and claims (below).
 4. Catalog: volume-init and usage (section 5.8).
@@ -510,15 +511,17 @@ Reconcile (`CTL/internal/controller/config_controller.go:110-187`):
 `ensureInstance` (`CTL/internal/controller/config_controller.go:189-230`): `ValidateCapacity`
 (`CTL/internal/volume/volume.go:319-336`: 1024..102400; below 10240 a multiple of 256 and at most 9984; from 10240 a
 multiple of 2560). Missing instance → create. Larger `capacityGb` → update `spec.fileShares[0].capacityGb`
-(`ResizeAccepted=True/Resizing`); smaller → `ResizeRejected`, no update. Patches controller-owned KCC annotations when
-they drift (`SyncFilestoreAnnotations`, `CTL/internal/volume/volume.go:135-156`).
+(`ResizeAccepted=True/Resizing`); smaller → `ResizeRejected`, capacity unchanged. The controller also reconciles
+its KCC annotations independently of capacity (`SyncFilestoreAnnotations`, `CTL/internal/volume/volume.go:135-156`).
+This does not change the immutable `spec.projectRef` of an existing instance.
 
 FilestoreInstance object (`CTL/internal/volume/volume.go:99-133`): `filestore.cnrm.cloud.google.com/v1beta1`, name
 `storage-mirror` in the controller namespace, annotations `cnrm.cloud.google.com/project-id`,
 `cnrm.cloud.google.com/deletion-policy: abandon`, and `cnrm.cloud.google.com/state-into-spec: merge`. Horizon sets
 cluster `stateIntoSpec: Absent` (`gitops/templates/config-connector-init.yaml:203`); the per-resource `merge` annotation
-is a deliberate exception so KCC populates `status.networks[].ipAddresses` for Filestore (GCP Cloud Assist and sbx QA;
-runtime confirmation pending after deploy). Spec: `projectRef.external=<GOOGLE_CLOUD_PROJECT>`, `resourceID`,
+is a deliberate exception so the controller can obtain the Filestore IP from KCC. Earlier SBX QA confirmed
+volume readiness after this change, not which of the supported IP fields was populated (section 16.5).
+Spec: `projectRef.external=<GOOGLE_CLOUD_PROJECT>`, `resourceID`,
 `location=zone`, `tier`, `fileShares[{name, capacityGb}]`,
 `networks[{networkRef.external, modes:[MODE_IPV4], reservedIpRange?}]`. The IP is read from the first `ipAddresses`
 entry under `status.observedState.networks`, `status.networks` or `spec.networks`
@@ -529,7 +532,7 @@ entry under `status.observedState.networks`, `status.networks` or `spec.networks
 `spec.projectRef` Config Connector used the namespace name (`horizon`) as the project and failed with a 403 on SBX
 (TAA-2522); `projectRef` fixes that part.
 
-Consumers (`CTL/internal/volume/volume.go:76-93`):
+Consumers (`CTL/internal/volume/volume.go:81-97`):
 
 | PV | Claim | Access | Condition |
 |---|---|---|---|
@@ -537,24 +540,24 @@ Consumers (`CTL/internal/volume/volume.go:76-93`):
 | `storage-mirror-workflows-ro` | `workflows/storage-mirror-ro` | ROX, CSI `readOnly` | always |
 | `storage-mirror-jenkins` | `jenkins/sdv-mirror-filestore-pvc` | ROX if `jenkins.readOnly`, else RWX | `jenkins.enabled` |
 
-PV (`CTL/internal/volume/volume.go:209-238`): capacity `<capacityGb>Gi`, reclaim `Retain`, storage class
+PV (`CTL/internal/volume/volume.go:238-266`): capacity `<capacityGb>Gi`, reclaim `Retain`, storage class
 `storage-mirror-static` (binding key, no provisioner), pre-bound `claimRef`, CSI driver `filestore.csi.storage.gke.io`,
 volume handle `modeInstance/<zone>/<instance>/<share>`, attributes `ip`, `volume=<share>`. Claim
-(`CTL/internal/volume/volume.go:261-283`): same class, `volumeName` = PV, request `ClaimRequestGb` (1024 GiB) whatever
+(`CTL/internal/volume/volume.go:290-311`): same class, `volumeName` = PV, request `ClaimRequestGb` (1024 GiB) whatever
 the share size, module label. The claims bind statically by `volumeName`, so the request is only a lower bound for
 binding; Kubernetes does not resize statically bound claims, so only the PV follows a resize
-(`CTL/internal/volume/volume.go:40-43`).
+(`CTL/internal/volume/volume.go:44-47`).
 
-`ensureConsumers` (`CTL/internal/controller/config_controller.go:224-251`): an existing claim without the module label
+`ensureConsumers` (`CTL/internal/controller/config_controller.go:232-259`): an existing claim without the module label
 is reported as a conflict (`ConsumersReady=False/JenkinsClaimConflict`) and left untouched; an existing PV without the
-module label is an error; an existing PV gets its capacity updated (`CTL/internal/controller/config_controller.go:253-270`);
+module label is an error; an existing PV gets its capacity updated (`CTL/internal/controller/config_controller.go:261-278`);
 claims are created only when missing. **Verified by test** `TestConsumersAndPV` (claim request fixed at 1Ti while the PV
 is 20Ti), `TestConfigReconcileCreatesInstanceThenClaims` (foreign Jenkins claim untouched); kind scenarios `Jenkins claim
 sdv-mirror-filestore-pvc is Bound`, `Jenkins PV is read-only`.
 
 Test volume driver: with `TEST_NFS_SERVER` set, no FilestoreInstance is created or watched, `instanceName=test-nfs`,
 and PVs use an `nfs:` source (`CTL/internal/controller/config_controller.go:134-139`,
-`CTL/internal/controller/config_controller.go:237-240`, `CTL/internal/volume/volume.go:240-259`). The chart never sets
+`CTL/internal/controller/config_controller.go:245-248`, `CTL/internal/volume/volume.go:268-287`). The chart never sets
 it (`CH/templates/deployment.yaml:57-79`). **Verified by test** `TestConfigReconcileTestNFSDriver`; used by both harness
 modes.
 
@@ -568,7 +571,7 @@ directory has no CR (optionally limited to given names), skipping `git` entries 
 becomes 0, the default); annotations `imported-status=<status>`, `created-by`,
 `imported-by=<source>` (`CTL/internal/controller/import.go:46-73`). Called by `POST /api/v1/import` (source
 `api:<user>`) and by the ConfigReconciler when `adoptExisting` is true (source `adoptExisting`,
-`CTL/internal/controller/config_controller.go:293-300`). Imported mirrors are never created automatically (section 5.3).
+`CTL/internal/controller/config_controller.go:301-308`). Imported mirrors are never created automatically (section 5.3).
 
 **Verified by test** `TestImportCreatesRetainCRs`, `TestImportedUninitializedWaitsForSync`; kind `import brings it back
 under management`.
@@ -581,7 +584,7 @@ The agent is the only writer of `metadata.yaml` (section 6). The controller keep
 `POST /internal/v1/catalog` after the YAML parses with the configured root key (`CTL/internal/api/volume.go:182-209`).
 
 While the ConfigMap does not exist, `VolumeInitialized=False/Pending` and `maybeVolumeInit`
-(`CTL/internal/controller/config_controller.go:304-344`) dispatches `storage-mirror-volume-init` with submitter
+(`CTL/internal/controller/config_controller.go:312-352`) dispatches `storage-mirror-volume-init` with submitter
 `storage-mirror-module` unless a volume-init run is active or the last request is younger than 2 minutes (no Workflow
 with its ID seen) or 15 minutes (Workflow seen) (`CTL/internal/controller/config_controller.go:49-55`). When the
 ConfigMap exists: `VolumeInitialized=True/CatalogReported`; `usage.json` sets `status.volume.usedBytes`,
@@ -603,9 +606,9 @@ Paths (`AGT/internal/mirror/config.go:105-106`, `AGT/internal/mirror/config.go:1
 | `…/horizon-mirrors/.storage-mirror/catalog.lock` | flock file |
 | `…/horizon-mirrors/.storage-mirror/progress/<directory>.json` | last progress snapshot of a run |
 
-Volume-init permissions step (`WF/templates/workflowtemplates.yaml:213-239`), as root in the platform Alpine image
+Volume-init permissions step (`WF/templates/workflowtemplates.yaml:215-241`), as root in the platform Alpine image
 (`config.alpine.image:tag`, passed to the child chart as `alpineImage`, `CH/templates/application-argo-workflows.yaml:42-43`,
-`WF/templates/workflowtemplates.yaml:218`): `chown :1000` and
+`WF/templates/workflowtemplates.yaml:220`): `chown :1000` and
 `chmod g+ws` on the share root, create `.storage-mirror/progress`, `chown -R :1000` the root subdirectory,
 `chmod -R g+ws .storage-mirror`, `chmod g+ws` the root subdirectory.
 
@@ -682,15 +685,15 @@ From `WF/templates/_helpers.tpl:31-165`:
 
 ### 7.2 WorkflowTemplates
 
-All four templates carry `horizon-sdv.io/expose: "false"`; runs enter only through the Sensors, posted by the
-controller (`WF/templates/workflowtemplates.yaml:14-18`).
+All four templates carry `horizon-sdv.io/expose: "false"`. The supported path is controller → Argo Events
+→ Sensor → Workflow, not generic Horizon template submission (`WF/templates/workflowtemplates.yaml`).
 
 | Template | Synchronization | Steps | Source |
 |---|---|---|---|
 | `storage-mirror-create` | semaphore `storage-mirror-semaphores/sync`; mutex `storage-mirror-{{directory}}` | `run-repo` if kind ≠ `git`; `run-git` if git and `useGitCredentials` ≠ `true`; `run-git-credentials` if git and `useGitCredentials` = `true` | `WF/templates/workflowtemplates.yaml:20-137` |
 | `storage-mirror-sync` | same | same | same |
-| `storage-mirror-delete` | same semaphore and mutex | `main`: agent `delete`, `light` resources, deadline `delete` | `WF/templates/workflowtemplates.yaml:136-178` |
-| `storage-mirror-volume-init` | mutex `storage-mirror-volume` | `permissions` (platform Alpine image, root) then `catalog` (agent `init-volume`) | `WF/templates/workflowtemplates.yaml:179-242` |
+| `storage-mirror-delete` | same semaphore and mutex | `main`: agent `delete`, `light` resources, deadline `delete` | `WF/templates/workflowtemplates.yaml:138-180` |
+| `storage-mirror-volume-init` | mutex `storage-mirror-volume` | `permissions` (platform Alpine image, root) then `catalog` (agent `init-volume`) | `WF/templates/workflowtemplates.yaml:181-244` |
 
 Defaults of the create template (`WF/templates/workflowtemplates.yaml:45-99`): `kind=repo`, manifest URL/ref/file,
 `syncJobs`, `gitBranches`, `lfs` from `defaults`; sync leaves `kind`, manifest fields, `syncJobs`, `gitBranches`, `lfs`
@@ -710,11 +713,11 @@ the admission policy `storage-mirror-sync-secrets` limits the Secret to `storage
 (`E2E/manifests/seed.sh:85-97`, `E2E/scenarios.sh:197-207`).
 
 Other objects: ConfigMap `storage-mirror-semaphores` with `sync: <maxParallelSyncs>`
-(`WF/templates/workflowtemplates.yaml:243-255`); ServiceAccount `storage-mirror-sync` with
+(`WF/templates/workflowtemplates.yaml:246-257`); ServiceAccount `storage-mirror-sync` with
 `iam.gke.io/gcp-service-account: gke-argo-workflows-sa@<project>.iam…` when `projectID` is set, for the log upload of
 the Argo wait sidecar (section 17)
-(`WF/templates/workflowtemplates.yaml:256-269`); RoleBinding to the platform Role `argo-workflowtaskresults`
-(`WF/templates/workflowtemplates.yaml:270-288`).
+(`WF/templates/workflowtemplates.yaml:259-271`); RoleBinding to the platform Role `argo-workflowtaskresults`
+(`WF/templates/workflowtemplates.yaml:273-290`).
 
 Not in the Horizon API catalog: **verified by test** `TestStorageMirrorTemplatesNotInCatalog`
 (`HAPI/internal/catalog/storage_mirror_expose_test.go:30-80`), which renders the four templates and runs them through
@@ -991,7 +994,7 @@ the mirror and deletes the snapshot), `TestCatalogReportAndUnmanagedList`; `sim:
 
 ### 9.2 Horizon API proxy (`/v1/storage-mirror/*`)
 
-Routes (`HAPI/internal/api/mirrors.go:54-75`), each forwarded to the controller path under `/api/v1/`:
+`mirrorRoutes` in `HAPI/internal/api/mirrors.go` maps the following 14 operations to `/api/v1/` on the controller:
 
 | Method | Horizon API path | Upstream | Mutating |
 |---|---|---|---|
@@ -1005,38 +1008,47 @@ Routes (`HAPI/internal/api/mirrors.go:54-75`), each forwarded to the controller 
 | GET, DELETE | `/v1/storage-mirror/volume` | `/api/v1/volume` | DELETE |
 | GET | `/v1/storage-mirror/config` | `/api/v1/config` | no |
 
-Handling (`HAPI/internal/api/mirrors.go:97-175`), in order:
+`registerMirrorRoutes` registers the six GETs with `authed` and the eight mutations with `audited`.
+The audit wrapper surrounds `withAuth`, so denied writes are recorded as well as successful ones. Reads do not
+emit a mutation audit entry. The action prefix is `storage-mirror.`; suffixes are `create`, `update`, `delete`,
+`sync`, `cancel`, `batchSync`, `import` and `destroyVolume`. The target is `{name}` for named routes or the
+path after `/v1/storage-mirror/` for collection and volume operations (`mirrorAuditTarget`).
 
-1. Keycloak bearer authentication (baseline `withAuth`, 401) (`HAPI/internal/api/server.go:151-160`).
+Request handling (`HAPI/internal/api/server.go`, `access.go` and `mirrors.go`), in order:
+
+1. `withAuth` verifies the Keycloak bearer token with `horizonauth` (401 on failure). All routes declare
+   `capView` (`platform.view`). With platform role checks enabled, the minimum client rank is `viewer` (403 if
+   insufficient). The default order `viewer,developer,admin` gives every signed-in user the first rank implicitly.
 2. `{name}` must be a DNS-1123 label → 400.
-3. Module `storage-mirror` enabled in Module Manager state (`HAPI/internal/catalog/catalog.go:182-192`) → else 404;
+3. Module `storage-mirror` enabled in Module Manager state (`HAPI/internal/catalog/catalog.go`, `ModuleEnabled`) → else 404;
    lookup error → 500.
-4. Mutating route and `MirrorAdminRole` set and the token's `realm_access.roles` lacks it → 403
-   (`HAPI/internal/api/mirrors.go:112-115`, `HAPI/internal/auth/oidc.go:45-78`).
+4. For a mutation with a configured `MirrorAdminRole`, `Principal.HasRealmRole` checks `realm_access.roles`
+   (`AUTH/verifier.go`). Missing role → 403. A client role named `admin` or even a client role with the
+   same name as the mirror realm role does not satisfy this check. It is independent of `roleChecks`.
 5. URL, token (re-read from file on each call) and CA must be configured → else 503.
 6. Forward with `Authorization: Bearer <horizon-api token>`, `Content-Type: application/json`,
    `X-Horizon-User: <sub>`, `X-Horizon-Submitted-From` (from the caller's header), query string, body limit 1 MiB, 30 s
    timeout.
 7. Upstream 401 → 502; upstream 5xx → 502 with the generic body `storage-mirror module error`, the upstream body
-   (first 512 bytes) only in the log (`HAPI/internal/api/mirrors.go:165-171`); timeout → 504; connection error → 502;
+   (first 512 bytes) only in the log (`handleMirrorProxy`); timeout → 504; connection error → 502;
    otherwise the upstream status and body (16 MiB limit) are returned with `Content-Type: application/json`.
 
-Gate errors are plain text (`http.Error`). Configuration (`HAPI/main.go:103`, `HAPI/main.go:163-165`,
-`HAPI/main.go:270-275`, `gitops/apps/horizon-api/templates/deployment.yaml:79-169`): flag `--mirror-module-url` /
+The shared authorizer uses `horizonauth.WriteForbidden` for a platform role denial. The proxy uses `http.Error`
+for its own checks. Configuration (`HAPI/main.go`, `gitops/apps/horizon-api/templates/deployment.yaml`): flag `--mirror-module-url` /
 `MIRROR_MODULE_URL` (platform value `https://storage-mirror-module.{prefix}horizon.svc.cluster.local:8443/`,
 `gitops/templates/horizon-api.yaml:48`), `MIRROR_MODULE_TOKEN_FILE=/etc/storage-mirror-token/horizon-api`,
 `MIRROR_MODULE_CA_FILE=/etc/storage-mirror/ca.crt` (both from optional Secret volumes of the controller-created copies),
-`MIRROR_ADMIN_ROLE` (from values `mirrorAdminRole`, default `horizon-storage-mirror-admin`, empty disables the check;
-`gitops/apps/horizon-api/values.yaml:69-74`). The OpenAPI document adds the paths and response codes
-(`HAPI/internal/catalog/openapi_mirror.go:15-98`).
+`MIRROR_ADMIN_ROLE` (from `gitops/apps/horizon-api/values.yaml`, `mirrorAdminRole`, default
+`horizon-storage-mirror-admin`). An empty value removes only the extra realm-role requirement.
+`HAPI/internal/catalog/openapi_mirror.go` describes the operations; `CLI/internal/openapi_embed.json` carries
+the corresponding CLI schema.
 
 The generic Horizon API submit route `POST /v1/modules/{module}/workflowTemplates/{template}/submit`
-(`HAPI/internal/api/server.go:100`) only accepts templates in the catalog, which lists templates labelled
-`horizon-sdv.io/expose: "true"` (`HAPI/internal/catalog/catalog.go:152-158`); none of the storage-mirror templates is, so
-mirror changes go only through this proxy and its role check (section 7.2).
+only accepts templates in the catalog, which lists templates labelled `horizon-sdv.io/expose: "true"`.
+None of the four mirror templates is listed. Horizon API clients use the dedicated proxy (section 7.2).
 
 **Verified by test** `TestMirrorProxyForwards`, `TestMirrorProxyGatesAndRoles`, `TestMirrorProxyUpstreamUnauthorized`,
-`TestMirrorProxyHidesUpstreamServerErrors`,
+`TestMirrorProxyHidesUpstreamServerErrors`, `TestMirrorRouteAuthorizationAndAudit`, `TestVerifyRealmRoles`,
 `TestOpenAPIDocumentsMirrorPaths`, `TestStorageMirrorTemplatesNotInCatalog`. Through a deployed Horizon API with
 Keycloak: **not verified at runtime**.
 
@@ -1078,7 +1090,7 @@ percent, elapsed, ETA, state, `(stale)`, run name, current project and the `hori
 | | Role in `horizon-api`: Secrets create, and get/update on the two API Secret names | `CH/templates/rbac.yaml:120-151` |
 | | Role in `jenkins` (only when the Jenkins consumer is enabled): PVCs get/list/watch/create; delete on the configured claim name only | `CH/templates/rbac.yaml:152-187` |
 | | ClusterRole: PersistentVolumes all verbs | `CH/templates/rbac.yaml:188-215` |
-| SA `workflows/storage-mirror-sync` | RoleBinding to `argo-workflowtaskresults`; Workload Identity annotation to `gke-argo-workflows-sa` | `WF/templates/workflowtemplates.yaml:256-288` |
+| SA `workflows/storage-mirror-sync` | RoleBinding to `argo-workflowtaskresults`; Workload Identity annotation to `gke-argo-workflows-sa` | `WF/templates/workflowtemplates.yaml:259-290` |
 | GSA `gke-argo-workflows-sa` (Terraform `sa9`) | gains the KSA binding `workflows/storage-mirror-sync`, used by the Argo wait sidecar to archive step logs (the agent makes no GCP call); existing roles unchanged; a dedicated GSA is a follow-up (section 17) | `terraform/env/main.tf:394-425` |
 | Config Connector GSA `gke-config-connector-sa` (`sa11`) | baseline `roles/editor`, `roles/iam.serviceAccountTokenCreator`; no change | `terraform/env/main.tf:458-503` |
 
@@ -1106,7 +1118,7 @@ RBAC cannot restrict `create` by name, so Secrets `create` is namespace-wide in 
   re-enable.
 - Rotation: set `previous` and a new `current` for a caller in `tokens.json` and restart the controller; it rewrites
   the per-caller keys and the copies (`CH/README.md:132-136`). Horizon API re-reads its token file on each call
-  (`HAPI/internal/api/mirrors.go:177-188`).
+  (`HAPI/internal/api/mirrors.go`, `readSecretFile`).
 
 **Verified by test** `TestEnsureCreatesAndReuses` (creation, certificate verifies against the copied CA for the service
 DNS name, second start reuses tokens and certificate, tampered copy restored), `TestEnsureKeepsRotationEntries`;
@@ -1120,12 +1132,12 @@ TLS Secrets`. Behaviour across an Argo CD disable and re-enable: **not verified 
 | `allow-storage-mirror-module-egress` | horizon | controller egress TCP 443 to `0.0.0.0/0` except `169.254.169.254/32`; TCP 12000 to `argo-events` | `CH/templates/network-policies.yaml:18-48` |
 | `allow-storage-mirror-module-ingress` | horizon | TCP 8080 from `probeSourceCIDRs`; TCP 8443 from workflows pods labelled `horizon-sdv.io/storage-mirror-api-client=true` and from namespace `horizon-api` | `CH/templates/network-policies.yaml:50-86` |
 | `allow-workflow-pods-to-storage-mirror-module` | workflows | Workflow pods egress TCP 8443 to the controller pod | `gitops/templates/argo-workflows.yaml:390-417` |
-| `allow-webhook-ingress` (changed) | argo-events | adds ingress from the controller pod in `horizon`; pods in `argo-events` and `horizon-api` (baseline) can still post to the webhook, so they can start the storage-mirror templates directly (section 5.2) | `gitops/templates/argo-events.yaml:49-83` |
+| `allow-webhook-ingress` | argo-events | Platform policy, always rendered; includes the mirror controller in `horizon` alongside the existing namespace rules (section 5.2) | `gitops/templates/argo-events.yaml` |
 
 DNS for the controller comes from the platform `allow-dns` policy in `horizon` (baseline
 `gitops/templates/namespaces.yaml`). **Verified by test**: the kind run applies the platform policies rendered from the
-root chart plus kind-only additions (`E2E/run.sh:192-202`, `E2E/manifests/harness-policies.yaml:21-75`) and every kind
-scenario passes under them.
+root chart plus kind-only additions (`E2E/run.sh:192-202`, `E2E/manifests/harness-policies.yaml:21-75`).
+Passing the scenarios confirms the tested flows work, not that the target cluster enforces every policy.
 
 ### 11.4 ValidatingAdmissionPolicy
 
@@ -1144,9 +1156,8 @@ storage-mirror-git-* and the API CA Secret` (server dry runs, `E2E/scenarios.sh:
 
 ### 11.5 Keycloak role
 
-`ensureStorageMirrorAdminRole` (`KC/storage-mirror-role.mjs:29-74`), called at the end of the
-`keycloak-post-horizon-api` job (`KC/keycloak.mjs:176`; job sync wave 5,
-`gitops/templates/keycloak-post-apps.yaml:396-399`):
+`ensureStorageMirrorAdminRole` (`KC/storage-mirror-role.mjs`) runs in the `keycloak-post-horizon-api`
+job alongside the client-role setup (`KC/keycloak.mjs`; job sync wave 5, `gitops/templates/keycloak-post-apps.yaml`):
 
 1. Create realm role `horizon-storage-mirror-admin` if missing.
 2. Map it to group `administrators` if that group exists and lacks it.
@@ -1155,7 +1166,8 @@ storage-mirror-git-* and the API CA Secret` (server dry runs, `E2E/scenarios.sh:
 Enforcement is in the Horizon API proxy (section 9.2) for mutating routes, and the generic submit route cannot reach
 the storage-mirror templates (section 7.2). The controller API itself has no role check; it trusts the `horizon-api`
 and `default` callers. The role does not cover a run posted straight to the webhook by a pod that NetworkPolicy lets
-reach it (section 11.3); that path is the accepted risk of section 5.2. **Verified by test** the three Node tests in `KC/storage-mirror-role.test.mjs:56-76` (fake
+reach it (section 11.3); see sections 5.2 and 18 for the outstanding review decision.
+**Verified by test** the three Node tests in `KC/storage-mirror-role.test.mjs` (fake
 client). Against Keycloak: **not verified at runtime**.
 
 ### 11.6 Git credentials Secrets
@@ -1189,10 +1201,11 @@ storage-gcs buckets:
   (`terraform/modules/sdv-gcs/main.tf:17-21`), so acquisition changes the live buckets; the upgrade guide assumes no
   public bindings exist and says how to check (`docs/guides/upgrade_guide_5_0_0_to_5_1_0.md:53-64`).
 - `storageLocation` comes from MODULE_CONFIG `storageLocation: ${var.gcp_storage_location}`
-  (`terraform/modules/sdv-gke-apps/main.tf:521`, baseline).
+  (`terraform/modules/sdv-gke-apps/main.tf:523`, baseline).
 - Terraform `module.sdv_gcs` and `module.sdv_gcs_openbsw` replaced by `removed { lifecycle { destroy = false } }` and
-  dropped from the `sdv_gke_cluster` `depends_on` (`terraform/modules/base/main.tf:243-259`,
-  `terraform/modules/base/main.tf:277-284`).
+  dropped from the `sdv_gke_cluster` dependencies. The two `removed` blocks are in
+  `terraform/modules/base/main.tf:257-274`. IAM remains in Terraform, including the custom bucket creator
+  role and its binding (`terraform/modules/base/main.tf:90-105`).
 - The storage-gcs chart version and `appVersion` are 1.1.0 (`gitops/modules/storage-gcs-module/Chart.yaml:18-20`), and
   its README opens with the Module Metadata table (`gitops/modules/storage-gcs-module/README.md:15-29`), describes the
   Config Connector ownership and that on a fresh installation the buckets exist only once `storage-gcs` is enabled
@@ -1200,6 +1213,11 @@ storage-gcs buckets:
   delete them with `Retain` and not to import the buckets back into Terraform
   (`gitops/modules/storage-gcs-module/README.md:155`). `docs/terraform.md` describes the same ownership
   (`docs/terraform.md:115`, `docs/terraform.md:162`, `docs/terraform.md:192`).
+- The Storage GCS 1.1.0 internal workflows retain the curl `runAsUser: 100` setting from
+  [PR #227](https://github.com/GoogleCloudPlatform/horizon-sdv/pull/227)
+  (`gitops/modules/storage-gcs-module/argo-workflows/templates/workflowtemplates-internal.yaml:48`,
+  `gitops/modules/storage-gcs-module/argo-workflows/templates/workflowtemplates-internal.yaml:101`,
+  `gitops/modules/storage-gcs-module/argo-workflows/templates/workflowtemplates-internal.yaml:183`).
 - Upgrade: `docs/guides/upgrade_guide_5_0_0_to_5_1_0.md` (indexed in `docs/guides/README.md:31`): the plan must show both
   bucket resources as no longer managed (forget), not destroyed; enable `storage-gcs` so Config Connector acquires
   them; check `public_access_prevention` (`docs/guides/upgrade_guide_5_0_0_to_5_1_0.md:66-96`).
@@ -1209,19 +1227,20 @@ Terraform additions:
 | Change | Source |
 |---|---|
 | `sa9` gains KSA `workflows/storage-mirror-sync` | `terraform/env/main.tf:414-417` |
-| Image entries `storage-mirror-module-app` 0.1.0, `storage-mirror-sync` 0.1.0; `horizon-api-app` 1.2.0; `keycloak-post-horizon-api` 1.1.0. Versions live in `versions.yaml` (`images:`, `HORIZON_VERSION_*` tags); `locals.tf` reads them with `local.versions.images[...]` | `versions.yaml:89-92`, `versions.yaml:121-122`, `versions.yaml:127-128`, `terraform/modules/base/locals.tf:60-69`, `terraform/modules/base/locals.tf:140-144`, `terraform/modules/base/locals.tf:164-168` |
-| MODULE_CONFIG `storageMirror.network`, `containerImages.storageMirrorModule`, `containerImages.storageMirrorSync`: Terraform sets them on the root Application; `gitops/templates/module-manager.yaml` forwards them into the Module Manager `config` (MODULE_CONFIG), which Module Manager merges into the module Application | `terraform/modules/sdv-gke-apps/main.tf:526-527`, `terraform/modules/sdv-gke-apps/main.tf:561-562`, `gitops/templates/module-manager.yaml:68-71`, `gitops/templates/module-manager.yaml:81-82` |
+| Image versions in `versions.yaml` are read by `locals.tf` through `local.versions.images[...]` | Section 3.2 lists each image and its source |
+| Terraform sets `storageMirror.network`, `containerImages.storageMirrorModule` and `containerImages.storageMirrorSync` on the root Application. Module Manager merges the forwarded configuration into the module Application. | `terraform/modules/sdv-gke-apps/main.tf:528-529`, `terraform/modules/sdv-gke-apps/main.tf:563-564`, `gitops/templates/module-manager.yaml:70-73`, `gitops/templates/module-manager.yaml:83-84` |
 
-Bucket and Filestore behaviour against GCP: **not verified at runtime**.
+Local tests do not provision GCP resources. Section 16.5 records the earlier SBX Filestore result;
+bucket handover and retention still need environment verification.
 
 ## 13. Integration changes outside the module
 
 | Area | Change | Source |
 |---|---|---|
 | `workloads-android` | passes `aospMirror.enabled` = `softFeaturesEnabled["storage-mirror"]` to `aaos-builder`; chart 0.2.2 / appVersion 0.2.2. No dependency on `storage-gcs`, whose `StorageBucket` now creates `{project}-aaos`: on a fresh installation `storage-gcs` must be enabled first, documented, not enforced (`AAOS/README.md:72`, upgrade guide) | `gitops/modules/workloads-android/templates/application-workloads-android.yaml:56-58`, `gitops/modules/workloads-android/Chart.yaml:18-20` |
-| `aaos-builder` values | `aospMirror.{enabled=false, claimName=storage-mirror-ro, mountPath, rootSubdir}`; `spec.useLocalAospMirror="false"`, `spec.aospMirrorDirName="none"`. `none` is a "not set" sentinel: a non-empty default makes the parameter optional for Horizon API submits (`validateParams` requires only parameters without a default, `HAPI/internal/api/server.go:324-333`), the shell uses the name only when `useLocalAospMirror=true`, and the init check rejects `none` then. A fixed directory default was not used because the directory is environment-specific | `AAOS/values.yaml:55-62`, `AAOS/values.yaml:89-93` |
+| `aaos-builder` values | `aospMirror.{enabled=false, claimName=storage-mirror-ro, mountPath, rootSubdir}`; `spec.useLocalAospMirror="false"`, `spec.aospMirrorDirName="none"`. `none` is a "not set" sentinel: a non-empty default makes the parameter optional for Horizon API submits (`validateParams` in `HAPI/internal/api/server.go`). The shell uses the name only when `useLocalAospMirror=true`, and the init check rejects `none` then. | `AAOS/values.yaml:55-62`, `AAOS/values.yaml:89-93` |
 | `aaos-builder` gate | enabled only when `aospMirror.enabled` and not the ABFS variant | `AAOS/templates/_helpers.tpl:50-63` |
-| `aaos-builder` template | volume `aosp-mirror` (read-only claim); mount in init, build, storage and gemini-review; parameters `useLocalAospMirror` (enum `true|false`) and `aospMirrorDirName` appended after `aiReviewRuntime` | `AAOS/templates/workflow/workflowtemplates.yaml:150-160`, `AAOS/templates/workflow/workflowtemplates.yaml:233-240` |
+| `aaos-builder` template | volume `aosp-mirror` (read-only claim); mount in init, build, storage and gemini-review; parameters `useLocalAospMirror` (`true` or `false`) and `aospMirrorDirName` appended after `aiReviewRuntime` | `AAOS/templates/workflow/workflowtemplates.yaml:150-160`, `AAOS/templates/workflow/workflowtemplates.yaml:233-240` |
 | `aaos-builder` env | `USE_LOCAL_AOSP_MIRROR`, `AOSP_MIRROR_DIR_NAME`, `MIRROR_DIR_FULL_PATH=<mountPath>/<rootSubdir>/<dir>`; consumed by the baseline `workloads/android/pipelines/builds/aaos_builder/aaos_initialise.sh:96-122` (`--reference`) | `AAOS/templates/_env.tpl:60-68` |
 | `aaos-builder` init check | fails if `useLocalAospMirror=true` and the directory is empty, `none`, contains `/` or starts with `.` | `AAOS/templates/workflow/_init.tpl:75-80` |
 | `aaos-builder` Sensor | body fields `useLocalAospMirror`, `aospMirrorDirName` mapped to the two parameter indexes after `aiReviewRuntime` (13 and 14 in the standard job, after `postRepoCommand` at 11) | `AAOS/templates/workflow/sensors.yaml:21-25`, `AAOS/templates/workflow/sensors.yaml:86-91`, `AAOS/templates/workflow/sensors.yaml:156-167` |
@@ -1229,7 +1248,7 @@ Bucket and Filestore behaviour against GCP: **not verified at runtime**.
 | Jenkins Sync Mirror gc | New `booleanParam` `RUN_GARBAGE_COLLECTOR`, default false (`workloads/android/pipelines/environment/mirror/sync_mirror/groovy/job.groovy:83-93`), passed as the last argument of `sync_mirror.sh` (`workloads/android/pipelines/environment/mirror/sync_mirror/Jenkinsfile:306`); `sync_mirror.sh` defaults it to false and threads it through `process_single_mirror` and `sync_mirror_with_retries` (`workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:29`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:53`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:115-116`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:186-187`, `workloads/android/pipelines/environment/mirror/sync_mirror/sync_mirror.sh:228-229`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:659`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:682`); `sync_mirror` runs `git gc --aggressive --prune=all` only when it is `true`, otherwise it logs that gc was skipped (`workloads/android/pipelines/environment/mirror/utils/utils.sh:546`, `workloads/android/pipelines/environment/mirror/utils/utils.sh:637-642`). Return codes unchanged. Documented in `docs/workloads/android/environment/mirror.md:83-84` | same |
 | Platform Horizon API | `mirrorModuleUrl` value; egress comment | `gitops/templates/horizon-api.yaml:48`, `gitops/templates/gateway-horizon-api.yaml:142` |
 | Platform Argo | NetworkPolicies (section 11.3) | `gitops/templates/argo-workflows.yaml:390-417`, `gitops/templates/argo-events.yaml:49-83` |
-| Module Manager config | forwards `storageMirror.network` and `containerImages.storageMirrorModule` / `storageMirrorSync` into MODULE_CONFIG | `gitops/templates/module-manager.yaml:68-71`, `gitops/templates/module-manager.yaml:81-82` |
+| Module Manager config | forwards `storageMirror.network`, both mirror images and the separate `modules.mtk-connect.containerImage` setting | `gitops/templates/module-manager.yaml:70-73`, `gitops/templates/module-manager.yaml:83-88` |
 
 Every aaos-builder addition is inside the `aaos-builder.aospMirrorEnabled` condition. **Verified by test**
 `TestAaosBuilderMirrorParamsOptional` (`HAPI/internal/api/aaos_mirror_params_test.go:32-84`): renders the chart with
@@ -1242,7 +1261,7 @@ with the former empty default). The aaos-builder mirror mount is **not verified 
 
 Module Manager replaces the module Application's `config` with MODULE_CONFIG, the `config` block that
 `gitops/templates/module-manager.yaml` renders from the root Application values; the storage-mirror keys are forwarded at
-`gitops/templates/module-manager.yaml:68-71` and `gitops/templates/module-manager.yaml:81-82`. The chart guesses none of
+`gitops/templates/module-manager.yaml:70-73` and `gitops/templates/module-manager.yaml:83-84`. The chart guesses none of
 the required values: nested maps are read through `| default dict`, and a missing value stops the render with the
 message in the table. `CH/ci/lint-values.yaml` (and `WF/ci/lint-values.yaml` for the child chart) holds placeholder
 values for `helm lint` / `helm template`; a render without values is not expected to pass (`CH/README.md:65-84`).
@@ -1260,7 +1279,7 @@ values for `helm lint` / `helm template`; a render without values is not expecte
 | `config.nginx.image`, `.tag` | overview nginx; required | `CH/templates/module-overview-http.yaml:72-73` |
 | `config.alpine.image`, `.tag` | child `alpineImage` for the volume-init permissions step (section 6); required | `CH/templates/application-argo-workflows.yaml:42-43` |
 | `moduleName`, `argocd.namespace`, `argocd.project`, `repo.url`, `repo.revision` | child Application | `CH/templates/application-argo-workflows.yaml:21-35` |
-| `overviewServiceName`, `overviewNamespace` | overview objects; `overviewNamespace` is not prefixed with `namespacePrefix`, like every sibling module, because Module Manager injects it from the static catalog entry `overviewServiceNamespace: storage-mirror-overview` | `CH/templates/module-overview-http.yaml:23-119`, `gitops/apps/module-manager/templates/module-catalog.yaml:123-129` |
+| `overviewServiceName`, `overviewNamespace` | overview objects; `overviewNamespace` is not prefixed with `namespacePrefix` because Module Manager injects it from the static catalog entry `overviewServiceNamespace: storage-mirror-overview` | `CH/templates/module-overview-http.yaml:23-119`, `gitops/apps/module-manager/templates/module-catalog.yaml:130-136` |
 
 ### 14.2 Chart values (`CH/values.yaml`)
 
@@ -1288,8 +1307,9 @@ The child chart also has `gcpServiceAccount: gke-argo-workflows-sa` (`WF/values.
 
 ### 14.3 Horizon API values
 
-`mirrorModuleUrl` (default `""`, platform sets the module URL) and `mirrorAdminRole` (default
-`horizon-storage-mirror-admin`) (`gitops/apps/horizon-api/values.yaml:69-74`).
+`gitops/apps/horizon-api/values.yaml` sets `mirrorModuleUrl` (default `""`, platform supplies the module URL),
+`mirrorAdminRole` (default `horizon-storage-mirror-admin`), `roleOrder` (default `viewer,developer,admin`)
+and `roleChecks` (default `true`). Section 9.2 explains how platform and mirror roles interact.
 
 ## 15. Sequences
 
@@ -1321,7 +1341,7 @@ sequenceDiagram
 
 Wave annotations: `CH/templates/rbac.yaml:28`, `CH/templates/deployment.yaml:24`,
 `CH/templates/storagemirrorconfig.yaml:28`, `WF/templates/workflowtemplates.yaml:33`,
-`WF/templates/workflowtemplates.yaml:253`, `WF/templates/workflowtemplates.yaml:265`, `WF/templates/sensors.yaml:33`.
+`WF/templates/workflowtemplates.yaml:255`, `WF/templates/workflowtemplates.yaml:267`, `WF/templates/sensors.yaml:33`.
 The MODULE_CONFIG hop is exercised by the harness: it renders the root chart, takes the `config` of the rendered
 `module-manager` Application and fails if a key the module needs is empty (`E2E/run.sh:78-91`,
 `E2E/render.py:76-99`). Enable through Module Manager and Argo CD: **not verified at runtime** (the harness applies
@@ -1390,7 +1410,7 @@ Code facts relevant to disable (behaviour with Module Manager and Argo CD: **not
 - StorageMirror CRs are created by the API or by import, not by Argo CD; each carries the data finalizer.
 - FilestoreInstance, PVs, PVCs and the API Secrets are created by the controller without ownerReferences (no
   `OwnerReference` in `CTL/internal`), and the FilestoreInstance has `deletion-policy: abandon`
-  (`CTL/internal/volume/volume.go:102-105`). None of them is a chart resource, so a disable leaves them in place.
+  (`CTL/internal/volume/volume.go:106-110`). None of them is a chart resource, so a disable leaves them in place.
 - The child Application has the Argo CD resources finalizer (`CH/templates/application-argo-workflows.yaml:28-29`).
 - The catalog entry sets `autoDisableWhenUnused: false`.
 
@@ -1412,7 +1432,8 @@ Code facts relevant to disable (behaviour with Module Manager and Argo CD: **not
 | `AGT/internal/progress` | `TestRepoFetchLines`, `TestRepoInterleavedSyncLines`, `TestGitLines`, `TestLFSAndCounts`, `TestEta` |
 | `AGT/internal/report` | `TestPublishAllChannels`, `TestConcurrentPublish`, `TestStatFS`, `TestNewHTTPClientNeverFallsBackToSystemRoots` |
 | `AGT/internal/runner` | `TestMask`, `TestLinesAndExitCode`, `TestTTYAndTimeout`, `TestChildEnvDropsControllerVariables` |
-| `HAPI/internal/api` | `TestMirrorProxyForwards`, `TestMirrorProxyGatesAndRoles`, `TestMirrorProxyUpstreamUnauthorized`, `TestMirrorProxyHidesUpstreamServerErrors`, `TestOpenAPIDocumentsMirrorPaths`, `TestAaosBuilderMirrorParamsOptional` (needs `helm`; skipped otherwise) |
+| `AUTH/` | `TestVerifyRealmRoles` distinguishes Keycloak realm roles from client roles |
+| `HAPI/internal/api` | `TestMirrorRouteAuthorizationAndAudit` covers all 14 operations; `TestMirrorProxyForwards`, `TestMirrorProxyGatesAndRoles`, `TestMirrorProxyUpstreamUnauthorized`, `TestMirrorProxyHidesUpstreamServerErrors`, `TestOpenAPIDocumentsMirrorPaths`, `TestAaosBuilderMirrorParamsOptional` (needs `helm`; skipped otherwise) |
 | `HAPI/internal/catalog` | `TestStorageMirrorTemplatesNotInCatalog` (needs `helm`; skipped otherwise) |
 | `CLI/internal` | `TestFormatProgress`, `TestMirrorStatusWatchUntilDone`, `TestMirrorList` |
 | `KC/` (Node) | three tests in `KC/storage-mirror-role.test.mjs:56-76` |
@@ -1438,10 +1459,16 @@ supplies both the module `config`, taken from the rendered `module-manager` Appl
 (`E2E/run.sh:78-91`, `E2E/render.py:76-99`), and the platform NetworkPolicies (`E2E/run.sh:192-202`); test-only patches
 (`E2E/render.py:37-65`: drop Applications, `TEST_NFS_SERVER`, `IfNotPresent`, `GIT_SSL_NO_VERIFY=true`).
 
-kind scenarios (`E2E/scenarios.sh:329-348`): `cel`, `volume`, `vap` (read-write claim and Secret volume policies), `flock`, `create-repo`, `create-git-lfs`,
+kind scenarios (`E2E/scenarios.sh`, `run_scenarios`): `cel`, `volume`, `vap` (read-write claim and Secret volume policies), `flock`, `create-repo`, `create-git-lfs`,
 `create-git-credentials`, `sync`, `batch`, `mutex`, `cancel`, `restart`, `retain`, `purge`.
 
-API-server mode (`E2E/run.sh:254-310`, `E2E/apiserver/main.go`, `E2E/fake-webhook.py`, `E2E/scenarios.sh:350-483`):
+The `cancel` scenario holds the catalog lock while starting a sync. `Syncing` alone can mean that Argo is
+still initializing the pod. `sync_agent_running` waits for the matching `currentRun.requestId`, state `running`
+and a non-null `currentRun.progress.updatedAt` from the agent. After cancellation the test checks HTTP 202,
+mirror phase `Error`, `status: error` in `metadata.yaml` on NFS and recovery to `Ready` on the next sync.
+It does not specify what should happen to the catalog if cancellation precedes agent startup.
+
+API-server mode (`E2E/run.sh:254-310`, `E2E/apiserver/main.go`, `E2E/fake-webhook.py`, `E2E/scenarios.sh`):
 envtest control plane with the module, Argo Workflows full-schema and Argo Events CRDs; strict apply of the rendered
 manifests; the controller as a local process, which creates its API Secrets in the envtest server; Workflows simulated.
 
@@ -1465,12 +1492,11 @@ horizon-mirrors:
     last_successful_sync_time_rfc3339: "2026-11-26T11:58:18Z"
 ```
 
-### 16.4 Not verified at runtime
+### 16.4 Outside local runtime coverage
 
 - Real Filestore through Config Connector (instance creation, resize, IP field, `abandon`, `existingInstance`
-  acquisition) and the Filestore CSI static PVs. The first SBX run (TAA-2522) found the missing `spec.projectRef`, now
-  set; creation with it is still to be confirmed on SBX. The kind and API-server harness modes replace Filestore with a
-  test NFS server (`TEST_NFS_SERVER`), so they do not exercise Config Connector.
+  acquisition) and Filestore CSI static PVs. Both local modes set `TEST_NFS_SERVER`; only kind mounts the test share.
+  See section 16.5 for the earlier SBX provisioning result.
 - StorageBucket acquisition of the existing `{project}-aaos` and `{project}-openbsw` buckets and the Terraform
   `removed` blocks.
 - Module enable and disable through Module Manager and Argo CD, including `Delete=false` on CRDs and the survival of
@@ -1485,6 +1511,42 @@ horizon-mirrors:
 - `flock` between separate NFS client machines.
 - The overview nginx container under its restricted `securityContext`: it was Ready in the kind run of 2026-12-04, but no
   scenario asserts it.
+
+### 16.5 Validation record
+
+16 December 2026: local integration with `main` at `4455adbc` (merge `7d259fd`, harness correction `3327ff7`).
+Each row describes a separate run. The targeted rerun overlaps the full suite and is not an additional 16 checks.
+
+| Scope | Result | What this establishes |
+|---|---|---|
+| Horizon API, shared `horizonauth`, CLI, Keycloak post job | Passed | Route and role handling, audit, OpenAPI, CLI rendering and mocked Keycloak provisioning; no live Keycloak |
+| Controller and sync agent | Controller passed; agent 30 passed, 1 skipped; `go vet` passed for both | Host lacked `git-lfs`; kind verified detection and object fetch in the agent image |
+| `CTL/internal/crdtest` with envtest and Argo v3.7.10 schemas | 3 passed | `TestConfigCEL`, `TestMirrorCEL`, `TestWorkflowTemplatesAgainstArgoSchema` ran without skips |
+| Helm lint, template and `--render-only` | Passed | Parent, workflow and Storage GCS charts; harness rendered 24 module and 11 workflow objects |
+| `--apiserver-only` | 31 passed, 0 failed, 1 group skipped | Real API server and controller, simulated Workflow lifecycle; the skipped group needs kind |
+| kind, initial run | 53 passed, 1 failed, 2 skipped | Cancellation occurred during pod initialization; the agent had not written the expected catalog status |
+| kind, `--only volume --only create-repo --only cancel` | 16 passed, 0 failed, 2 skipped | The corrected cancellation scenario retained both the on-disk assertion and the recovery check |
+| kind, full rerun | 54 passed, 0 failed, 2 skipped | Real Argo Workflows, Argo Events, NFS and Gitea; no Argo CD `Delete=false` check or CLI end to end with Horizon API and Keycloak |
+
+**Earlier SBX evidence** (`sdvc-2108202401`, before this integration). The 11 December handover and the
+integrated history use different commit IDs for two changes. Each pair below has the same Git tree.
+The IDs identify equivalent code, not separate deployments.
+
+| Change | Handover | Integrated history |
+|---|---|---|
+| [TAA-2522](https://connected-products.atlassian.net/browse/TAA-2522): set `spec.projectRef.external` on creation | `f5aac3fb` | `f5aac3fb` |
+| TAA-2522: set `state-into-spec: merge` and reconcile annotations on existing instances | `3f605b67` | `f2ab8b95` |
+| [TAA-2531](https://connected-products.atlassian.net/browse/TAA-2531): Android scheduling for `run-git` and `run-git-credentials` on create and sync | `e9505e4e` | `974ad1e8` |
+
+- **Filestore, 9 December:** KCC rejected the in-place change to immutable `spec.projectRef`. QA recreated
+  the misconfigured resource. After the annotation fix and redeployment, QA reported `VolumeReady=True`,
+  `ConsumersReady=True`, `VolumeInitialized=True` and both workflow PVCs `Bound`. This did not retest resize.
+- **Git create, reported 11 December:** the run for `qa-git-t06-retest` succeeded. The mirror reported
+  `Ready`, catalog `ready` and a populated `lastSuccessfulSyncTime`. This was a create retest, not a separate
+  SBX run for every template branch.
+
+Neither retest covers the complete integrated branch. [TAA-2486](https://connected-products.atlassian.net/browse/TAA-2486)
+tracks the outstanding QA regression. The kind fixture uses a Gitea manifest at `main`, not the production default.
 
 ## 17. Not implemented in code
 
@@ -1501,12 +1563,10 @@ Established by searching the diff for the corresponding code:
 - No CLI command for `DELETE /volume` (`CLI/cmd/mirror/mirror.go:421-430` only reads the volume).
 - No credentials support for `repo` mirrors (credentials are read only for `git`, `AGT/internal/mirror/agent.go:291`).
 - No role check in the controller API.
-- No sender check on the webhook path (accepted risk, section 5.2): pods that may reach the shared webhook EventSource
-  (`gitops/templates/argo-events.yaml:49-83`; any pod when NetworkPolicies are off) can start the four storage-mirror
-  templates, including a purge through `storage-mirror-delete`, without the admin role. Follow-up: the controller
-  creates the Workflow objects itself (it already knows each request ID) and the Sensors are removed.
+- **FU-1:** No sender authentication on the shared webhook path. Direct Workflow creation by the controller instead of
+  Sensor dispatch is a proposal, not implemented or approved here (sections 5.2 and 18).
 - `workflows/storage-mirror-sync` keeps Workload Identity on the shared `gke-argo-workflows-sa`
-  (`WF/templates/workflowtemplates.yaml:266-269`, `terraform/env/main.tf:413-417`). The agent itself calls no GCP API
+  (`WF/templates/workflowtemplates.yaml:268-271`, `terraform/env/main.tf:413-417`). The agent itself calls no GCP API
   (its only modules are `creack/pty` and `gopkg.in/yaml.v3`, `AGT/go.mod:21-24`), but the Argo wait sidecar of every
   step uploads the step log to the GCS artifact repository with the pod identity (`archiveLogs: true`,
   `gitops/templates/argo-workflows.yaml:39-44`, `gitops/templates/argo-workflows.yaml:129-132`), so the binding cannot
@@ -1515,3 +1575,109 @@ Established by searching the diff for the corresponding code:
   which matches `safe.directory` only exactly or with `*` (prefix patterns such as `<root>/*` need git 2.46), so the
   mirror root alone would not cover the repositories under it.
 - No Developer Portal mirror UI beyond the static overview page (`CH/portal/overview.html:196-204`).
+
+## 18. Acceptance criteria
+
+The criterion IDs and ratings match both the `e9505e4e` attachment to
+[TAA-2306](https://connected-products.atlassian.net/browse/TAA-2306) and
+[PR #194](https://github.com/GoogleCloudPlatform/horizon-sdv/pull/194) at `974ad1e8`. The evidence column
+reflects the integrated code and the checks in section 16. A baseline rating is not a new QA approval.
+**External** means the criterion cannot be verified in code; **N/A** means it
+was not a code criterion. The numbers before the hyphen identify the Jira ticket, e.g. `2372-5` is criterion 5
+of [TAA-2372](https://connected-products.atlassian.net/browse/TAA-2372).
+
+| Scope | Met | Partly met | Not met | External | N/A | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| Epic | 10 | 2 | 0 | 2 | 0 | 14 |
+| Child items | 21 | 3 | 3 | 4 | 2 | 33 |
+| Total | 31 | 5 | 3 | 6 | 2 | 47 |
+
+### 18.1 [TAA-1593](https://connected-products.atlassian.net/browse/TAA-1593) — epic
+
+| ID | Criterion | PR baseline | Evidence or remaining work |
+|---|---|---|---|
+| E1 | Design created and published | External | This LLD exists; confirm the revision on the [Confluence LLD page](https://connected-products.atlassian.net/wiki/spaces/GAC/pages/2686091265/TAA-1593+Storage+Mirror+Module) |
+| E2 | Register with Module Manager | Met | `gitops/apps/module-manager/templates/module-catalog.yaml` registers `storage-mirror` |
+| E3 | Install and remove through Argo CD app-of-apps | Met | Module Manager forwards the images and Filestore network to the parent and workflow child (sections 14–15); live disable still needs QA |
+| E4 | Internal controller, CRDs and REST API | Met | Sections 4, 5 and 9.1 |
+| E5 | Create, list, sync, delete and query status | Met | Sections 9.1–9.2; controller and kind tests |
+| E6 | AOSP manifest and single Git repository mirrors | Met | Section 8; kind exercises both kinds |
+| E7 | Report progress during sync | Met | Sections 8–10; kind observes live project counts and state |
+| E8 | Create, sync and delete WorkflowTemplates for both kinds | Met | Shared templates in section 7.2 |
+| E9 | Multiple named mirrors, one volume, catalog and status | Met | Sections 5.3, 5.8 and 6; kind batch and concurrency checks |
+| E10 | REST API design and implementation | Met | Section 9; OpenAPI and embedded CLI schema |
+| E11 | CRD defaults, capacity, branches, schedules and retention | Met | `StorageMirrorConfig` in sections 4 and 14; section 5.4 covers schedules that never fire |
+| E12 | Move mirror provisioning from Terraform to Config Connector | Partly met | Controller creates the KCC instance; earlier SBX readiness confirmed (16.5); legacy Jenkins PVC Terraform remains (2375-1/2) |
+| E13 | Move Storage GCS provisioning from Terraform to Config Connector | Partly met | Buckets moved with uniform access and public access prevention; IAM remains in Terraform (2376-1/2) |
+| E14 | Publish test cases | External | Verify the [Confluence test cases](https://connected-products.atlassian.net/wiki/spaces/GAC/pages/3175546897/TAA-1593+Storage+Mirror+Module+Test+Cases) against section 16 |
+
+### 18.2 Child items
+
+| ID | Criterion | PR baseline | Evidence or remaining work |
+|---|---|---|---|
+| 2207-1 | Jenkins garbage collection is opt-in | Met | `RUN_GARBAGE_COLLECTOR` defaults to false; independent of module `retention.gc` (section 13) |
+| 2306-1 | Review and update the LLD | External | The original Confluence page points to the Jira attachment as its replacement. Publish or confirm the canonical as-built revision (E1) |
+| 2306-2 | Create, link and estimate stories | N/A | Check Jira links and estimates |
+| 2306-3 | Publish the test specification | External | The original page links to the test cases. Confirm coverage against section 16 and link the Squash execution evidence (E14) |
+| 2309 | Delete while the Jenkins Git daemon has a mount | N/A | Bug without a formal AC; module delete tests do not verify the legacy Jenkins job |
+| 2371-1 | Parent chart with controller and workflow child Applications | Partly met | Parent renders the controller directly; only workflows and Sensors are a child Application |
+| 2371-2 | Register module name, path and overview service | Met | Module catalog entry (E2) |
+| 2371-3 | Enable and disable from Administration → Modules | External | Exercise both transitions in the portal and verify retained resources |
+| 2371-4 | Serve the overview and show the tab when ready | External | nginx is packaged; verify the tab and content in the portal |
+| 2371-5 | Start the module README with metadata | Met | `CH/README.md` |
+| 2372-1 | Define configuration and per-mirror status | Met | `StorageMirrorConfig` and `StorageMirror` CRDs |
+| 2372-2 | Reconcile multiple mirrors on shared storage | Met | Static RWX claim, catalog snapshot and per-mirror reconciliation |
+| 2372-3 | Provide mirror lifecycle REST operations | Met | Controller routes in section 9.1 |
+| 2372-4 | Surface live synchronization progress | Met | `currentRun.progress` (16.2); provisioning errors appear separately in `VolumeReady` as `InstanceNotReady` (5.6) |
+| 2372-5 | Authenticate and network-restrict API and controller access | Met | **Formal review pending** for the shared webhook path (FU-1); see sections 5.2, 11 and 18.3 |
+| 2373-1 | Repo create, sync and delete | Met | Shared templates; repo agent path |
+| 2373-2 | Map and filter repo submissions | Met | Anchored Sensor template-name filters and parameter mappings (section 7.3) |
+| 2373-3 | Publish repo sync progress | Met | Project counts and percentages; kind `create-repo` |
+| 2373-4 | Label repo templates for the module and catalog | Met | Module label and `expose: "false"` |
+| 2373-5 | Run repo operations on the share | Met | `storage-mirror-rw`; kind verifies the repo tree. Repo steps use the shared `aaos_pod` scheduling rule (7.1) |
+| 2374-1 | Git create, sync and delete | Met | Shared templates; Git agent paths with and without credentials |
+| 2374-2 | Map and filter Git submissions | Met | Same anchored Sensor filters as repo, with Git parameter mappings (section 7.3) |
+| 2374-3 | Publish Git sync progress | Met | Object and ref counters; agent progress tests |
+| 2374-4 | Label Git templates for the module and catalog | Met | Same internal templates as repo |
+| 2374-5 | Run Git operations on the share | Met | `storage-mirror-rw`; kind verifies bare refs and LFS objects. Git steps use the same Android scheduling as repo (TAA-2531, 7.1) |
+| 2375-1 | Declare mirror KCC resources in the chart | Partly met | `CTL/internal/volume/volume.go` builds `FilestoreInstance` at reconciliation time |
+| 2375-2 | Remove equivalent legacy mirror Terraform | Not met | `workloads/android/pipelines/environment/mirror/terraform/` still manages the Jenkins PVC |
+| 2375-3 | Provision on enable and clean up on disable | Not met | Disable retains the instance and data; explicit volume destruction is separate |
+| 2375-4 | Preserve capacity and default branch behaviour | Met | 2048 GiB, Git `*`, `android-17.0.0_r1` (18.3); see 16.5 for Filestore provisioning evidence |
+| 2376-1 | Declare GCS buckets and IAM in KCC | Partly met | `gitops/modules/storage-gcs-module/templates/kcc-buckets.yaml` owns buckets only |
+| 2376-2 | Remove equivalent Terraform bucket resources | Met | `terraform/modules/base/main.tf` uses `removed` blocks with `destroy = false` |
+| 2376-3 | Provision on enable and clean up on disable | Not met | `Delete=false`, `Prune=false` and `deletion-policy: abandon` retain the buckets |
+| 2376-4 | Document bucket ownership and chart metadata | Met | `gitops/modules/storage-gcs-module/README.md`, chart 1.1.0; curl `runAsUser` fix retained (section 12) |
+
+### 18.3 Decisions and evidence still needed
+
+- **Scope and retention:** the seven proposed clarifications are reproduced in section 18.4. The original
+  ratings apply until the ticket owners confirm the wording.
+- **2372-5:** the baseline marked the criterion met. The handover requests formal acceptance of the shared
+  webhook risk or completion of follow-up **FU-1** (section 17). Neither is recorded as complete here.
+  If reclassified as *Partly met*, the totals become 30 met and 6 partly met. The proxy authorization tests
+  alone do not resolve this decision.
+- **2375-4:** `fa63685` aligned the parent and child charts with the Android build default from
+  [PR #193](https://github.com/GoogleCloudPlatform/horizon-sdv/pull/193). Use `android-17.0.0_r1` for a fresh
+  default installation. The 11 December attachment already uses that ref; the older PR description and
+  QA expectation still cite `android-16.0.0_r3`.
+  Confirm the effective manifest ref in SBX, accounting for environment overrides.
+- **Release evidence:** link the integrated SBX regression and the two published Confluence revisions.
+  The linked Jenkins issue [TAA-2503](https://connected-products.atlassian.net/browse/TAA-2503) is not one
+  of the 47 criteria; its release scope is a separate decision.
+
+### 18.4 Proposed AC wording
+
+These are the seven proposals from section 18.1 of the 11 December Jira attachment, not additional criteria
+or approved changes to Jira. The earlier `TAA-1593-LLD-ticket-contradictions.md` (25 November) compares
+the original design with the tickets. Its recommendations are historical, not the implemented contract.
+
+| Ticket | AC | Proposed text |
+|---|---|---|
+| TAA-2371 | 2371-1 | New Helm chart under gitops/modules/storage-mirror-module, enabled through the Module Manager parent app-of-apps; the controller is rendered by the parent chart (storage-gcs-module pattern) and the WorkflowTemplates and Sensors are a child Application. |
+| TAA-2207 | 2207-1 | In the Jenkins Sync Mirror job, a RUN_GARBAGE_COLLECTOR parameter (default false) is created, and `git gc --aggressive --prune=all` runs only when it is set. The storage-mirror module controls gc with `retention.gc` (default Aggressive; `None` disables it) and is out of scope for this flag. |
+| TAA-2375 | 2375-1 (E12) | Required GCP resources managed as Config Connector resources by the module (chart or controller). |
+| TAA-2375 | 2375-2 (E12) | No new mirror Terraform added; the Jenkins mirror Terraform is removed together with the Jenkins pipelines (separate ticket). |
+| TAA-2375 | 2375-3 | Resources provisioned on enable; on disable they are retained (deletion policy `abandon`) and removed only through the two-key volume destroy. |
+| TAA-2376 | 2376-1 (E13) | Required GCS resources (buckets, with uniform bucket-level access and public access prevention enforced) declared as Config Connector resources; IAM remains in Terraform. |
+| TAA-2376 | 2376-3 | Buckets provisioned or acquired on enable and retained on disable. |

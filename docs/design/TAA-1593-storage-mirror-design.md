@@ -14,11 +14,13 @@ limitations under the License. -->
 
 # TAA-1593 Storage Mirror Module: design
 
-Status: proposal, revision 2. Baseline commit: `d494456`.
+Status: design and decision history, revision 4 (16 December 2026). Original proposal baseline: `d494456`.
+For the implemented behaviour, validation evidence and acceptance criteria, see the
+[as-built LLD](TAA-1593-storage-mirror-LLD-as-built.md). Later revisions supersede earlier proposals.
 
 Revision 2 (2026-11-25) applies the review and the binding user decisions:
 
-- Every run enters through Argo Events: exposed WorkflowTemplates plus one Sensor each. The controller dispatches API
+- The original proposal exposed WorkflowTemplates (superseded in revision 4). The controller dispatches API
   and scheduled runs to the same webhook and keeps state by watching module-labelled Workflows. Concurrency is Argo's
   semaphore and mutex (sections 3, 6.4, 9).
 - No GitOps-declared `StorageMirror` CRs in v1, so module disable cannot hang on the finalizer (section 4.1).
@@ -38,13 +40,23 @@ Revision 3 (2026-11-25, implementation) records what the implementation changed:
   catalog (the delete run removes the entry).
 - **Create** always starts the create run (no `"sync": false`). The API returns the `requestId`; the run ID appears in
   `status.currentRun` once the Workflow exists.
-- **Semaphore value** `storage-mirror-semaphores/sync` is rendered by Helm from the same value as
-  `StorageMirrorConfig.spec.concurrency.maxParallelSyncs`; the controller does not write it.
+- **Semaphore value** `storage-mirror-semaphores/sync` is rendered by Helm from
+  `mirror.concurrency.maxParallelSyncs`; the controller does not write it.
 - **Pod resources** come from the module Helm values (`workflows.resources`), not from the CRD.
 - **One agent step per template** runs init, fetch, prune-refs, lfs and gc in order (phases in the progress object),
   instead of one Argo step per phase.
 - **Parameter `submittedBy`** is appended to the create and sync templates (Sensors map `body.horizonSubmittedBy` onto it)
   so `created_by` in the catalog is the real submitter.
+
+Revision 4 (2026-12-16, integration with `main` at `4455adbc`):
+
+- All four templates are internal. Users manage mirrors through the dedicated Horizon API or `horizon mirror`.
+  A Workflow without a matching `StorageMirror` does not create one.
+- Horizon API uses shared `horizonauth` authentication and client roles, a separate realm role for mirror
+  mutations and an audit entry for each write request (section 7.3).
+- `FilestoreInstance` uses an explicit project reference and a per-resource state merge. Git and repo steps
+  use the same Android pool scheduling. See [validation evidence](TAA-1593-storage-mirror-LLD-as-built.md#165-validation-record)
+  for the distinction between earlier SBX retests and local integration checks.
 
 The Storage Mirror module (catalog name `storage-mirror`) replaces the Jenkins jobs under
 `Android/Environment/Mirror` with a Module Manager module. It owns the Filestore volume through Config Connector, a
@@ -263,8 +275,8 @@ a Jenkins BuildKit job and pushed to `horizon-sdv/mirror-workloads/env`.
   `gitops/apps/horizon-api/templates/deployment.yaml:71-132`; URL set in `gitops/templates/horizon-api.yaml:44`). The
   OpenAPI document is assembled in `internal/catalog/catalog.go` (around `:660`). The CLI embeds a copy
   (`tools/horizon/internal/openapi_embed.json`) and registers command groups in `tools/horizon/cmd/root.go:91-98`.
-- **Auth today.** Any valid Keycloak `horizon` realm JWT. `auth.Principal` holds only `Subject`
-  (`internal/auth/oidc.go:43-59`). There are no role checks.
+- **Authentication and roles.** Horizon API and Module Manager use the shared `horizonauth` package.
+  Its `Principal` keeps client roles separate from Keycloak realm roles (section 7.3).
 - **Argo Workflows.** The controller watches only `{prefix}workflows` (`gitops/templates/argo-workflows.yaml:34-35`).
   Defaults are `workflow-executor`, `archiveLogs: true` and a TTL of 24 h / 72 h (`:39-47`). Workflow pods may reach the
   internet only on 80/443 (`gitops/templates/namespaces.yaml`, `allow-workflow-pods-egress-to-internet`), and reach
@@ -329,7 +341,6 @@ flowchart LR
   PARENT --> CTRL & CRS
   CTRL -->|reconcile| KCC & PVRW & PVRO & PVJ
   CTRL -->|POST workflow-dispatch, API + schedule| ES
-  HAPI -->|generic submit, exposed templates| ES
   ES --> SEN -->|submit workflowTemplateRef| WF
   WT -.-> WF
   CTRL -.->|watch module-labelled Workflows| WF
@@ -345,22 +356,21 @@ flowchart LR
 How the pieces work together:
 
 1. **Module Manager.** The catalog entry `storage-mirror` points at `gitops/modules/storage-mirror-module`. Enabling it
-   creates `mod-storage-mirror`, which deploys the controller, CRDs, RBAC, Secrets, NetworkPolicies, the
+   creates `mod-storage-mirror`, which deploys the controller, CRDs, RBAC, NetworkPolicies, the
    `StorageMirrorConfig/default` CR and the overview, plus the child Application `mod-storage-mirror-argo-workflows`
-   (WorkflowTemplates in `{prefix}workflows`). Disabling it removes the controller and the templates. The data, the
+   (WorkflowTemplates in `{prefix}workflows`). The controller creates and reuses the API Secrets.
+   Disabling the module removes the controller and the templates. The data, the
    Filestore instance, the PVs, the PVCs and the mirror CRs stay (section 5.5).
 2. **Controller.** It reconciles `StorageMirrorConfig` into the volume (KCC `FilestoreInstance`, static PVs and PVCs
    per consumer namespace) and `StorageMirror` CRs into catalog entries and runs. The mirror workflows are the only writers
    of `metadata.yaml` (revision 3); the controller keeps a snapshot reported by every run. It starts runs the same way every other Horizon module does: it POSTs a `workflow-dispatch` body
    to the shared Argo Events webhook EventSource, and a module Sensor turns it into a Workflow. It **watches** every
-   Workflow labelled `horizon-sdv.io/module: storage-mirror`, whoever submitted it, and keeps `metadata.yaml` and CR
-   status in step with what those Workflows do. It also runs schedules and takes progress reports from the workflow
-   pods.
+   Workflow labelled `horizon-sdv.io/module: storage-mirror` to update existing CRs. It also runs schedules and
+   takes progress reports from the workflow pods.
 3. **Argo Events and Argo Workflows.** One Sensor per WorkflowTemplate (`webhook-storage-mirror-<purpose>`) filters
    `body.workflowTemplateName` and maps the body fields onto Workflow parameters (the `sensor-submit-workflow`
-   pattern of `sample-module`). The user-facing templates carry `horizon-sdv.io/module: storage-mirror` and
-   `horizon-sdv.io/expose: "true"`, so they are also listed in the Horizon catalog and can be submitted from the
-   Developer Portal or `horizon workflow submit`. The Workflows do the slow work on the RW PVC in `{prefix}workflows`:
+   pattern of `sample-module`). All templates carry `horizon-sdv.io/module: storage-mirror` and
+   `horizon-sdv.io/expose: "false"`. The Workflows do the slow work on the RW PVC in `{prefix}workflows`:
    volume init, `repo`/`git` init, sync, gc and delete. **Concurrency is enforced by Argo**, not by the controller: an
    Argo semaphore (`storage-mirror-semaphores`, key `sync`) bounds parallel runs on the volume, and a per-mirror mutex
    serialises create, sync and delete of one mirror. That holds for every entry path.
@@ -387,39 +397,28 @@ gitops/modules/storage-mirror-module/
 ├── templates/
 │   ├── _helpers.tpl                 # storage-mirror-module.mainEnv (isSubEnvironment gate), names
 │   ├── storagemirrorconfig.yaml     # StorageMirrorConfig "default" from values (Git source of truth)
-│   ├── deployment.yaml              # controller, ns {prefix}horizon
-│   ├── service.yaml                 # :8080 health, :8443 API
-│   ├── serviceaccount.yaml          # storage-mirror-module (no WI; K8s API only)
+│   ├── deployment.yaml              # controller, Service and ServiceAccount in {prefix}horizon
 │   ├── rbac.yaml                    # Roles/ClusterRole (section 13): horizon, workflows, jenkins, PVs
-│   ├── api-token-secret.yaml        # callers: horizon-api, storage-mirror-agent, default
-│   ├── api-tls-secret.yaml          # CA + server cert; ca.crt copied to workflows and horizon-api
 │   ├── network-policies.yaml        # controller egress/ingress (section 13)
-│   ├── validating-admission-policy.yaml   # RW PVC use, CR invariants (section 13)
+│   ├── validating-admission-policy.yaml   # RW PVC and Secret mounts (section 13)
 │   ├── application-argo-workflows.yaml    # child app → argo-workflows/
 │   └── module-overview-http.yaml    # nginx overview in storage-mirror-overview
 └── argo-workflows/
     ├── Chart.yaml
     ├── values.yaml                  # workflowNamespace, images, controller URL, PVC names
     └── templates/
-        ├── workflowtemplates-volume.yaml   # storage-mirror-volume-init
-        ├── workflowtemplates-create.yaml   # storage-mirror-create (both kinds)
-        ├── workflowtemplates-sync.yaml     # storage-mirror-sync (both kinds)
-        ├── workflowtemplates-delete.yaml   # storage-mirror-delete
+        ├── _helpers.tpl                    # pod settings, scheduling and agent container
         ├── sensors.yaml                    # webhook-storage-mirror-{volume-init,create,sync,delete}
-        ├── semaphore-configmap.yaml        # storage-mirror-semaphores {sync: "1"}
-        ├── serviceaccount.yaml             # storage-mirror-sync (WI → existing gke-argo-workflows-sa)
-        └── rbac.yaml                       # executor permissions (workflowtaskresults)
+        └── workflowtemplates.yaml          # four templates, semaphore ConfigMap, ServiceAccount and RoleBinding
 ```
 
 The names follow `.agents/plugins/horizon-dev/rules/AGENTS.md` rule 6: templates are `storage-mirror-<purpose>` and
-Sensors are `webhook-storage-mirror-<purpose>`. `storage-mirror-create`, `storage-mirror-sync` and
-`storage-mirror-delete` are exposed (`horizon-sdv.io/expose: "true"`). `storage-mirror-volume-init` is internal
-(`"false"`); only the controller dispatches it.
+Sensors are `webhook-storage-mirror-<purpose>`. None of the four templates is in the Horizon workflow catalog.
 
 There are no GitOps-declared `StorageMirror` CRs in v1. Argo CD would track such CRs, and on module disable it would
 delete them together with the controller Deployment, so nothing would release the `storagemirror.horizon-sdv.io/data`
-finalizer and `mod-storage-mirror` would hang in Deleting. Mirrors are created through the API, the CLI or the exposed
-create template; the controller then owns the CR (section 6.4).
+finalizer and `mod-storage-mirror` would hang in Deleting. The API and CLI create managed mirrors; import brings
+existing catalog entries under management (section 6.4).
 
 ### 4.2 Image sources
 
@@ -455,9 +454,11 @@ This drops the manual "Docker Image Template" step: images are built and version
       autoDisableWhenUnused: false
 ```
 
-The module has no hard dependencies; Argo Workflows and Config Connector are platform components. `workloads-android`
-gets a **soft** dependency on `storage-mirror` (`softDependencies: [storage-mirror]`, default `HelmValues` propagation),
-so its `aaos-builder` source only renders the mirror volume when the module is enabled (section 14.2).
+The module has no hard dependencies; Argo Workflows and Config Connector are platform components.
+`workloads-android` declares `softDependencies: [mtk-connect, storage-mirror]` with
+`softFeaturesPropagation: HelmValuesAndConfigMap`. Argo gets the flags through Helm values and Jenkins
+gets them through a ConfigMap. The `aaos-builder` mirror mount depends on the Storage Mirror flag,
+not on MTK Connect (section 14.2).
 
 ---
 
@@ -495,6 +496,7 @@ metadata:
   annotations:
     cnrm.cloud.google.com/project-id: "<projectID>"
     cnrm.cloud.google.com/deletion-policy: abandon
+    cnrm.cloud.google.com/state-into-spec: merge
 spec:
   projectRef: { external: "<projectID>" }  # required: FilestoreInstance ignores the project-id annotation (TAA-2522)
   resourceID: sdv-storage-mirror           # or volume.existingInstance (adopt a CSI-created pvc-<uid>)
@@ -603,7 +605,7 @@ Backward-compatibility rules for `metadata.yaml`:
 
 | Data | CRD | In memory | On disk |
 |---|---|---|---|
-| Global settings: volume, defaults, schedules, retention, concurrency, consumers | `StorageMirrorConfig/default` (spec from Git) | Parsed cron schedules | n/a |
+| Global settings: volume, defaults, schedules, retention, consumers | `StorageMirrorConfig/default` (spec from Git) | Parsed cron schedules | n/a |
 | Volume state: instance IP, capacity, used/free bytes | `StorageMirrorConfig.status.volume` (usage from the last run's `statfs` report) | n/a | n/a |
 | Mirror definition | `StorageMirror.spec` | n/a | Mirrored into `metadata.yaml` |
 | Mirror lifecycle status | `StorageMirror.status.phase` and conditions | n/a | `metadata.yaml` `status`, `last_successful_sync_time` |
@@ -628,12 +630,12 @@ spec:
     existingInstance: ""           # adopt an existing instance (e.g. pvc-<uid>) instead of creating one
     capacityGb: 2048
     tier: ZONAL
-    zone: europe-west1-d           # from MODULE_CONFIG storageMirror.zone
+    zone: europe-west1-d           # mirror.volume.zone or config.zone
     network: sdv-network
+    shareName: mirror
     reservedIpRange: ""            # optional
     allowDestroy: false
   layout:                          # immutable
-    mountPath: /mnt/mirror-filestore-pvc
     rootSubdir: horizon-mirrors
   defaults:
     repo:
@@ -647,36 +649,31 @@ spec:
       excludeRefs: ["refs/pull/*", "refs/changes/*", "refs/merge-requests/*"]
       syncTimeout: 6h
     lfs: Disabled                  # Disabled | Enabled | Auto (section 11)
-  schedules:
+  schedules:                       # optional example; chart default is []
     - name: nightly
       cron: "0 1 * * *"
       timeZone: UTC
       selector: {}                 # label selector over StorageMirror; {} = all
-  concurrency:
-    maxParallelSyncs: 1            # parity with the Jenkins global blockOn; also the Argo semaphore value
   retention:
     syncHistoryLimit: 10
-    workflowTtlSecondsAfterSuccess: 86400
-    workflowTtlSecondsAfterFailure: 259200
     pruneRefs: ["refs/changes/*"]  # parity with utils.sh:533
     gc: Aggressive                 # Aggressive (parity, utils.sh:637) | Auto | None
     staleAfterDays: 14             # sets condition Stale=True; never deletes
-  resources:
-    repo: { cpu: "98", memory: 180000Mi }   # parity with sync_mirror/Jenkinsfile:239-245
-    git:  { cpu: "4",  memory: 16Gi }
   consumers:
     jenkins: { enabled: true, namespace: jenkins, claimName: sdv-mirror-filestore-pvc, readOnly: true }
-    workflows: { rwClaimName: storage-mirror-rw, roClaimName: storage-mirror-ro }
+    workflows: { namespace: workflows, rwClaimName: storage-mirror-rw, roClaimName: storage-mirror-ro }
   adoptExisting: false             # true: on start, import metadata.yaml entries as Retain CRs
 status:
   observedGeneration: 3
-  volume: { phase: Ready, ip: 10.x.y.z, capacityGb: 2048, usedBytes: 1.9e12, availableBytes: 1.6e11 }
-  conditions: [VolumeReady, ConsumersReady, CatalogInSync, VolumeInitialized]
+  volume: { phase: Ready, ip: 10.0.0.10, capacityGb: 2048, usedBytes: 1900000000000, availableBytes: 160000000000 }
+  conditions:
+    - { type: VolumeReady, status: "True", reason: Ready, message: "", lastTransitionTime: "2026-12-09T12:00:00Z" }
 ```
 
 `StorageMirrorConfig` is the CRD that controls Storage Mirror at the top level, as the acceptance criteria require
 (default manifest URL, default capacity, default branches, sync schedules, retention). Git (Helm values) is its only
-writer; the API exposes it read-only. A `ValidatingAdmissionPolicy` restricts `metadata.name` to `default`.
+writer; the API exposes it read-only. A CRD CEL rule restricts `metadata.name` to `default`.
+The workflow mount path, semaphore limit, pod resources, deadlines and TTLs are Helm settings, not fields of this CRD.
 
 ### 6.3 `StorageMirror` (one per mirror, namespace `{prefix}horizon`)
 
@@ -708,14 +705,15 @@ spec:
   deletionPolicy: Retain           # Retain | Delete
 status:
   phase: Ready                     # Pending | Initializing | Syncing | Ready | Error | Deleting
-  catalogStatus: ready             # value written to metadata.yaml
-  lastSuccessfulSyncTime: "2026-11-25T03:12:44Z"
+  catalogStatus: ready             # derived from run status, not a live read of metadata.yaml
+  lastSuccessfulSyncTime: "2026-11-25T10:12:44Z"
   lastHandledSyncRequest: "2026-11-25T10:00:00Z"
   lfsDetected: false
-  currentRun: { workflowName: storage-mirror-sync-aosp-16-x7k2p, trigger: api, startedAt: ..., attempt: 1, progress: {...} }
-  lastRun:    { workflowName: ..., result: Succeeded, finishedAt: ..., durationSeconds: 5400, message: "" }
-  history: [ ... ]                 # last N lastRun objects
-  conditions: [Ready, CatalogSynced, Stale, LfsDetected]
+  lastRun:
+    workflowName: webhook-storage-mirror-sync-x7k2p
+    template: storage-mirror-sync
+    phase: Succeeded
+    finishedAt: "2026-11-25T10:12:44Z"
 ```
 
 CEL rules: `spec.kind`, `spec.directory`, `spec.repo.manifestUrl` and `spec.git.url` are immutable; exactly one of
@@ -730,13 +728,12 @@ CEL rules: `spec.kind`, `spec.directory`, `spec.repo.manifestUrl` and `spec.git.
 2. Ensure the static PVs and PVCs of section 5.2 exist for the enabled consumers. Never delete them except for the
    two-key destroy. Never modify foreign PVCs.
 3. Once per volume: dispatch `storage-mirror-volume-init` (chown and chmod the root, create `horizon-mirrors/`,
-   `metadata.yaml` (`horizon-mirrors: {}`) and `.storage-mirror/` if missing). The controller creates
-   `metadata.yaml` itself if its own mount already allows it. Set `VolumeInitialized=True`.
+   `metadata.yaml` (`horizon-mirrors: {}`) and `.storage-mirror/` if missing). The agent reports the catalog;
+   the controller does not mount the volume.
 4. Copy the usage of the last catalog report into `status.volume.usedBytes/availableBytes`.
-5. Write `concurrency.maxParallelSyncs` into ConfigMap `storage-mirror-semaphores` key `sync` (the Argo semaphore).
-6. Load the schedules. On each cron tick, set `sync-requested-at` on the matching, unsuspended mirrors (policy *Forbid*:
-   skip mirrors that already have a Pending or Running Workflow). After a restart, a missed tick younger than 1 h fires
-   once.
+
+The leader's scheduler evaluates matching, unsuspended mirrors every minute, skipping active and pending runs.
+After a restart it looks back one hour for missed ticks. Helm renders the semaphore separately (section 9.2).
 
 **Dispatch (how a run starts).** Every run enters through Argo Events, whatever triggered it:
 
@@ -744,28 +741,22 @@ CEL rules: `spec.kind`, `spec.directory`, `spec.repo.manifestUrl` and `spec.git.
 |---|---|
 | API / CLI (`create`, `sync`, batch `syncs`, purge `delete`) | Controller → `POST http://webhook-eventsource-svc.{prefix}argo-events.svc.cluster.local:12000/events/workflow` → Sensor → Workflow |
 | Schedule tick, sync-requested annotation | Same as API; `horizonSubmittedFrom: api`, `horizonSubmittedBy: storage-mirror-scheduler` |
-| Developer Portal / `horizon workflow submit` on an exposed template | Horizon API submit → same webhook → same Sensor |
 | `volume-init` | Controller → webhook (template not exposed) |
 
 The body follows the Horizon submit contract (`workflowTemplateName`, `workflowTemplateNamespace`, `horizonModule`,
 `horizonSubmittedFrom`, `horizonSubmittedBy`, then one field per template parameter). The controller fills every
-parameter from the CR merged with `StorageMirrorConfig.spec.defaults`, plus a `requestId` (UUID). Each Sensor maps
-`body.requestId` onto the label `storagemirror.horizon-sdv.io/request-id` and `body.mirror` onto
-`storagemirror.horizon-sdv.io/mirror`. The templates also set those labels through `spec.workflowMetadata`, so they are
-present for portal submissions too. The webhook answers without a Workflow name, so the API returns `{requestId}`; the
+parameter from the CR merged with `StorageMirrorConfig.spec.defaults`, plus a `requestId` (24 hex characters).
+The Sensor maps body fields to parameters. `spec.workflowMetadata.labelsFrom` sets the request ID and, for
+mirror operations, the mirror label. The webhook answers without a Workflow name, so the API returns `{requestId}`; the
 run ID (Workflow name) appears in `status.currentRun` once the informer sees the Workflow.
 
 **WorkflowWatcher** (informer on Workflows with `horizon-sdv.io/module=storage-mirror`):
 
 1. Match the Workflow to a mirror by the `storagemirror.horizon-sdv.io/mirror` label (parameter `mirror`).
-2. Pending or Running: set `status.currentRun` and phase `Initializing`, `Syncing` or `Deleting` (by template); write
-   catalog `status: syncing`.
-3. Succeeded or Failed: set `lastRun`, `history`, `phase`, the catalog `status` and `last_successful_sync_time`. An
-   `Error` result keeps the previous data.
-4. A `storage-mirror-create` Workflow for a mirror without a CR (submitted from the portal) makes the controller create
-   the CR from the Workflow parameters (`deletionPolicy: Retain`, `created_by` from `horizon-sdv.io/submitted-by`).
-   A successful `storage-mirror-delete` for a mirror removes its catalog entry and, if the CR exists, releases the
-   finalizer and lets the CR go.
+2. Ignore Workflows without a matching mirror CR. A Workflow is not a request to create a CR.
+3. For an active run, set `status.currentRun` and phase `Initializing`, `Syncing` or `Deleting` by template.
+4. On completion update `lastRun`, `history`, `phase` and `catalogStatus`. Only successful create and sync
+   runs advance `lastSuccessfulSyncTime`. The agent, not the watcher, writes `metadata.yaml` on disk.
 
 **MirrorReconciler** (key `<name>`):
 
@@ -790,34 +781,35 @@ run ID (Workflow name) appears in `status.currentRun` once the informer sees the
 
 ### 7.1 Internal REST API (controller, `https://storage-mirror-module.{prefix}horizon.svc.cluster.local:8443`)
 
-All `/api/v1/*` routes need `Authorization: Bearer <caller token>` and `X-Horizon-User: <subject>`, which is recorded
-as `created_by` and in audit logs. `/health` on `:8080` is unauthenticated.
+All `/api/v1/*` routes require a caller token. Horizon API supplies `X-Horizon-User` for attribution;
+the controller falls back to the caller name if the header is absent. `/health` on `:8080` is unauthenticated.
 
 | Method and path | Purpose | Notes |
 |---|---|---|
-| `GET /api/v1/mirrors` | List managed and unmanaged mirrors | Filters: `kind`, `phase`. Each item has `managed: true|false`. |
+| `GET /api/v1/mirrors` | List managed and unmanaged mirrors | Filters: `kind`, `phase`. Each item has a `managed` boolean. |
 | `POST /api/v1/mirrors` | **Create** | Body is a `MirrorSpec` (below). `201` with the mirror. Always starts the create run; returns `requestId`. `409` if the name or directory exists (suggests `import`). |
 | `GET /api/v1/mirrors/{name}` | **Get** | spec, status, catalog entry |
 | `PATCH /api/v1/mirrors/{name}` | Update mutable fields | `manifestRef`, `manifestFile`, `syncJobs`, `branches`, `lfs`, `schedule`, `suspend`. `422` on immutable fields. |
 | `POST /api/v1/mirrors/{name}/sync` | **Sync** one mirror | `202` with `{requestId}`, or `{runId}` of the existing run if one is already Pending or Running (idempotent). |
 | `POST /api/v1/syncs` | **Batch sync** | Body `{"all": true}` or `{"mirrors": [..]}`. Returns per-mirror request IDs. Parity with *Sync All*. |
-| `GET /api/v1/mirrors/{name}/status` | **Get sync status** | `phase`, `currentRun` with live `progress` (in-memory, at most 5 s old), `lastRun`, `pendingRequestId` |
+| `GET /api/v1/mirrors/{name}/status` | **Get sync status** | `phase`, `currentRun` with latest `progress` when available, `lastRun`, `pendingRequestId` |
 | `GET /api/v1/mirrors/{name}/runs` | Run history | From `status.history` |
-| `POST /api/v1/mirrors/{name}/sync/cancel` | Abort the running sync | Stops the Workflow. Locks are cleaned by the agent's TERM handler. |
+| `POST /api/v1/mirrors/{name}/sync/cancel` | Request cancellation | `202` after requesting `Stop` on the Workflow. Agent cleanup requires that the agent has started. |
 | `DELETE /api/v1/mirrors/{name}` | **Delete** | Default unregisters (Retain). `?purge=true&confirm=<name>` deletes the data. `202`. |
 | `POST /api/v1/import` | Import unmanaged catalog entries | Body `{"mirrors": [..]}` or `{}` for all |
 | `GET /api/v1/volume` | Volume state | instance, tier, capacity, used, available, conditions |
 | `DELETE /api/v1/volume?confirm=<resourceID>` | Two-key destroy (section 5.5) | `403` unless `allowDestroy`. `409` while mirrors exist, unless `force=true`. |
 | `GET /api/v1/config` | Effective `StorageMirrorConfig` (read-only) | |
-| `PUT /internal/v1/runs/{runId}/progress` | Agent progress report | Caller `storage-mirror-agent` only; `runId` must be a running workflow of this module |
-| `POST /internal/v1/runs/{runId}/events` | Agent phase or attempt events (`attempt_failed`, `lfs_detected`) | Same |
+| `PUT /internal/v1/runs/{runId}/progress` | Agent progress report | Agent route; Workflow must exist with matching module and mirror labels |
+| `POST /internal/v1/catalog` | Report `metadataYaml` and volume usage | Agent route; updates the controller's catalog snapshot |
 
 `MirrorSpec` (create body):
 
 ```json
-{ "name": "aosp-16", "kind": "repo",
-  "repo": { "manifestUrl": "...", "manifestRef": "android-17.0.0_r1", "manifestFile": "default.xml", "syncJobs": 4 },
-  "lfs": "inherit", "schedule": "inherit", "sync": true }
+{ "name": "aosp-17", "kind": "repo",
+  "repo": { "manifestUrl": "https://android.googlesource.com/platform/manifest",
+            "manifestRef": "android-17.0.0_r1", "manifestFile": "default.xml", "syncJobs": 4 },
+  "lfs": "inherit", "schedule": "inherit" }
 ```
 
 Fields left out take `StorageMirrorConfig.spec.defaults`. A `git` body has `"git": {"url": "...", "branches": [..],
@@ -831,7 +823,7 @@ start with `storage-mirror-git-`, so a mirror cannot send other Secrets of the w
   "projectsDone": 812, "projectsTotal": 1204, "currentProject": "platform/frameworks/base",
   "refsUpdated": 0, "objectsReceived": 0, "objectsTotal": 0, "bytesReceived": 0,
   "lfsObjectsDone": 0, "lfsObjectsTotal": 0,
-  "phasePercent": 67.4, "overallPercent": 55.9, "elapsedSeconds": 4210, "etaSeconds": 2030,
+  "phasePercent": 67, "overallPercent": 54, "elapsedSeconds": 4210, "etaSeconds": 2030,
   "updatedAt": "2026-11-25T11:02:05Z", "message": "" }
 ```
 
@@ -854,19 +846,22 @@ exposed.
   annotation. Scheduled runs use `api` with `horizonSubmittedBy: storage-mirror-scheduler`.
 - **Values.** `gitops/apps/horizon-api/values.yaml` gains `mirrorModuleUrl`, set in `gitops/templates/horizon-api.yaml`
   to `https://storage-mirror-module.{prefix}horizon.svc.cluster.local:8443`.
-- **OpenAPI.** Add the paths in `internal/catalog/catalog.go`, next to `/v1/artifacts/*`, and refresh
-  `tools/horizon/internal/openapi_embed.json`. Swagger then documents the API.
+- **OpenAPI.** `internal/catalog/openapi_mirror.go` describes all 14 operations. The CLI embeds the schema
+  in `tools/horizon/internal/openapi_embed.json`.
 - **Logs and artifacts** of runs use the existing `/v1/workflows/{runId}`, `/log` and `/abort` routes, because runs are
   ordinary workflows in `{prefix}workflows`.
 
 ### 7.3 Auth
 
-- Users: a Keycloak JWT, checked by the existing `withAuth` (`server.go:125-140`).
-- Authorisation: read routes are open to any authenticated user. Mutating routes (create, patch, sync, batch, cancel,
-  delete, import, volume destroy) require realm role `horizon-storage-mirror-admin`. This
-  is on by default (`gitops/apps/horizon-api/values.yaml` `mirrorAdminRole: horizon-storage-mirror-admin`); `""` opts
-  out (any signed-in user, as with the Jenkins jobs). `Principal` carries `realm_access.roles`
-  (`internal/auth/oidc.go`).
+- Authentication: Horizon API's `withAuth` verifies the Keycloak JWT through `horizonauth`. The shared
+  `Principal` distinguishes client roles from `realm_access.roles`.
+- Platform authorization: all 14 operations declare `capView` (`platform.view`). With the default
+  `viewer,developer,admin` client role order, `viewer` is implicit for every signed-in user.
+- Mirror authorization: mutations additionally require the configured realm role
+  (`mirrorAdminRole: horizon-storage-mirror-admin` by default). A client role alone does not grant this
+  permission. `mirrorAdminRole: ""` removes only this extra check; `roleChecks` controls platform roles separately.
+- Audit: Horizon API registers six reads with `authed` and eight writes with `audited`. Each write records an
+  action and target, including denied attempts. See [LLD section 9](TAA-1593-storage-mirror-LLD-as-built.md#9-rest-apis).
 - Provisioning: the `keycloak-post-horizon-api` job (wave 5, after `keycloak-post` created the groups) creates the realm
   role idempotently (`storage-mirror-role.mjs`) and grants it to the `administrators` group (the group Argo CD already
   maps to its admin role) and, as a composite, to `realm_admin`, so the initial realm administrator has it too. Other
@@ -913,24 +908,22 @@ The group is also aliased as `horizon storage-mirror`.
 
 ## 9. Workflows
 
-All templates live in `{prefix}workflows` with the label `horizon-sdv.io/module: storage-mirror`. `create`, `sync` and
-`delete` carry `horizon-sdv.io/expose: "true"`; `volume-init` carries `"false"`. Each has a Sensor
+All templates live in `{prefix}workflows` with labels `horizon-sdv.io/module: storage-mirror` and
+`horizon-sdv.io/expose: "false"`. Each has a Sensor
 `webhook-storage-mirror-<purpose>` in `{prefix}argo-events` (service account `sensor-submit-workflow`) whose filter
 `body.workflowTemplateName` equals the template name and which maps the body fields onto the parameters by index, as
 in `gitops/modules/sample-module/argo-workflows/templates/sensors.yaml`. New parameters are only ever appended. Every
-template sets `spec.workflowMetadata.labels` (`horizon-sdv.io/module`) and `labelsFrom`
-(`storagemirror.horizon-sdv.io/mirror: workflow.parameters.mirror`, `.../request-id: workflow.parameters.requestId`), so
-the controller's watcher sees every run regardless of who submitted it. They run as KSA `storage-mirror-sync` (section 13)
-with image `storage-mirror-sync` and the label `mirror_build_pod: "true"`, plus the label `aaos_pod: "true"` and the Jenkins anti-affinity term
-(`sync_mirror/Jenkinsfile:167-175`), the `workloadLabel: android` nodeSelector and toleration, and
-`cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`. This fixes the `"true"` at `Jenkinsfile:150`.
+template sets the module label and derives the request ID from workflow parameters. Only mirror operations
+have a mirror label. All use KSA `storage-mirror-sync`. For both create and sync, `run-repo`, `run-git` and
+`run-git-credentials` share `smw.android.scheduling`: `aaos_pod=true`, Android anti-affinity,
+`workloadLabel=android` node selector and `workloadType=android:NoSchedule` toleration.
 
-| Template | Steps | Parameters |
+| Template | Implementation | Inputs |
 |---|---|---|
-| `storage-mirror-volume-init` | Root busybox step: `chown :1000`, `chmod g+ws` on the root (parity `Jenkinsfile:187-216`), then mkdir `horizon-mirrors/.storage-mirror` and create `metadata.yaml` if it is missing | `mountPath`, `rootSubdir` |
-| `storage-mirror-create` | `preflight` (directory free, or already a matching mirror) → `init` (repo: `repo init -u -b -m --mirror` [`--git-lfs`]; git: `git clone --mirror --no-checkout <url> <dir>` plus refspec configuration) → **calls** the `sync` template (`templateRef`) | `mirror`, `directory`, `kind`, kind fields, `lfs`, `syncTimeout`, `runId` |
-| `storage-mirror-sync` | `sync` (agent with retries) → `prune-refs` → `lfs` (optional) → `gc` → `report` | same as above |
-| `storage-mirror-delete` | `rm -rf <root>/<dir>` with progress (bytes freed through `statfs` before and after) → `report` | `mirror`, `directory`, `runId` |
+| `storage-mirror-volume-init` | Alpine `permissions` step, then `catalog` runs `mirror-agent init-volume` | Share layout from Helm |
+| `storage-mirror-create` | One agent step initializes the mirror, fetches, prunes refs, handles LFS and GC, and reports status | Mirror identity, kind and settings with defaults |
+| `storage-mirror-sync` | One agent step selects repo or Git, applies catalog settings and runs the sync phases | Mirror identity, overrides and existing catalog entry |
+| `storage-mirror-delete` | The delete agent removes the confirmed directory and catalog entry, then reports the catalog | Mirror, directory and confirmation |
 
 ### 9.1 Per kind
 
@@ -949,20 +942,18 @@ with image `storage-mirror-sync` and the label `mirror_build_pod: "true"`, plus 
 - **Batch** (`POST /syncs`) dispatches one sync event per mirror. Argo runs at most `maxParallelSyncs` of them; the
   others stay Pending on the semaphore. Another mirror's failure does not affect the rest, and the batch result is the
   set of run results, as in `sync_mirror.sh:143-205`.
-- **Concurrency is Argo's job**, so it holds for every entry path (API, schedule, portal, `argo submit`):
+- **Concurrency is enforced by Argo** for API and scheduled runs:
   - `synchronization.semaphores`: ConfigMap `storage-mirror-semaphores` key `sync` (value = `maxParallelSyncs`,
-    written by the controller) on create, sync and delete.
+    rendered by Helm) on create, sync and delete.
   - `synchronization.mutexes`: `storage-mirror-{{workflow.parameters.directory}}` on create, sync and delete, so one
     mirror never has two writers.
   - `storage-mirror-volume-init` takes mutex `storage-mirror-volume`. It runs only before any mirror exists.
   - Plural `semaphores`/`mutexes` need Argo Workflows 3.6 or later. The platform chart 0.47.x ships 3.7.
 - **Retries** happen inside the agent and keep the Jenkins semantics: 3 attempts; after a git lock error, remove
-  `*.lock` and retry; otherwise jobs go `n`, then 3, then 1 with a 60 s pause; no retry after a timeout. Argo
-  `retryStrategy` is `limit: 0` on `sync` (so retries do not compound) and `limit: 2` with backoff on the short `report`
-  and `prune-refs` steps.
+  `*.lock` and retry; otherwise repo jobs drop to at most 3, then 1 with a 60 s pause. No retry after a timeout.
 - **Timeout**: the agent applies `syncTimeout` (default 20 h repo, 6 h git) to the fetch with TERM, then KILL after
-  30 s, and removes stale locks (parity `utils.sh:583-627`). Each step has `activeDeadlineSeconds = syncTimeout + 2h`
-  as a backstop (covering gc).
+  30 s, and removes stale locks. Helm configures `activeDeadlineSeconds` separately: 93600 s for repo,
+  28800 s for Git and 21600 s for delete by default.
 
 ### 9.3 GC and schedules
 
@@ -986,7 +977,7 @@ repo / git / git-lfs  ──(pty or stderr)──▶ mirror-agent (sync pod)
    ├─ every 5 s ─ PUT /internal/v1/runs/{runId}/progress ──▶ controller (in-memory latest)
    │                                                           ├─ every 15 s / on phase change ─▶ StorageMirror.status.currentRun.progress
    │                                                           └─ GET /api/v1/mirrors/{name}/status ◀─ Horizon API ◀─ horizon mirror status --watch
-   ├─ every 5 s ─ writes ${ARGO_PROGRESS_FILE} "done/total" ──▶ Argo node .status.progress (Argo UI, GET /v1/workflows/{run})
+   ├─ every 5 s ─ writes ${ARGO_PROGRESS_FILE} "<overallPercent>/100" ──▶ Argo node .status.progress
    ├─ every 30 s ─ stdout line "STORAGE_MIRROR_PROGRESS {json}" ──▶ archived log (post-mortem)
    └─ every 30 s ─ ${root}/.storage-mirror/progress/<dir>.json (readable without the controller)
 ```
@@ -995,21 +986,20 @@ How progress is parsed:
 
 - **repo fetch phase.** `repo` draws its progress bar only when stderr is a TTY, so the agent runs it under a
   pseudo-terminal (`github.com/creack/pty`). It splits on `\r` and parses `Fetching: NN% (done/total) ... | <current
-  project>`. The total also comes from `repo list -p` before the sync starts, so `projectsTotal` is known even if the
-  first progress line is late. Fallback when no line parses for 2 minutes: count project git directories whose
-  `FETCH_HEAD` mtime is after the run started.
+  project>` and the corresponding `Fetching projects` and `Syncing` lines.
 - **git fetch phase.** `git fetch --progress` prints `Receiving objects: NN% (x/y), <bytes>` and `Resolving deltas` to
   stderr even without a TTY. Refs updated are counted from the `   <old>..<new>  <ref>` lines.
 - **lfs.** `git lfs fetch` prints `Downloading LFS objects: NN% (x/y), <bytes>`.
 - **gc and prune-refs.** The agent loops over the projects itself and counts them.
-- **overallPercent** weights the phases: repo is init 2 %, fetch 78 %, prune-refs 2 %, lfs 3 %, gc 15 %; git is fetch
-  85 %, lfs 5 %, gc 10 %. The weights are fixed so the bar never moves backwards.
-- **state** is one of `queued`, `running`, `retrying` (with attempt and reason), `succeeded`, `failed` or `cancelled`.
-  A report with `state` other than `running` is written to the CR at once.
+- **overallPercent** weights the phases: repo is init 2 %, fetch 78 %, prune-refs 2 %, LFS 3 %, GC 15 %;
+  Git is init 2 %, fetch 83 %, LFS 5 %, GC 10 %. Overall progress never decreases.
+- **state** is one of `running`, `retrying`, `succeeded`, `failed` or `cancelled`.
 
 If the agent cannot reach the controller (NetworkPolicy, restart), it keeps working. Progress is still in Argo, the logs
-and the disk snapshot. The controller marks `currentRun.progress.stale=true` after 60 s without a report and reads
-Argo's `N/M` progress instead.
+and the disk snapshot. The controller marks an agent report stale after 60 s. When no in-memory report exists,
+Argo's `N/M` progress is a fallback marked `stale`, without an agent `updatedAt` timestamp. A `Syncing` phase
+alone does not establish that the agent has started. The cancellation test waits for the matching request ID
+and the first timestamped `running` report before cancelling.
 
 ---
 
@@ -1128,32 +1118,22 @@ Bucket CR details:
   disable and leave its PV `Released`, which then needs manual `claimRef` surgery. Namespace-wide PVC create in
   `jenkins` is the accepted cost; the controller never creates any other name.
 
-- **REST API:** the same scheme as storage-gcs. TLS on `:8443` with a chart-generated CA. Per-caller tokens in Secret
+- **REST API:** TLS on `:8443` with a CA generated and reused by the controller. Per-caller tokens in Secret
   `storage-mirror-module-api-token` (`horizon-api` copied to `horizon-api`, `storage-mirror-agent` copied to
   `workflows`, `default` kept in `horizon`). Routes are allow-listed per caller. Invalid token configuration fails
   closed.
 - **Agent token scope:** a run may report only for its own `runId`, which must be a live Workflow in
   `{prefix}workflows` with label `horizon-sdv.io/module: storage-mirror` and a matching mirror label. The controller
   checks this against its informer cache.
-- **User authorisation:** Keycloak JWT at the Horizon API, and an optional admin role for mutations (section 7.3, Q1).
+- **User authorisation:** Keycloak JWT and `platform.view` at Horizon API, plus the configured mirror realm role
+  for mutations (section 7.3, Q1).
   `purge` and volume destroy need the confirm parameter, and volume destroy also needs `allowDestroy` in Git.
-- **Admission (`ValidatingAdmissionPolicy`, as in storage-gcs):**
-  1. Pods in `{prefix}workflows` that mount claim `storage-mirror-rw` must use `serviceAccountName ==
-     'storage-mirror-sync'` and carry label `horizon-sdv.io/storage-mirror-writer: "true"`. This keeps arbitrary build
-     workflows on the RO claim.
-  2. `StorageMirrorConfig` must be named `default`.
-  3. On `StorageMirror` in `horizon`: `spec.git.url` must start with `https://`, and `spec.directory` must not contain
-     `/` or `..`.
-  4. Pods in `{prefix}workflows` with `serviceAccountName == 'storage-mirror-sync'` may mount only Secrets named
-     `storage-mirror-git-*` and the API CA Secret. The credentials Secret name is a workflow parameter, so this is what
-     stops a run posted directly to the webhook from mounting another Secret. The templates pick the credentials step
-     on a boolean parameter `useGitCredentials` that the controller sets, not on the Secret name.
-- **Direct webhook posts (accepted risk, decided 2026-12-04).** The Sensors listen on the shared, unauthenticated
-  webhook EventSource. Pods that NetworkPolicy lets reach it (`{prefix}argo-events`, `{prefix}horizon-api`, the
-  controller; every pod when NetworkPolicies are off) can start the storage-mirror templates, including a purge,
-  without the admin role. A Sensor filter cannot check a secret at runtime, and a module-owned EventSource with
-  `authSecret` would be a new platform pattern, so the first release accepts and documents this. Follow-up: the
-  controller creates the Workflows itself and the Sensors go.
+- **Admission:** CRD schemas and CEL validate the singleton name, mirror URLs and directories. The two Pod
+  admission policies in `{prefix}workflows` restrict the read-write claim to the `storage-mirror-sync`
+  service account and constrain its Secret volume mounts (as-built LLD section 11.4).
+- **Shared webhook (2372-5).** The 4 December design recorded the shared EventSource as a known risk.
+  The handover still requests formal review of that decision. The Horizon API role checks do not constitute
+  sign-off for the separate event path. See [LLD section 18](TAA-1593-storage-mirror-LLD-as-built.md#18-acceptance-criteria).
 - **Sync agent hardening.** `repo` and `git` children do not inherit `SM_CONTROLLER_*` (controller token, URL, CA path)
   and may use only `https` (`GIT_ALLOW_PROTOCOL`; repo mirrors also `file`, which the `repo` launcher needs for its
   local `clone.bundle`). Manifest URLs must start with `https://`, like git URLs. The agent trusts only the module CA
@@ -1205,8 +1185,8 @@ under directory `X` is used in Jenkins with `AOSP_MIRROR_DIR_NAME=X`.
   when the catalog `status` read from `metadata.yaml` on the RO mount is not `ready`. The second check needs no API
   call.
 - `gitops/modules/workloads-android/templates/application-workloads-android.yaml` passes
-  `aospMirror.enabled: {{ index .Values.softFeaturesEnabled "storage-mirror" | default false }}` to both
-  `aaos_builder/helm` sources. The catalog entry gains `softDependencies: [storage-mirror]`.
+  `aospMirror.enabled: {{ index .Values.softFeaturesEnabled "storage-mirror" | default false }}` to the
+  standard `aaos-builder` chart. The ABFS variant does not mount the mirror (section 4.3).
 - A `--dissociate` option (copying objects instead of alternates) is left to a follow-up. It would decouple the build
   pods from the mirror but costs disk and time.
 
@@ -1214,11 +1194,14 @@ under directory `X` is used in Jenkins with `AOSP_MIRROR_DIR_NAME=X`.
 
 ## 15. Test strategy
 
+This table describes intended coverage. See the [as-built test record](TAA-1593-storage-mirror-LLD-as-built.md#16-test-coverage)
+for actual results, earlier SBX evidence and outstanding environment checks.
+
 | Level | What | Where |
 |---|---|---|
 | Unit (Go) | CRD defaulting and CEL (immutability, no shrink, capacity steps); catalog round-trip (Jenkins-written `metadata.yaml` fixtures read and rewritten byte-compatible, unknown keys kept, string types kept); dispatch body and de-duplication; Workflow-to-mirror mapping; schedule tick and missed-run handling; finalizer paths (Retain, Delete, controller absent) | `storage-mirror-module-app/internal/...` with `envtest`, following `storage-gcs-module-app` |
 | Unit (agent) | Progress parsers against **recorded** `repo sync` pty output, `git fetch --progress` and `git lfs fetch` stderr (golden files); retry policy (lock error, then 3, then 1, no retry on timeout) with a fake `repo`; TERM handling and lock cleanup | `cmd/mirror-agent`, `internal/progress` |
-| Horizon API | Proxy, gating on module enabled (`404`), token file and CA handling, role check, OpenAPI paths | `horizon-api-app/internal/api/mirrors_test.go` (pattern `artifacts_test.go`) |
+| Horizon API | Proxy, module enablement (`404`), token file and CA handling, client and realm roles, audit of allowed and denied writes, OpenAPI | `horizon-api-app/internal/api/mirrors_test.go`, `shared/horizonauth/verifier_test.go` |
 | CLI | Command wiring, `--json`, `--watch` rendering (TTY and non-TTY), delete confirmation | `tools/horizon/cmd/mirror/*_test.go` |
 | Helm | `helm template` and lint for the module and `aaos_builder` with `aospMirror.enabled` true and false; `.agents/plugins/horizon-dev/skills/horizon-create-module/scripts/lint-values.yaml`; check that the sensor parameter indexes are unchanged for existing parameters | CI |
 | Kind e2e | In-cluster NFS server instead of Filestore (controller env `TEST_NFS_SERVER`, never set by the chart); Gitea over HTTPS with a 3-project manifest and an LFS repository; create, sync, batch (semaphore), mutex, cancel, controller restart mid-sync, Retain delete and import, purge, `flock` on NFS, CEL and admission | `tools/storage-mirror-e2e/run.sh` (README there) |
@@ -1259,7 +1242,7 @@ Order: S1 → (S2, S4, S13 in parallel) → S3 → S5 → S6 → (S7 → S8), S9
 
 | # | Assumption |
 |---|---|
-| A1 | KCC 1.156 serves `FilestoreInstance` (`filestore.cnrm.cloud.google.com/v1beta1`) with `tier: ZONAL` and in-place `capacityGb` updates. The IP is read from the resource status (exact field to confirm against the installed CRD in S2). |
+| A1 | KCC serves zonal `FilestoreInstance` (`filestore.cnrm.cloud.google.com/v1beta1`). The controller reads the IP from `status.observedState.networks`, `status.networks` or `spec.networks`. Earlier SBX QA confirmed provisioning, not in-place resize. |
 | A2 | The Filestore CSI driver supports static PVs with `volumeHandle: modeInstance/<zone>/<instance>/<share>` and several PVs pointing at one share. |
 | A3 | Argo Workflows (`chartVersions.argo_workflows`) supports `ARGO_PROGRESS_FILE`, semaphores from a ConfigMap and mutexes (mutexes are already used in `cloud-workstations-module/argo-workflows/templates/images/workflowtemplates.yaml:41-43`). Schema verified against the v3.7.10 full CRDs (envtest, strict validation); runtime behaviour is covered by the kind harness, not yet run. |
 | A4 | Argo CD honours `argocd.argoproj.io/sync-options: Delete=false` on CRDs when the parent Application is deleted with the resources finalizer. |
@@ -1269,14 +1252,14 @@ Order: S1 → (S2, S4, S13 in parallel) → S3 → S5 → S6 → (S7 → S8), S9
 | A8 | Config Connector stays at `roles/editor` + `roles/iam.serviceAccountTokenCreator` (user decision). All IAM, for both modules, stays in Terraform. |
 | A9 | Resource defaults for repo sync copy Jenkins (98 CPU / 180000 Mi). Operators can lower them in `StorageMirrorConfig.spec.resources`. |
 | A10 | Every run enters through Argo Events (user decision). The webhook gives no Workflow name back, so the API returns a `requestId` and the run ID shows up in status a moment later. |
-| A11 | Argo Workflows honours `spec.workflowMetadata.labelsFrom` expressions from a WorkflowTemplate referenced by `workflowTemplateRef`, so module labels exist on portal-submitted runs too. The Sensors set the same labels as a second source. Schema verified (envtest); runtime check in the kind harness (`create-repo`). |
+| A11 | Argo Workflows honours `spec.workflowMetadata.labelsFrom` on a WorkflowTemplate referenced by `workflowTemplateRef`. Schema verified with envtest; kind checks the mirror and request ID labels in `create-repo`. |
 
 ### Open questions (non-blocking; default in bold)
 
 | # | Question | Options | Default |
 |---|---|---|---|
-| Q1 | (closed) Who may run mutating mirror operations? | n/a | **Realm role `horizon-storage-mirror-admin`, provisioned by `keycloak-post-horizon-api` for `administrators` and `realm_admin`, enforced by default; `mirrorAdminRole: ""` opts out** |
-| Q2 | Default manifest URL: `platform/manifest` (job default) or `mirror/manifest` (folder help, full AOSP mirror)? | either | **`platform/manifest` + `android-16.0.0_r3` (job parity, ~1.9 TiB); follows the job default, `android-17.0.0_r1` since #193** |
+| Q1 | Who may mutate mirrors through Horizon API? | n/a | `platform.view` plus the `horizon-storage-mirror-admin` realm role by default. See section 7.3. |
+| Q2 | Default manifest URL: `platform/manifest` (job default) or `mirror/manifest` (full AOSP mirror)? | either | `platform/manifest` + `android-17.0.0_r1`, aligned with the Android build by `fa63685`. |
 | Q3 | Should sub-environments mount the main volume read-only? | no / RO PV per sub-environment | **No in v1; the design allows adding `consumers.extra[]` later** |
 | Q4 | Developer Portal mirror page? | none / module overview with links / full page | **Overview HTML with CLI and API usage; portal page is a follow-up** |
 | Q5 | (closed) Where do the project buckets live? | n/a | **storage-gcs module via Config Connector (`abandon` + `Delete=false`); on a fresh install they exist only once storage-gcs is enabled (section 12.2 lists the consumers)** |
@@ -1298,9 +1281,9 @@ No question blocks the design.
 | Catalog | CRs only / new file / **`metadata.yaml` kept + CRs** | Both; mirror workflows write the file (flock), the controller keeps a snapshot | Layout kept for Jenkins and humans; CRs give the K8s and API view; import possible |
 | Who runs git | controller pod / Kubernetes Jobs / **Argo WorkflowTemplates** | Argo | Acceptance criterion; logs archived and visible through the existing Horizon workflow API |
 | How runs are started | **Argo Events webhook → Sensor → Workflow for every trigger** / controller creates `Workflow` directly | Argo Events | User decision and acceptance criterion: same sensor-submit pattern as other modules; the controller keeps state correct by watching module-labelled Workflows |
-| Template exposure | **`expose: "true"` on create, sync, delete** / not exposed | Exposed | Acceptance criterion; safe because concurrency lives in Argo and the watcher adopts portal-submitted runs |
+| Template exposure | Generic catalog submission / **internal templates** | Internal | Users manage mirrors through the dedicated proxy. The controller does not adopt Workflows without a matching CR. |
 | Schedules | Jenkins cron / Argo CronWorkflow per schedule / **controller cron from `StorageMirrorConfig`** | Controller | Schedules in a CRD (acceptance criterion), skips running mirrors ("Forbid"), same dispatch path as the API |
-| Concurrency | global lock only (Jenkins) / controller queue / **Argo semaphore + per-mirror mutex** | Argo | Holds for every entry path, including portal submits; parity default `1` |
+| Concurrency | global lock only (Jenkins) / controller queue / **Argo semaphore + per-mirror mutex** | Argo | Shared across API and scheduled runs; default `1` |
 | GitOps-declared mirrors | **none in v1** / Helm-rendered CRs with `Delete=false` | None | Argo-tracked CRs with a finalizer would hang module disable |
 | Progress transport | parse logs in the controller / Argo progress `N/M` only / **agent push to controller + Argo progress + log line + disk snapshot** | Push plus fallbacks | Structured fields (projects, refs, percent, state), low latency, survives a controller outage |
 | repo progress source | `repo sync --verbose` text / **pty-parsed progress bar** + `FETCH_HEAD` fallback | pty | `repo` hides the bar without a TTY; verbose output gives no totals |
@@ -1319,7 +1302,8 @@ No question blocks the design.
 
 ## 19. Decision notes
 
-Dated notes; earlier sections keep their original text and point here.
+Dated decisions explain deviations from the original proposal. See the
+[acceptance matrix](TAA-1593-storage-mirror-LLD-as-built.md#18-acceptance-criteria) for outstanding approvals.
 
 - **2026-11-27, TAA-2207 (gc in the Jenkins Sync Mirror job): default off, Jenkins only.** The user decided that the
   Jenkins job gets a `RUN_GARBAGE_COLLECTOR` boolean parameter, default false, so `git gc --aggressive --prune=all` no
