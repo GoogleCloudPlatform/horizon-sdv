@@ -162,7 +162,7 @@ spec:
   - to:
     - namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: module-manager
+          kubernetes.io/metadata.name: {{ .Values.config.namespacePrefix }}module-manager
     ports:
     - protocol: TCP
       port: 8082

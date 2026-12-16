@@ -57,6 +57,7 @@ def buildTfvarsMap(params, env) {
         host_disable_public_ip_addresses: params.HOST_DISABLE_PUBLIC_IP_ADDRESSES?.toBoolean(),
         host_disable_ssh: params.HOST_DISABLE_SSH?.toBoolean(),
         host_enable_nested_virtualization: params.HOST_ENABLE_NESTED_VIRTUALIZATION?.toBoolean(),
+        host_enable_gpu: params.HOST_ENABLE_GPU?.toBoolean(),
 
         pd_required: params.PD_REQUIRED?.toBoolean(),
         pd_mount_path: params.PD_MOUNT_PATH?.trim() ? params.PD_MOUNT_PATH.trim() : null,

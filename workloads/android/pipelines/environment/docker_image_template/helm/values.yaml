@@ -47,6 +47,8 @@ spec:
   cloudProject: sdva-2108202401
   cloudRegion: europe-west1
   cloudZone: europe-west1-d
+  # gcloud for the image-delete step. Pinned tag
+  cloudSdkImage: gcr.io/google.com/cloudsdktool/cloud-sdk:461.0.0
   # Docker image path under the artifact registry.
   dockerArtifactPathName: horizon-sdv/aaos-builder
   # When true, do not push built images.

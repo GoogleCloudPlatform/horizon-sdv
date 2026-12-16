@@ -59,6 +59,7 @@ variable "sdv_cloud_ws_configs" {
     host_disable_public_ip_addresses  = optional(bool, true)
     host_disable_ssh                  = optional(bool, true)
     host_enable_nested_virtualization = optional(bool, false) # enable for emulators
+    host_enable_gpu                   = optional(bool, false) # one NVIDIA T4, N1 machine types only
 
     pd_required        = optional(bool, false) # PD values are only set if this is true
     pd_mount_path      = optional(string, "/home")
@@ -87,6 +88,15 @@ variable "sdv_cloud_ws_configs" {
 
     ws_admin_iam_members = optional(list(string), [])
   }))
+
+  #------GPU validations------
+  validation {
+    condition = alltrue([
+      for config_name, config in var.sdv_cloud_ws_configs :
+      !config.host_enable_gpu || startswith(config.host_machine_type, "n1-")
+    ])
+    error_message = "An NVIDIA T4 GPU needs an N1 host machine type, for example n1-standard-8."
+  }
 
   #------PD validations------
   validation {

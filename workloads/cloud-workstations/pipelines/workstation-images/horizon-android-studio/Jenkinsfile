@@ -14,9 +14,9 @@
 
 // Description:
 // This pipeline builds the Horizon Android Studio image for GCP Cloud Workstations.
-// Thin child of horizon-gnome (BASE_IMAGE): adds Android Studio, the Android SDK/emulator,
-// and Android-specific desktop integration on top of the inherited GNOME desktop,
-// gnome-remote-desktop (RDP), Guacamole (DinD), Chrome, Gemini CLI/ADK, and gemini-mcp-agent.
+// Thin child of horizon-desktop (BASE_IMAGE): adds Android Studio, the Android SDK/emulator,
+// and Android-specific desktop integration on top of the inherited Selkies desktop,
+// Chrome, Gemini CLI/ADK, and gemini-mcp-agent.
 // Pipeline uses Buildkit to avoid docker in docker privilege issues.
 //
 // References:
@@ -34,7 +34,7 @@ pipeline {
     REGISTRY="${env.CLOUD_REGION}-docker.pkg.dev"
     DESTINATION="${REGISTRY}/${env.CLOUD_PROJECT}/${env.CLOUD_WS_HORIZON_ANDROID_STUDIO_IMAGE_NAME}"
     PUSH="${NO_PUSH == "true" ? "false" : "true"}"
-    // BASE_IMAGE comes from job parameter (default: published horizon-gnome:latest).
+    // BASE_IMAGE comes from job parameter (default: published horizon-desktop:latest).
 
     def kubernetesPodTemplate = """
       apiVersion: v1

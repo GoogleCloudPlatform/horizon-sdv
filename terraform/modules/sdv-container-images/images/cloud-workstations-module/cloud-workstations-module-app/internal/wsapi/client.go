@@ -25,6 +25,8 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
+
+	wsv1alpha1 "cloud-workstations-module/api/v1alpha1"
 )
 
 // API is the Cloud Workstations surface used by the controller.
@@ -32,6 +34,7 @@ import (
 type API interface {
 	GetConfig(ctx context.Context, name string) (*pb.WorkstationConfig, error)
 	PatchConfigPosture(ctx context.Context, name, etag string, posture Posture) error
+	PatchConfigAccelerators(ctx context.Context, name, etag string, accelerators []wsv1alpha1.AcceleratorConfig) error
 	GetIamPolicy(ctx context.Context, resource string) (*iampb.Policy, error)
 	SetIamPolicy(ctx context.Context, resource string, policy *iampb.Policy) (*iampb.Policy, error)
 }
@@ -85,6 +88,16 @@ func (c *Client) GetConfig(ctx context.Context, name string) (*pb.WorkstationCon
 // The caller reads the config back on a later reconcile.
 func (c *Client) PatchConfigPosture(ctx context.Context, name, etag string, posture Posture) error {
 	req, err := BuildPostureUpdate(name, etag, posture)
+	if err != nil {
+		return err
+	}
+	_, err = c.raw.UpdateWorkstationConfig(ctx, req)
+	return err
+}
+
+// PatchConfigAccelerators sends an accelerators-only update and does not wait for the operation.
+func (c *Client) PatchConfigAccelerators(ctx context.Context, name, etag string, accelerators []wsv1alpha1.AcceleratorConfig) error {
+	req, err := BuildAcceleratorUpdate(name, etag, accelerators)
 	if err != nil {
 		return err
 	}

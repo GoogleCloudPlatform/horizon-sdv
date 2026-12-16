@@ -14,32 +14,47 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
+# Built with images/ as the context, so paths are relative to it.
 # CLI sources are staged into ./cli (terraform local_file, or copy tools/horizon/*.{go,mod,sum}).
 ARG GO_VERSION
 FROM golang:${GO_VERSION}-alpine AS cli
 WORKDIR /src
-COPY cli/ ./
+COPY horizon-dev-portal/horizon-dev-portal/cli/ ./
 ARG HORIZON_CLI_VERSION=dev
 ARG HORIZON_CLI_COMMIT=unknown
 ENV HORIZON_CLI_COMMIT=$HORIZON_CLI_COMMIT
+# RUN_TESTS=false skips every suite in this image. -p 2 caps package parallelism under build load.
+ARG RUN_TESTS=true
+RUN if [ "$RUN_TESTS" = "true" ]; then CGO_ENABLED=0 go test -p 2 ./...; fi
 RUN go run mkdist.go /out "$HORIZON_CLI_VERSION"
 
 FROM node:22-alpine AS frontend
 ENV HUSKY=0
 WORKDIR /app
-COPY package.json package-lock.json* .npmrc* ./
+COPY horizon-dev-portal/horizon-dev-portal/package.json horizon-dev-portal/horizon-dev-portal/package-lock.json* horizon-dev-portal/horizon-dev-portal/.npmrc* ./
 RUN npm ci
-COPY . .
 # bundle-docs.mjs copies horizon-sdv/docs and release-notes.md into the SPA.
 # The image context has no repo checkout; Terraform stages that tree at doc-src/.
+COPY horizon-dev-portal/horizon-dev-portal/ ./
+# RUN_TESTS=false skips the suite: docker build --build-arg RUN_TESTS=false .
+# VITEST_MAX_WORKERS caps the pool. Uncapped workers time out under build load.
+ARG RUN_TESTS=true
+ARG VITEST_MAX_WORKERS=2
+RUN if [ "$RUN_TESTS" = "true" ]; then npm run test -- --maxWorkers="${VITEST_MAX_WORKERS}"; fi
 RUN npm run build
 
 FROM golang:${GO_VERSION}-alpine AS backend
-WORKDIR /src
-COPY proxy/go.mod proxy/go.sum* ./
+# The working directory mirrors the repo layout so go.mod's replace ../../../shared/horizonauth resolves.
+WORKDIR /src/horizon-dev-portal/horizon-dev-portal/proxy
+COPY shared/horizonauth/ /src/shared/horizonauth/
+COPY horizon-dev-portal/horizon-dev-portal/proxy/go.mod horizon-dev-portal/horizon-dev-portal/proxy/go.sum* ./
 RUN go mod download
-COPY proxy/*.go ./
-# The proxy embeds spa. Replace the committed test fixture with the Vite build.
+COPY horizon-dev-portal/horizon-dev-portal/proxy/ ./
+# Test against the committed spa fixture.
+ARG RUN_TESTS=true
+RUN if [ "$RUN_TESTS" = "true" ]; then CGO_ENABLED=0 go test -p 2 ./...; fi
+# The proxy embeds spa. COPY merges into an existing folder, so drop the fixture before adding the Vite build.
+RUN rm -rf ./spa
 COPY --from=frontend /app/dist ./spa
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /horizon-dev-portal .
 

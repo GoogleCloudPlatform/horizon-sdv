@@ -91,11 +91,10 @@ p, role:admin, gpgkeys, delete, *, allow
 p, role:admin, exec, create, */*, allow
 g, role:admin, role:readonly
 g, administrators, role:admin
-g, viewers, role:readonly
 POLICY_END
 
 POLICY_CSV_JSON=$(echo "$POLICY_CSV" | jq -Rs .)
 
-kubectl -n ${NAMESPACE_PREFIX}argocd patch configmap argocd-rbac-cm --patch="{\"data\": {\"policy.csv\": $POLICY_CSV_JSON, \"scopes\": \"[roles]\"}}"
+kubectl -n ${NAMESPACE_PREFIX}argocd patch configmap argocd-rbac-cm --patch="{\"data\": {\"policy.csv\": $POLICY_CSV_JSON, \"policy.default\": \"\", \"scopes\": \"[roles]\"}}"
 
 kubectl rollout restart deployment/${NAMESPACE_PREFIX}argocd-server -n ${NAMESPACE_PREFIX}argocd

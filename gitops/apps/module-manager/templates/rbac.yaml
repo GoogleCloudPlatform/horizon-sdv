@@ -13,6 +13,7 @@
 # limitations under the License.
 #
 # Module Manager: Role in its namespace (ModuleManagerState, ModuleCatalog) and Role in argocd (Applications, platform drain gate).
+# Every environment runs its own Module Manager, so the cluster-scoped objects carry config.namespacePrefix.
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -80,7 +81,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: module-manager-cnrm-computeinstancetemplates
+  name: {{ .Values.config.namespacePrefix }}module-manager-cnrm-computeinstancetemplates
   labels:
     app.kubernetes.io/name: module-manager
 rules:
@@ -91,13 +92,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: module-manager-cnrm-computeinstancetemplates
+  name: {{ .Values.config.namespacePrefix }}module-manager-cnrm-computeinstancetemplates
   labels:
     app.kubernetes.io/name: module-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: module-manager-cnrm-computeinstancetemplates
+  name: {{ .Values.config.namespacePrefix }}module-manager-cnrm-computeinstancetemplates
 subjects:
   - kind: ServiceAccount
     name: module-manager
@@ -108,7 +109,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: module-manager-cnrm-configconnectorcontext
+  name: {{ .Values.config.namespacePrefix }}module-manager-cnrm-configconnectorcontext
   labels:
     app.kubernetes.io/name: module-manager
 rules:
@@ -119,13 +120,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: module-manager-cnrm-configconnectorcontext
+  name: {{ .Values.config.namespacePrefix }}module-manager-cnrm-configconnectorcontext
   labels:
     app.kubernetes.io/name: module-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: module-manager-cnrm-configconnectorcontext
+  name: {{ .Values.config.namespacePrefix }}module-manager-cnrm-configconnectorcontext
 subjects:
   - kind: ServiceAccount
     name: module-manager
@@ -138,7 +139,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: module-manager-horizon-workstations
+  name: {{ .Values.config.namespacePrefix }}module-manager-horizon-workstations
   labels:
     app.kubernetes.io/name: module-manager
 rules:
@@ -156,13 +157,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: module-manager-horizon-workstations
+  name: {{ .Values.config.namespacePrefix }}module-manager-horizon-workstations
   labels:
     app.kubernetes.io/name: module-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: module-manager-horizon-workstations
+  name: {{ .Values.config.namespacePrefix }}module-manager-horizon-workstations
 subjects:
   - kind: ServiceAccount
     name: module-manager
@@ -178,7 +179,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: module-manager-mtk-connect
+  name: {{ .Values.config.namespacePrefix }}module-manager-mtk-connect
   labels:
     app.kubernetes.io/name: module-manager
 rules:
@@ -192,13 +193,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: module-manager-mtk-connect
+  name: {{ .Values.config.namespacePrefix }}module-manager-mtk-connect
   labels:
     app.kubernetes.io/name: module-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: module-manager-mtk-connect
+  name: {{ .Values.config.namespacePrefix }}module-manager-mtk-connect
 subjects:
   - kind: ServiceAccount
     name: module-manager
@@ -212,7 +213,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: module-manager-kcc-drain
+  name: {{ .Values.config.namespacePrefix }}module-manager-kcc-drain
   labels:
     app.kubernetes.io/name: module-manager
 rules:
@@ -223,13 +224,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: module-manager-kcc-drain
+  name: {{ .Values.config.namespacePrefix }}module-manager-kcc-drain
   labels:
     app.kubernetes.io/name: module-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: module-manager-kcc-drain
+  name: {{ .Values.config.namespacePrefix }}module-manager-kcc-drain
 subjects:
   - kind: ServiceAccount
     name: module-manager
@@ -239,7 +240,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: module-manager-soft-features
+  name: {{ .Values.config.namespacePrefix }}module-manager-soft-features
   labels:
     app.kubernetes.io/name: module-manager
 rules:
@@ -253,13 +254,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: module-manager-soft-features
+  name: {{ .Values.config.namespacePrefix }}module-manager-soft-features
   labels:
     app.kubernetes.io/name: module-manager
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: module-manager-soft-features
+  name: {{ .Values.config.namespacePrefix }}module-manager-soft-features
 subjects:
   - kind: ServiceAccount
     name: module-manager

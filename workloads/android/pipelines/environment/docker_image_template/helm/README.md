@@ -14,8 +14,8 @@ limitations under the License. -->
 
 # AAOS Builder Image Helm Chart
 
-This chart installs the AAOS builder image WorkflowTemplate and references the
-shared ClusterWorkflowTemplate (`common-docker-image-build`), Run with `argo submit --from workflowtemplate/aaos-builder-runtime-image -n <namespace>` or via Argo CD.
+This chart installs the AAOS builder image WorkflowTemplates and references the
+shared ClusterWorkflowTemplate (`common-docker-image-build`). `aaos-builder-runtime-image` builds the image. `aaos-builder-runtime-image-delete` deletes one tag of that image. Run with `argo submit --from workflowtemplate/aaos-builder-runtime-image -n <namespace>` or via Argo CD.
 
 **Pipeline repo (non-local):** Git clone options are **`spec.pipelineRepoUrl`**, **`spec.pipelineRepoRevision`**, and **`scm.authMethod`** / **`spec.pipelineRepoSecret`**. **userpass** and **app** (remote) both use **ClusterWorkflowTemplate** **`prepare-pipeline-git-creds`**, which either copies the static pipeline Secret into **`{{workflow.uid}}-pipeline-git-creds`** (**userpass**) or delegates to **`prepare-github-app-git-creds`** (**app**). Platform GitOps deploys this chart as a **`spec.sources`** entry on **`workloads-android`** (`gitops/modules/workloads-android` via Module Manager). **ClusterWorkflowTemplate** **`common-docker-image-build`** comes from Module Manager module **`workloads-common`** when enabled.
 
@@ -27,7 +27,7 @@ shared ClusterWorkflowTemplate (`common-docker-image-build`), Run with `argo sub
 
 - `Chart.yaml`: Helm chart metadata.
 - `values.yaml`: Default values; update this for configuration.
-- `templates/workflow/workflowtemplates.yaml`: Argo WorkflowTemplate wrapper for image builds.
+- `templates/workflow/workflowtemplates.yaml`: Argo WorkflowTemplates for the image build and for deleting one tag.
 - `templates/workflow/_templates.tpl`: Aggregates all split workflow templates.
 - `templates/workflow/_build.tpl`: Build DAG template.
 - `README.md`: This document.
@@ -76,7 +76,11 @@ argo submit --from workflowtemplate/aaos-builder-runtime-image -n workflows   # 
 
 ## Concurrency
 
-This chart sets **`spec.synchronization.mutex`** by default (value **`aaosBuilderRuntimeImageConcurrencyMutexName`**) so only **one** `aaos-builder-runtime-image` build workflow runs at a time. Set `aaosBuilderRuntimeImageConcurrencyMutexName: ""` to disable.
+This chart sets **`spec.synchronization.mutex`** by default (value **`aaosBuilderRuntimeImageConcurrencyMutexName`**) so only **one** `aaos-builder-runtime-image` build or delete workflow runs at a time. Set `aaosBuilderRuntimeImageConcurrencyMutexName: ""` to disable.
+
+## Delete a tag
+
+`aaos-builder-runtime-image-delete` asks for `imageTag` only. Project, region, and `spec.dockerArtifactPathName` come from the chart, the same values the build uses when it pushes `${cloudRegion}-docker.pkg.dev/${cloudProject}/${dockerArtifactPathName}:${imageTag}`. The default tag is `spec.imageTag` (`argowf-latest`).
 
 ## Local repo configuration
 

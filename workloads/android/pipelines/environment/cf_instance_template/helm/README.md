@@ -23,7 +23,7 @@ Deploy through **Module Manager** child Application **`workloads-android`** (`gi
 - `Chart.yaml` — chart metadata
 - `values.yaml` — defaults (cloud, repo, mutex, **identity and access management (IAM)**, builder image)
 - `values-local.yaml` — local `helm template` overrides
-- `templates/workflow/workflowtemplates.yaml` — **x86** and **arm64** WorkflowTemplates + directed acyclic graph (**DAG**) wiring
+- `templates/workflow/workflowtemplates.yaml` — **x86** and **arm64** create and delete WorkflowTemplates + directed acyclic graph (**DAG**) wiring
 - `templates/workflow/sensors.yaml` — Sensors for webhook / workflow-dispatch
 - `templates/workflow/_check-cf-builder-image.tpl` — Artifact Registry tag check (aaos-builder parity)
 - `templates/kcc/*.yaml` — optional **Config Connector (KCC)** context / **role-based access control (RBAC)** / **PreDelete Job** (when KCC publishing is enabled)
@@ -34,8 +34,10 @@ Deploy through **Module Manager** child Application **`workloads-android`** (`gi
 
 | Template | OS / arch | Notes |
 |----------|-------------|--------|
-| `cf-instance-template-x86` | Debian x86_64 | Matches `job.groovy` defaults (no workflow `NETWORK` / `SUBNET`; script defaults apply) |
-| `cf-instance-template-arm64` | Ubuntu ARM64 | Matches `job_arm.groovy`: **`subnet`**, **`region`**, **`zone`** → **`SUBNET`** / **`REGION`** / **`ZONE`**; default **`nic-type=IDPF`** |
+| `cf-instance-template-x86` | Debian x86_64 | Matches `job.groovy` defaults (no workflow `NETWORK` / `SUBNET`; script defaults apply). Create or refresh only. |
+| `cf-instance-template-arm64` | Ubuntu ARM64 | Matches `job_arm.groovy`: **`subnet`**, **`region`**, **`zone`** → **`SUBNET`** / **`REGION`** / **`ZONE`**; default **`nic-type=IDPF`**. Create or refresh only. |
+| `cf-instance-template-x86-delete` | Debian x86_64 | Stage 3 only: deletes the shared instance template for that revision. Own sensor `webhook-cf-instance-template-x86-delete`. |
+| `cf-instance-template-arm64-delete` | Ubuntu ARM64 | Stage 3 only. Form is the revision and instance name. Region and zone come from the ARM64 placement defaults. Own sensor `webhook-cf-instance-template-arm64-delete`. |
 
 **ARM64 Packer IAP / SSH timeouts**
 
@@ -47,7 +49,7 @@ Deploy through **Module Manager** child Application **`workloads-android`** (`gi
   - Re-run **`cf-instance-template-arm64`**.
 - See also [upgrade guide — ARM64 placement](../../../../../../docs/guides/upgrade_guide_4_0_0_to_4_1_0.md#section-2b---arm64-cuttlefish-placement) and **`docs/workloads/android/environment/cf_instance_template.md`**.
 
-Both expose workflow parameters such as **`delete`**, **`forceImageBuild`**, and **Compatibility Test Suite (CTS)** Android URL fields (mapped to **`CTS_ANDROID_*_URL`** for the script). Non-empty URLs bake CTS under **`/opt/android-cts_<ver>/android-cts/`** on the image (see **`cf_host_initialise.sh`**); CTS/CVD test workflows expect that layout at runtime.
+The create templates expose workflow parameters such as **`forceImageBuild`** and **Compatibility Test Suite (CTS)** Android URL fields (mapped to **`CTS_ANDROID_*_URL`** for the script). SSH key refresh is **`cf-instance-template-x86-update-ssh-keys`** or **`cf-instance-template-arm64-update-ssh-keys`** (stage 2). Non-empty URLs bake CTS under **`/opt/android-cts_<ver>/android-cts/`** on the image (see **`cf_host_initialise.sh`**); CTS/CVD test workflows expect that layout at runtime. Deleting a shared instance template is **`cf-instance-template-x86-delete`** or **`cf-instance-template-arm64-delete`** (stage 3). The form asks for **`cuttlefishRevision`** and **`cuttlefishInstanceName`**. Machine type, OS, and the ARM64 region and zone come from the profile defaults so the derived name matches the create template. Bake fields are not parameters on the delete templates.
 
 **Google Cloud Ops Agent** is installed on both profiles during **`cf_host_initialise.sh`** (journald receiver). Rebuild instance templates after changing Ops Agent config. **ARM64** ephemeral CVD/CTS workflows use **Cloud Logging** for live guest logs; **x86** defaults to serial port 2 ([cvd_argo_gce/README.md](../../../tests/cvd_argo_gce/README.md)).
 
@@ -80,7 +82,7 @@ Same pattern as **aaos-builder**: a **`cloud-sdk:slim`** script lists Artifact R
 
 ## Concurrency
 
-- Both WorkflowTemplates use the **same** **`spec.synchronization.mutex.name`** (`cfInstanceTemplateConcurrencyMutexName`) so **x86 and arm64 Cuttlefish runs cannot overlap** (only one workflow at a time across profiles).
+- Every WorkflowTemplate uses the **same** **`spec.synchronization.mutex.name`** (`cfInstanceTemplateConcurrencyMutexName`) so **create and delete runs cannot overlap** (only one workflow at a time across profiles).
 - Set **`cfInstanceTemplateConcurrencyMutexName: ""`** to disable the mutex (not recommended if both profiles are exposed).
 
 ## Config Connector mode
@@ -102,13 +104,13 @@ Pipeline-applied **`ComputeInstanceTemplate`** **custom resources (CRs)** are la
 **Fixed at sync (Helm / GitOps / `horizon-workflow-cloud-env`):**
 
 - **Source control management (SCM)** method, pipeline git secret, repo URL / revision
-- **`spec.defaultRunStage`** when **`delete`** is false
+- **`spec.defaultRunStage`** on the create templates (stage 1). SSH-key templates always run stage 2. Delete templates always run stage 3.
 - **Primary GKE** (`config.region` / `config.zone`): `spec.cloudRegion` / `cloudZone` on the CF chart (Artifact Registry path); run-pod env **`CLOUD_REGION`** / **`CLOUD_ZONE`** from **`horizon-workflow-cloud-env`** (same as aaos-builder).
 - **ARM64 Cuttlefish** (`config.arm64.*` from Terraform `arm64_*`): workflow parameters **`subnet`**, **`region`**, **`zone`** are literal **`Values.arm64`** on the CF Helm source (`application-workloads-android.yaml` passes **`config.arm64`**, not **`config.region`**). ARM64 run pods also read **`ARM64_REGION`** / **`ARM64_ZONE`** from the same ConfigMap; the script sets **`REGION`** / **`ZONE`** from workflow parameters before Packer. Chain: Terraform → **`module-manager.yaml`** → **`MODULE_CONFIG`** → sync **`mod-workloads-android`**. Portal/webhook submits do not override placement (not in `webhookWorkflowParameters`).
 
 **Typical submit / webhook parameters:**
 
-- **`delete`**, **`forceImageBuild`**, and the rest listed in **`webhookWorkflowParameters`** (see `values.yaml`)
+- **`forceImageBuild`** on the create templates, and the rest listed in **`webhookWorkflowParameters`** (see `values.yaml`). Fields marked **`createOnly`** are not mapped on the delete sensors. **`forceImageBuild`** is also omitted from the SSH-key sensors.
 
 ## Local render
 

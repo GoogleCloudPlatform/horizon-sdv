@@ -29,8 +29,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/acn-horizon-sdv/horizon-api/internal/auth"
 	"github.com/acn-horizon-sdv/horizon-api/internal/workflow"
+	"github.com/acn-horizon-sdv/horizonauth"
 )
 
 // MirrorModuleName is the Module Manager catalog name of the Storage Mirror module.
@@ -45,10 +45,14 @@ var mirrorNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 // mirrorRoute is one public Storage Mirror route and its upstream path on the module.
 type mirrorRoute struct {
-	method   string
-	pattern  string
-	upstream func(r *http.Request) string
-	mutating bool
+	method      string
+	pattern     string
+	upstream    func(r *http.Request) string
+	auditAction string // Empty for reads.
+}
+
+func (rt mirrorRoute) mutating() bool {
+	return rt.method != http.MethodGet
 }
 
 func mirrorRoutes() []mirrorRoute {
@@ -57,30 +61,46 @@ func mirrorRoutes() []mirrorRoute {
 	}
 	fixed := func(p string) func(*http.Request) string { return func(*http.Request) string { return p } }
 	return []mirrorRoute{
-		{"GET", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), false},
-		{"POST", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), true},
-		{"GET", "/v1/storage-mirror/mirrors/{name}", name(""), false},
-		{"PATCH", "/v1/storage-mirror/mirrors/{name}", name(""), true},
-		{"DELETE", "/v1/storage-mirror/mirrors/{name}", name(""), true},
-		{"POST", "/v1/storage-mirror/mirrors/{name}/sync", name("/sync"), true},
-		{"POST", "/v1/storage-mirror/mirrors/{name}/sync/cancel", name("/sync/cancel"), true},
-		{"GET", "/v1/storage-mirror/mirrors/{name}/status", name("/status"), false},
-		{"GET", "/v1/storage-mirror/mirrors/{name}/runs", name("/runs"), false},
-		{"POST", "/v1/storage-mirror/syncs", fixed("/api/v1/syncs"), true},
-		{"POST", "/v1/storage-mirror/import", fixed("/api/v1/import"), true},
-		{"GET", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), false},
-		{"DELETE", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), true},
-		{"GET", "/v1/storage-mirror/config", fixed("/api/v1/config"), false},
+		{"GET", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), ""},
+		{"POST", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), "storage-mirror.create"},
+		{"GET", "/v1/storage-mirror/mirrors/{name}", name(""), ""},
+		{"PATCH", "/v1/storage-mirror/mirrors/{name}", name(""), "storage-mirror.update"},
+		{"DELETE", "/v1/storage-mirror/mirrors/{name}", name(""), "storage-mirror.delete"},
+		{"POST", "/v1/storage-mirror/mirrors/{name}/sync", name("/sync"), "storage-mirror.sync"},
+		{"POST", "/v1/storage-mirror/mirrors/{name}/sync/cancel", name("/sync/cancel"), "storage-mirror.cancel"},
+		{"GET", "/v1/storage-mirror/mirrors/{name}/status", name("/status"), ""},
+		{"GET", "/v1/storage-mirror/mirrors/{name}/runs", name("/runs"), ""},
+		{"POST", "/v1/storage-mirror/syncs", fixed("/api/v1/syncs"), "storage-mirror.batchSync"},
+		{"POST", "/v1/storage-mirror/import", fixed("/api/v1/import"), "storage-mirror.import"},
+		{"GET", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), ""},
+		{"DELETE", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), "storage-mirror.destroyVolume"},
+		{"GET", "/v1/storage-mirror/config", fixed("/api/v1/config"), ""},
 	}
 }
 
-func (s *Server) registerMirrorRoutes(mux *http.ServeMux) {
+func (s *Server) registerMirrorRoutes(
+	authed func(string, capability, authedHandler),
+	audited func(string, capability, string, func(*http.Request) string, authedHandler),
+) {
 	for _, rt := range mirrorRoutes() {
-		rt := rt
-		mux.HandleFunc(rt.method+" "+rt.pattern, s.withAuth(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+		pattern := rt.method + " " + rt.pattern
+		handler := func(w http.ResponseWriter, r *http.Request, p *horizonauth.Principal) {
 			s.handleMirrorProxy(w, r, p, rt)
-		}))
+		}
+		if rt.mutating() {
+			// capView is the client-role floor. The proxy checks the separate mirror realm role.
+			audited(pattern, capView, rt.auditAction, mirrorAuditTarget, handler)
+		} else {
+			authed(pattern, capView, handler)
+		}
 	}
+}
+
+func mirrorAuditTarget(r *http.Request) string {
+	if name := r.PathValue("name"); name != "" {
+		return name
+	}
+	return strings.TrimPrefix(r.URL.Path, "/v1/storage-mirror/")
 }
 
 func (s *Server) mirrorModuleEnabled(ctx context.Context) (bool, error) {
@@ -94,7 +114,7 @@ func (s *Server) mirrorModuleEnabled(ctx context.Context) (bool, error) {
 }
 
 // handleMirrorProxy forwards one Storage Mirror call to the module's in-cluster REST API as caller horizon-api.
-func (s *Server) handleMirrorProxy(w http.ResponseWriter, r *http.Request, p *auth.Principal, rt mirrorRoute) {
+func (s *Server) handleMirrorProxy(w http.ResponseWriter, r *http.Request, p *horizonauth.Principal, rt mirrorRoute) {
 	if n := r.PathValue("name"); n != "" && !mirrorNameRe.MatchString(n) {
 		http.Error(w, "invalid mirror name", http.StatusBadRequest)
 		return
@@ -109,7 +129,7 @@ func (s *Server) handleMirrorProxy(w http.ResponseWriter, r *http.Request, p *au
 		http.Error(w, "storage-mirror module is not enabled", http.StatusNotFound)
 		return
 	}
-	if rt.mutating && s.opt.MirrorAdminRole != "" && !p.HasRole(s.opt.MirrorAdminRole) {
+	if rt.mutating() && s.opt.MirrorAdminRole != "" && !p.HasRealmRole(s.opt.MirrorAdminRole) {
 		http.Error(w, "role "+s.opt.MirrorAdminRole+" required", http.StatusForbidden)
 		return
 	}

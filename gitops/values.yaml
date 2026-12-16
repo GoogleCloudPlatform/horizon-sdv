@@ -14,7 +14,16 @@
 
 config:
   name: Horizon SDV
+  # Enable platform NetworkPolicies. Security-boundary policies (allow-module-manager-ingress,
+  # allow-webhook-ingress) remain applied even when this is false.
   enableNetworkPolicies: true
+  # Horizon API and Module Manager role checks. Off: every signed-in user can make every call.
+  # Horizon API always checks the token signature and audience, whatever this is set to.
+  # Overridden by Terraform via root GitOps (sdv_enable_role_checks).
+  roleChecks: true
+  # Create one Keycloak user per Horizon role from the keycloak-default-users-b64 secret.
+  # Overridden by Terraform via root GitOps (sdv_keycloak_create_default_users).
+  keycloakDefaultUsers: false
   isSubEnvironment: false
   namespacePrefix: ""
   projectID: ""
@@ -37,12 +46,9 @@ config:
     # moves an existing site from schema 185 to 186, and all four indexes change
     # version. The site cannot go back to 3.11.1 or to a 3.14.x release build
     # afterwards.
-    # A cluster still storing gerritoperator.google.com/v1beta15 cannot jump
-    # straight to this operator. Step the operator and GerritCluster apiVersion
-    # first, leaving the Gerrit image unchanged, and clear the old version from
-    # each CRD's status.storedVersions between steps:
-    #   v0.1-811-gc554aa3c (c554aa3c427043d223a3e5078af4fdea3db296fc) / v1beta16
-    #   v0.1-832-g9cb5278d (9cb5278d6bece05af9aae4f5f8717b1f096a4d6f) / v1beta17
+    # Keep these pins on the final operator. deploy.sh --apply walks an existing
+    # cluster from v1beta15 through v1beta16 and v1beta17 before Argo CD syncs
+    # this chart, and a new cluster installs v1beta18 directly.
     # See docs/guides/gerrit_3_11_1_to_3_14_2_migration.md.
     gerrit:
       operator:
@@ -76,8 +82,6 @@ config:
     keycloakHttpPathPrefix: "/auth"
     # OAuth public client id (Keycloak client + config.js).
     keycloakClientId: "horizon-dev-portal"
-    # Confidential client for the Go proxy (token exchange to Horizon API); must exist in Keycloak.
-    horizonApiCiClientId: "horizon-api-ci"
     # Optional in-cluster service URLs (empty = defaults from namespace prefix + standard Service names).
     horizonApiInternalBaseUrl: ""
     moduleManagerInternalBaseUrl: ""

@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -45,8 +46,8 @@ configure_asfp_studio() {
   append_unique "${VMOPTIONS}" "-Ddisable.android.first.run=true"
   append_unique "${VMOPTIONS}" "-Ddisable.config.import=true"
   append_unique "${VMOPTIONS}" "-Didea.trust.all.projects=true"
-  # JetBrains launcher often ignores JAVA_TOOL_OPTIONS; without this AWT
-  # picks WLGraphicsEnvironment on the headless Wayland session and fails.
+  # JetBrains launcher often ignores JAVA_TOOL_OPTIONS; pin XToolkit so AWT
+  # never auto-selects its Wayland backend (the desktop session is X11 only).
   append_unique "${VMOPTIONS}" "-Dawt.toolkit.name=XToolkit"
 
   if [[ -f "${IDEA_PROPERTIES}" ]]; then

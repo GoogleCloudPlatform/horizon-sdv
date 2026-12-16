@@ -18,7 +18,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-
 type CliArtifact = {
   os: string;
   arch: string;
@@ -233,6 +232,12 @@ function horizonDocsDevApi(): Plugin {
   };
 }
 
+/**
+ * Path the portal is mounted under on the environment that VITE_DEV_PROXY_TARGET points to,
+ * for example /developer-portal on a deployed platform. Empty for a proxy run locally.
+ */
+const devProxyPathPrefix = (process.env.VITE_DEV_PROXY_PATH_PREFIX || '').replace(/\/+$/, '');
+
 /** Relative base so the same build can be mounted at any HTTP path (set at runtime via config.js `publicPath`). */
 export default defineConfig({
   base: './',
@@ -245,6 +250,7 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_DEV_PROXY_TARGET || 'http://127.0.0.1:7090',
         changeOrigin: true,
+        rewrite: (p) => `${devProxyPathPrefix}${p}`,
         configure: (proxy) => {
           proxy.on('error', (err, _req, res) => {
             const sock = res as ServerResponse;

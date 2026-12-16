@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +15,12 @@
  * limitations under the License.
  */
 
-import { getProtocolFullName, getGuacamoleUrl } from "../constants";
+import {
+  DEFAULT_BACKEND_PROXY_PATH,
+  getBackendUrl,
+  getProtocolFullName,
+  isBrowserProtocol,
+} from "../constants";
 
 (global as any).SVGCircleElement = class SVGCircleElement {
   style = { strokeDashoffset: "" };
@@ -27,14 +33,32 @@ describe("Constants", () => {
     expect(getProtocolFullName("UNKNOWN")).toBe("UNKNOWN");
     window.t = originalT;
   });
-  test("getGuacamoleUrl", () => {
-    expect(getGuacamoleUrl("RDP")).toContain("guacamole");
+  test("getBackendUrl keeps local paths and enforces a trailing slash", () => {
+    expect(getBackendUrl("/selkies/")).toBe("/selkies/");
+    expect(getBackendUrl("/selkies")).toBe("/selkies/");
+  });
+  test("getBackendUrl falls back for missing, unrendered or off-origin values", () => {
+    expect(getBackendUrl()).toBe(DEFAULT_BACKEND_PROXY_PATH);
+    expect(getBackendUrl("")).toBe(DEFAULT_BACKEND_PROXY_PATH);
+    expect(getBackendUrl("${BACKEND_PROXY_PATH}")).toBe(
+      DEFAULT_BACKEND_PROXY_PATH,
+    );
+    expect(getBackendUrl("//evil.example/")).toBe(DEFAULT_BACKEND_PROXY_PATH);
+    expect(getBackendUrl("https://evil.example/")).toBe(
+      DEFAULT_BACKEND_PROXY_PATH,
+    );
+  });
+  test("isBrowserProtocol only accepts HTTP", () => {
+    expect(isBrowserProtocol("HTTP")).toBe(true);
+    expect(isBrowserProtocol("http")).toBe(true);
+    expect(isBrowserProtocol("SSH")).toBe(false);
+    expect(isBrowserProtocol("RDP")).toBe(false);
   });
   test("getProtocolFullName without window.t and unknown proto", () => {
     const originalT = window.t;
     delete (window as any).t;
     expect(getProtocolFullName("UNKNOWN")).toBe("UNKNOWN");
-    expect(getProtocolFullName("RDP")).toBe("RDP");
+    expect(getProtocolFullName("HTTP")).toBe("HTTP");
     window.t = originalT;
   });
 });

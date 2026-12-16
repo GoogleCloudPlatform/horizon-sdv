@@ -478,6 +478,7 @@ The table below summarises the naming conventions used for all sub-environment r
 |-----------------------------------|--------------------------------------|-------------------------------------------|
 | Kubernetes namespace (Jenkins)    | `jenkins`                            | `dev-jenkins`                             |
 | Kubernetes namespace (ArgoCD)     | `argocd`                             | `dev-argocd`                              |
+| Kubernetes namespace (Module Manager) | `module-manager`                 | `dev-module-manager`                      |
 | ArgoCD Application name           | `horizon-sdv`                        | `dev-horizon-sdv`                         |
 | ArgoCD AppProject name            | `horizon-sdv`                        | `dev-horizon-sdv`                         |
 | GCP IAM SA (Jenkins)              | `gke-jenkins-sa`                     | `gke-dev-jenkins-sa`                      |

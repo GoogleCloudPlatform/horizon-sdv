@@ -16,9 +16,7 @@ limitations under the License. -->
 
 These workflows create, inspect, and use a workstation. The configuration must already exist. See [configurations](../config/_README.md).
 
-Run them from the Developer Portal. Any signed-in user can run the admin workflows as well as the user workflows. The Portal does not hide the admin ones.
-
-You may see `horizonSubmittedFrom`. Leave it blank. The Portal already records that the run came from the Developer Portal. If you set it, the only accepted values are `developer-portal`, `api`, and `horizon-cli`.
+Run them from the Developer Portal. With role checks on, the admin workflows need the admin role and the user workflows need the developer role. The Portal lists both and does not let a developer submit the admin ones.
 
 Create, delete, user changes, start, and stop of the same workstation wait for each other. Lookup workflows do not wait. Different workstations do not wait for each other.
 
@@ -28,18 +26,18 @@ A workstation id is 1 to 63 characters: lowercase letters, digits, and `-`, star
 
 ### cws-admin-create-workstation
 
-Creates a workstation from an existing configuration and waits until it is ready. Fails if the configuration is being deleted. The configuration cannot be changed later. Delete the workstation and create it again to use a different configuration.
+Creates a workstation from an existing configuration and waits until it is ready. If the configuration is still being created, the run waits for it first. It fails at once if the configuration does not exist, has failed, or is being deleted, including when its delete starts before the workstation is provisioned; the workstation is then removed. The configuration cannot be changed later. Delete the workstation and create it again to use a different configuration.
 
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
 | `workstationId` | Yes | New workstation id. |
 | `configName` | Yes | Name of an existing configuration. |
 | `displayName` | No | A readable name. Empty means none. |
-| `users` | No | Comma-separated emails or IAM principals who can use it. Empty means nobody. |
+| `users` | No | Comma-separated emails, or `user:`, `group:` or `serviceAccount:` members, who can use it. Empty means nobody. |
 
 ### cws-admin-delete-workstation
 
-Shows the workstation, then deletes it. Set `confirmDelete` to `true`. The form starts at `false`.
+Shows the workstation, then deletes it. Set `confirmDelete` to `true`. It is a dropdown that starts at `false`.
 
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
@@ -49,6 +47,8 @@ Shows the workstation, then deletes it. Set `confirmDelete` to `true`. The form 
 ### cws-admin-get-workstation
 
 Shows one workstation: configuration, name, state, URL, users, and status. It does not change anything.
+
+The state and URL in the first step are the recorded state and can lag a start or stop by a few minutes. The `live-state` step then prints the current state read from the Workstations API. If that read fails, or the workstation has no `status.externalRef` yet, the run fails.
 
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
@@ -75,7 +75,7 @@ If Google Cloud rejects the new list, this run removes only the people it just a
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
 | `workstationId` | Yes | Workstation to change. |
-| `users` | Yes | Comma-separated emails or IAM principals to add. |
+| `users` | Yes | Comma-separated emails, or `user:`, `group:` or `serviceAccount:` members, to add. |
 
 ### cws-admin-remove-workstation-users
 
@@ -86,17 +86,17 @@ If nobody remains, workstation user access granted without an extra condition is
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
 | `workstationId` | Yes | Workstation to change. |
-| `users` | Yes | Comma-separated emails or IAM principals to remove. |
+| `users` | Yes | Comma-separated emails, or `user:`, `group:` or `serviceAccount:` members, to remove. |
 
 ### How to write a user
 
-Use a comma-separated list. A bare email is stored as `user:email`. `user:`, `group:`, and `serviceAccount:` must be followed by an email. `domain:`, `principal://`, and `principalSet://` are also accepted. The same address is kept once. Comparison ignores case.
+Use a comma-separated list. A bare email is stored as `user:email`. `user:`, `group:`, and `serviceAccount:` must be followed by an email. `domain:`, `principal://`, and `principalSet://` are rejected, because they grant a whole domain or principal set. The same address is kept once. Comparison ignores case.
 
 Each person must be a real Google account, group, or service account. An address Google does not know is rejected.
 
 ## User workflows
 
-The Portal does not ask who you are. It hides `submittedBy` and sends your signed-in username (`preferred_username`, otherwise `name`, otherwise `sub`). These workflows only show or start workstations whose user list contains that value. You cannot type a different person in the Portal form.
+The Portal does not ask who you are, and hides `submittedBy`. Horizon API sets it to your username (`preferred_username`) from your verified access token, whether you use the Portal, the CLI or the API directly. These workflows only show or start workstations whose user list contains that value. You cannot name a different person.
 
 The username has to match the user stored on the workstation. A bare email on the workstation is stored as `user:email`. If your sign-in name is that email, it matches.
 
@@ -107,6 +107,8 @@ Lists workstations that include you. It prints the name, configuration, state, a
 ### cws-user-get-workstation
 
 Shows one workstation you are on: name, configuration, state, URL, users, and status. Fails if you are not on it.
+
+The state and URL in the first step are the recorded state and can lag a start or stop by a few minutes. The `live-state` step then prints the current state read from the Workstations API. If that read fails, or the workstation has no `status.externalRef` yet, the run fails.
 
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
@@ -124,7 +126,7 @@ Shows the configuration of a workstation you are on, including the image, machin
 
 Starts a workstation you are on. It waits until the configuration is ready, so the machine does not boot while a configuration change is still applying. Fails if you are not on it, or if the workstation is not ready yet.
 
-The URL printed at the end comes from the recorded state and can lag the real start by a few minutes.
+After the start finishes, the `live-state` step prints the state read from the Workstations API. The URL printed at the end comes from the recorded state and can lag the real start by a few minutes.
 
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|
@@ -134,7 +136,7 @@ The URL printed at the end comes from the recorded state and can lag the real st
 
 Stops a workstation you are on. It does not wait for the configuration to be ready. Fails if you are not on it, or if the workstation is not ready yet.
 
-The state printed at the end can lag the real stop by a few minutes.
+After the stop finishes, the `live-state` step prints the state read from the Workstations API. The state printed at the end comes from the recorded state and can lag the real stop by a few minutes.
 
 | Parameter | Required | What to enter |
 |-----------|----------|----------------|

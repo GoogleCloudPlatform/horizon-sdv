@@ -377,6 +377,7 @@ get_existing_ws_configs_with_ws_admins() {
             host_disable_public_ip_addresses: ($config.host[0]?.gce_instance[0]?.disable_public_ip_addresses),
             host_disable_ssh: ($config.host[0]?.gce_instance[0]?.disable_ssh),
             host_enable_nested_virtualization: ($config.host[0]?.gce_instance[0]?.enable_nested_virtualization),
+            host_enable_gpu: ((($config.host[0]?.gce_instance[0]?.accelerators // []) | length) > 0),
             pd_required: ((($config.persistent_directories // []) | length) > 0),
             pd_mount_path: (($config.persistent_directories // [])[0]?.mount_path // null),
             pd_fs_type: (($config.persistent_directories // [])[0]?.gce_pd[0]?.fs_type // null),

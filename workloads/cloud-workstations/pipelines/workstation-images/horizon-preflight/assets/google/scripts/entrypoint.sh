@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2025-2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -33,7 +34,7 @@ main() {
   /google/scripts/cloud_logging_setup.sh
 
   # Ensure a consistent machine-id across restarts by persisting it in the home directory.
-  # This is required for services like Chrome Remote Desktop and GNOME settings.
+  # This is required for services like D-Bus and desktop settings.
   # shellcheck source=/dev/null
   source /google/scripts/machine_id_setup.sh
 

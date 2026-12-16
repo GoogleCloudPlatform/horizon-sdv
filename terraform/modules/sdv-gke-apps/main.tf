@@ -518,6 +518,8 @@ resource "kubectl_manifest" "argocd_application" {
               isSubEnvironment: ${!each.value.is_main}
               environmentName: "${each.value.env_name}"
               enableNetworkPolicies: ${var.enable_network_policies}
+              roleChecks: ${var.enable_role_checks}
+              keycloakDefaultUsers: ${var.keycloak_create_default_users}
               storageLocation: ${var.gcp_storage_location}
               cloudWorkstations:
                 clusterId: horizon-sdv-ws-cluster
@@ -561,6 +563,7 @@ resource "kubectl_manifest" "argocd_application" {
                 storageMirrorModule: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/storage-mirror-module-app:${var.images["storage-mirror-module-app"].version}
                 storageMirrorSync: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/storage-mirror-sync:${var.images["storage-mirror-sync"].version}
                 horizonApi: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/horizon-api-app:${var.images["horizon-api-app"].version}
+                gerritPluginMirror: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/gerrit-plugin-mirror:${var.images["gerrit-plugin-mirror"].version}
               modules:
                 mtk-connect:
                   containerImage: ${var.gcp_cloud_region}-docker.pkg.dev/${var.gcp_project_id}/${var.gcp_registry_id}/mtk-connect-module-app:${var.images["mtk-connect-module-app"].version}

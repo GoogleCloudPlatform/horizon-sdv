@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -18,8 +19,8 @@ Documentation=https://cloud.google.com/workstations/docs
 # Start early but ensure basic system mounts and networking are ready.
 # Also ensure the nginx.socket is active to queue early incoming connections.
 After=network-online.target local-fs.target nginx.socket
-# Crucially, ensure this finishes before Docker, our user setup, and user logins are allowed
-Before=docker.service systemd-user-sessions.service
+# Crucially, ensure this finishes before our user setup and user logins are allowed
+Before=systemd-user-sessions.service
 
 [Service]
 Type=oneshot

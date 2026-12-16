@@ -88,22 +88,33 @@ passwordSecret:
 
 {{/*
 Sensor skeleton parameters (all empty; defaults come from the WorkflowTemplate).
+Context: dict "root" (chart root), "profile" (workflowProfiles entry).
+createOnly parameters are omitted on deleteOnly profiles.
 */}}
 {{- define "remotive-instance-template.sensorWebhookParameters" -}}
-{{- range .Values.webhookWorkflowParameters }}
+{{- $root := .root -}}
+{{- $profile := .profile -}}
+{{- range $root.Values.webhookWorkflowParameters }}
+{{- if or (not .createOnly) (not $profile.deleteOnly) }}
                     - name: {{ .name | quote }}
                       value: ""
+{{- end }}
 {{- end }}
 {{- end -}}
 
 {{/*
 Sensor trigger mappings: body.<bodyKey> -> spec.arguments.parameters.#(name=="<name>").value
+Context: dict "root" (chart root), "profile" (workflowProfiles entry).
 */}}
 {{- define "remotive-instance-template.sensorWebhookParameterMappings" -}}
-{{- range .Values.webhookWorkflowParameters }}
+{{- $root := .root -}}
+{{- $profile := .profile -}}
+{{- range $root.Values.webhookWorkflowParameters }}
+{{- if or (not .createOnly) (not $profile.deleteOnly) }}
             - src:
                 dependencyName: webhook-dep
                 dataKey: body.{{ .bodyKey }}
               dest: spec.arguments.parameters.#(name=="{{ .name }}").value
+{{- end }}
 {{- end }}
 {{- end -}}

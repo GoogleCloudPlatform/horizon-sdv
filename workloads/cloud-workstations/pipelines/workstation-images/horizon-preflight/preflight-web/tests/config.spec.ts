@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,7 +43,7 @@ describe("Config Module", () => {
     localStorage.clear();
     state.config = {
       ...DEFAULT_CONFIG,
-      connectionTypes: ["RDP", "SSH", "VNC"],
+      connectionTypes: ["HTTP", "SSH"],
     };
     state.simulateSec = 0;
 
@@ -72,14 +73,14 @@ describe("Config Module", () => {
 
   test("loadConfig parses all semantic URL parameters correctly", () => {
     searchSpy.mockReturnValue(
-      "?autoRedirect=false&timeout=150&retryInterval=500&simulateDelay=12&protocol=SSH&lang=es",
+      "?autoRedirect=false&timeout=150&retryInterval=500&simulateDelay=12&protocol=HTTP&lang=es",
     );
     loadConfig();
     expect(state.config.autoRedirect).toBe(false);
     expect(state.config.timeoutMs).toBe(150000);
     expect(state.config.retryIntervalMs).toBe(500);
     expect(state.simulateSec).toBe(12);
-    expect(state.config.connectionId).toBe("SSH");
+    expect(state.config.connectionId).toBe("HTTP");
     expect(state.config.lang).toBe("es");
   });
 
@@ -177,7 +178,7 @@ describe("Config Module", () => {
   });
   test("getCurrentUIValues branches", () => {
     document.body.innerHTML =
-      '<div id="connection-type-list"><button class="border-secondary">RDP</button></div>';
+      '<div id="connection-type-list"><button class="border-secondary">HTTP</button></div>';
     const vals = getCurrentUIValues();
     expect(vals.protocol).toBeDefined();
   });
@@ -273,14 +274,14 @@ describe("Config Module", () => {
   test("getCurrentUIValues branch fallback (199)", () => {
     document.body.innerHTML = `
       <div id="connection-type-list">
-        <button class="border-secondary">RDP</button>
+        <button class="border-secondary">HTTP</button>
       </div>
       <input id="retry-interval" value="50" />
       <input id="timeout-limit" value="50" />
       <input id="simulate-sec" value="50" />
       <input id="retry-enable" type="checkbox" checked />
     `;
-    state.config = { ...state.config, connectionTypes: ["RDP", "SSH"] };
+    state.config = { ...state.config, connectionTypes: ["HTTP", "SSH"] };
     window.t = undefined as any; // force toUpperCase fallback
     getCurrentUIValues();
   });

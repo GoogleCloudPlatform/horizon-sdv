@@ -12,7 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 profiles).
+# Argo WorkflowTemplates for Cuttlefish GCE instance templates (x86_64 and ARM64 create, SSH-key, and delete profiles).
+# deleteOnly profiles (cf-instance-template-*-delete) run stage 3 only. Their form is the revision,
+# the instance name. Machine type, OS, and ARM64 region and zone come from the profile defaults.
+# updateSshOnly profiles (cf-instance-template-*-update-ssh-keys) always run stage 2. They keep the bake
+# parameters because stage 2 republishes the instance template. forceImageBuild stays on the create templates.
 # Exposed in Developer Portal when workloads-android is enabled. Sensors: templates/workflow/sensors.yaml.
 # spec.onExit runs orphan-packer-disk-cleanup in a separate pod so unattached packer-* boot disks are
 # still best-effort deleted when the main run-cf-template pod is killed (eviction, kill -9, etc.).
@@ -34,6 +38,17 @@ metadata:
     horizon-sdv.io/module: workloads-android
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+{{- if $p.deleteOnly }}
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Deletes the shared Cuttlefish instance template."
+{{- else if $p.updateSshOnly }}
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Updates SSH keys on the shared Cuttlefish instance template."
+{{- else }}
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Creates a Cuttlefish instance template."
+{{- end }}
+    horizon-sdv.io/submit-warning: "WARNING Never run parallel with Jenkins Instance Template creation jobs"
 spec:
   entrypoint: main
 {{- if $umbrellaCreds }}
@@ -45,7 +60,7 @@ spec:
 {{- if $root.Values.cfInstanceTemplateConcurrencyMutexName }}
   synchronization:
     mutex:
-      # One mutex for all cf-instance-template profiles (x86 + arm64): only one Cuttlefish publish run at a time.
+      # One mutex for every cf-instance-template profile (create and delete): only one Cuttlefish run at a time.
       name: {{ $root.Values.cfInstanceTemplateConcurrencyMutexName | quote }}
 {{- end }}
   serviceAccountName: {{ include "cf-instance-template.workflowServiceAccountName" $root | quote }}
@@ -70,21 +85,16 @@ spec:
       - name: cuttlefishRevision
         value: "main"
         description: "android-cuttlefish branch or tag (maps to CUTTLEFISH_REVISION)."
+      - name: cuttlefishInstanceName
+        value: ""
+        description: "Template name prefix (empty: derive from revision)."
+{{- if not $p.deleteOnly }}
       - name: cuttlefishUrl
         value: "https://github.com/google/android-cuttlefish.git"
         description: "android-cuttlefish repository URL (must match the operator allowlist prefix)."
       - name: cuttlefishPostCommand
         value: "grep -q rust.toolchain base/cvd/toolchain/rust.MODULE.bazel || printf '\\nrust = use_extension(\\042@rules_rust//rust:extensions.bzl\\042, \\042rust\\042)\\nrust.toolchain(edition = \\0422021\\042, versions = [\\0421.89.0\\042])\\n' >> base/cvd/toolchain/rust.MODULE.bazel"
         description: "Command to run in the android-cuttlefish repository to workaround issues etc, e.g. pin Rust version."
-      - name: cuttlefishInstanceName
-        value: ""
-        description: "Template name prefix (empty: derive from revision)."
-      - name: updateSshAuthorizedKeys
-        value: "false"
-        description: "Set true for stage 2 (refresh template SSH metadata without Packer rebuild)."
-      - name: delete
-        value: "false"
-        description: "When true, run delete stage only (cf_create_instance_template.sh stage 3)."
       - name: machineType
         value: {{ $p.defaults.machineType | quote }}
         description: "GCE machine type (empty to use custom VM fields)."
@@ -147,10 +157,13 @@ spec:
       - name: ctsAndroid14Url
         value: {{ $p.defaults.ctsAndroid14Url | quote }}
         description: "CTS Android 14 zip URL (CTS_ANDROID_14_URL)."
-{{- if $p.exposeNetworkSubnet }}
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
       - name: subnet
         value: {{ $root.Values.arm64.subnetwork | quote }}
         description: "Subnet name (ARM64; GitOps Values.arm64 from Terraform config.arm64)."
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
       - name: region
         value: {{ $root.Values.arm64.region | quote }}
         description: "GCE region for ARM64 (GitOps Values.arm64 from Terraform config.arm64)."
@@ -158,17 +171,23 @@ spec:
         value: {{ $root.Values.arm64.zone | quote }}
         description: "GCE zone for ARM64 (GitOps Values.arm64 from Terraform config.arm64)."
 {{- end }}
+{{- if and (not $p.deleteOnly) (not $p.updateSshOnly) }}
       - name: forceImageBuild
         value: "false"
         description: "When true, always run aaos-builder-runtime-image before CF (aaos-builder parity)."
+{{- end }}
+{{- if not $p.deleteOnly }}
       - name: repoUsername
         value: ""
         description: "Private cuttlefish repo username (optional)."
       - name: repoPassword
         value: ""
         description: "Private cuttlefish repo password (optional)."
+{{- end }}
   templates:
+{{- if and (not $p.deleteOnly) (not $p.updateSshOnly) }}
 {{- include "cf-instance-template.template.check-cf-builder-image" $root | nindent 4 }}
+{{- end }}
 {{- include "cf-instance-template.template.fail-workflow" $root | nindent 4 }}
 {{- if $umbrellaCreds }}
     - name: orphan-packer-disk-exit-dag
@@ -209,6 +228,11 @@ spec:
         workingDir: /workspace
         env:
 {{ include "cf-instance-template.placementCloudEnvVars" (dict "root" $root "useArm64" $p.exposeNetworkSubnet) }}
+{{- if $p.deleteOnly }}
+          # The script checks MACHINE_TYPE before it looks at the command, including orphan-disks.
+          - name: MACHINE_TYPE
+            value: {{ $p.defaults.machineType | quote }}
+{{- else }}
           - name: MACHINE_TYPE
             value: '{{ "{{" }}workflow.parameters.machineType{{ "}}" }}'
           - name: CUSTOM_VM_TYPE
@@ -219,9 +243,12 @@ spec:
             value: '{{ "{{" }}workflow.parameters.customMemory{{ "}}" }}'
           - name: BOOT_DISK_SIZE
             value: '{{ "{{" }}workflow.parameters.bootDiskSize{{ "}}" }}'
-{{- if $p.exposeNetworkSubnet }}
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: SUBNET
             value: '{{ "{{" }}workflow.parameters.subnet{{ "}}" }}'
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: REGION
             value: '{{ "{{" }}workflow.parameters.region{{ "}}" }}'
           - name: ZONE
@@ -257,12 +284,11 @@ spec:
                 - name: horizonSubmittedFrom
                   value: '{{ "{{" }}workflow.parameters.horizonSubmittedFrom{{ "}}" }}'
 {{- end }}
-          # aaos-builder parity: check Artifact Registry tag, then templateRef build-defaults when missing.
-          # When UPDATE_SSH_AUTHORIZED_KEYS=true, run only stage 2 (SSH metadata); skip image check/build.
+{{- if and (not $p.deleteOnly) (not $p.updateSshOnly) }}
+          # Create templates check Artifact Registry, then templateRef build-defaults when the tag is missing
+          # or forceImageBuild is true. SSH-key templates and delete templates skip this.
           - name: check-cf-builder-image
             template: check-cf-builder-image
-            when: >-
-              '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}' != "true"
           - name: build-cf-builder-image
             templateRef:
               name: {{ $root.Values.spec.aaosBuilderImageWorkflowTemplateName | default "aaos-builder-runtime-image" | quote }}
@@ -270,10 +296,15 @@ spec:
             depends: >-
               (check-cf-builder-image.Succeeded || check-cf-builder-image.Skipped)
             when: >-
-              '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}' != "true" &&
               '{{ "{{" }}tasks.check-cf-builder-image.outputs.parameters.shouldBuild{{ "}}" }}' == "true"
+{{- end }}
           - name: run-cf-template
             template: run-cf-template
+{{- if or $p.deleteOnly $p.updateSshOnly }}
+{{- if $umbrellaCreds }}
+            depends: prepare-pipeline-git-creds.Succeeded
+{{- end }}
+{{- else }}
 {{- if $umbrellaCreds }}
             depends: >-
               prepare-pipeline-git-creds.Succeeded &&
@@ -284,20 +315,18 @@ spec:
               (check-cf-builder-image.Succeeded || check-cf-builder-image.Skipped) &&
               (build-cf-builder-image.Succeeded || build-cf-builder-image.Skipped)
 {{- end }}
+{{- end }}
             arguments:
               parameters:
                 - name: cuttlefishRevision
                   value: '{{ "{{" }}workflow.parameters.cuttlefishRevision{{ "}}" }}'
+                - name: cuttlefishInstanceName
+                  value: '{{ "{{" }}workflow.parameters.cuttlefishInstanceName{{ "}}" }}'
+{{- if not $p.deleteOnly }}
                 - name: cuttlefishUrl
                   value: '{{ "{{" }}workflow.parameters.cuttlefishUrl{{ "}}" }}'
                 - name: cuttlefishPostCommand
                   value: '{{ "{{" }}workflow.parameters.cuttlefishPostCommand{{ "}}" }}'
-                - name: cuttlefishInstanceName
-                  value: '{{ "{{" }}workflow.parameters.cuttlefishInstanceName{{ "}}" }}'
-                - name: updateSshAuthorizedKeys
-                  value: '{{ "{{" }}workflow.parameters.updateSshAuthorizedKeys{{ "}}" }}'
-                - name: delete
-                  value: '{{ "{{" }}workflow.parameters.delete{{ "}}" }}'
                 - name: machineType
                   value: '{{ "{{" }}workflow.parameters.machineType{{ "}}" }}'
                 - name: customVmType
@@ -338,18 +367,21 @@ spec:
                   value: '{{ "{{" }}workflow.parameters.ctsAndroid15Url{{ "}}" }}'
                 - name: ctsAndroid14Url
                   value: '{{ "{{" }}workflow.parameters.ctsAndroid14Url{{ "}}" }}'
-{{- if $p.exposeNetworkSubnet }}
+                - name: repoUsername
+                  value: '{{ "{{" }}workflow.parameters.repoUsername{{ "}}" }}'
+                - name: repoPassword
+                  value: '{{ "{{" }}workflow.parameters.repoPassword{{ "}}" }}'
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
                 - name: subnet
                   value: '{{ "{{" }}workflow.parameters.subnet{{ "}}" }}'
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
                 - name: region
                   value: '{{ "{{" }}workflow.parameters.region{{ "}}" }}'
                 - name: zone
                   value: '{{ "{{" }}workflow.parameters.zone{{ "}}" }}'
 {{- end }}
-                - name: repoUsername
-                  value: '{{ "{{" }}workflow.parameters.repoUsername{{ "}}" }}'
-                - name: repoPassword
-                  value: '{{ "{{" }}workflow.parameters.repoPassword{{ "}}" }}'
               artifacts:
                 - name: pipeline-repo
                   path: /workspace
@@ -366,11 +398,10 @@ spec:
       inputs:
         parameters:
           - name: cuttlefishRevision
+          - name: cuttlefishInstanceName
+{{- if not $p.deleteOnly }}
           - name: cuttlefishUrl
           - name: cuttlefishPostCommand
-          - name: cuttlefishInstanceName
-          - name: updateSshAuthorizedKeys
-          - name: delete
           - name: machineType
           - name: customVmType
           - name: customCpu
@@ -391,13 +422,16 @@ spec:
           - name: ctsAndroid16Url
           - name: ctsAndroid15Url
           - name: ctsAndroid14Url
-{{- if $p.exposeNetworkSubnet }}
+          - name: repoUsername
+          - name: repoPassword
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: subnet
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: region
           - name: zone
 {{- end }}
-          - name: repoUsername
-          - name: repoPassword
         # DAG supplies git source under arguments.artifacts; without this block Argo never clones into path.
         artifacts:
           - name: pipeline-repo
@@ -441,14 +475,24 @@ spec:
             value: '{{ "{{" }}inputs.parameters.cuttlefishRevision{{ "}}" }}'
           - name: CUTTLEFISH_REVISION
             value: '{{ "{{" }}inputs.parameters.cuttlefishRevision{{ "}}" }}'
+          - name: CUTTLEFISH_INSTANCE_NAME
+            value: '{{ "{{" }}inputs.parameters.cuttlefishInstanceName{{ "}}" }}'
+{{- if $p.deleteOnly }}
+          # Stage 3 does not bake. These still have to match the create profile: OS_VERSION
+          # selects the -arm64 name suffix, and the script refuses to start without MACHINE_TYPE.
+          - name: MACHINE_TYPE
+            value: {{ $p.defaults.machineType | quote }}
+          - name: OS_VERSION
+            value: {{ $p.defaults.osVersion | quote }}
+          - name: OS_PROJECT
+            value: {{ $p.defaults.osProject | quote }}
+{{- else }}
           - name: CUTTLEFISH_URL
             value: '{{ "{{" }}inputs.parameters.cuttlefishUrl{{ "}}" }}'
           - name: CUTTLEFISH_POST_COMMAND
             value: '{{ "{{" }}inputs.parameters.cuttlefishPostCommand{{ "}}" }}'
           - name: CUTTLEFISH_URL_ALLOW_PREFIX
             value: {{ $root.Values.spec.cuttlefishUrlAllowPrefix | default "https://github.com/google/" | quote }}
-          - name: CUTTLEFISH_INSTANCE_NAME
-            value: '{{ "{{" }}inputs.parameters.cuttlefishInstanceName{{ "}}" }}'
           - name: MACHINE_TYPE
             value: '{{ "{{" }}inputs.parameters.machineType{{ "}}" }}'
           - name: CUSTOM_VM_TYPE
@@ -491,24 +535,27 @@ spec:
             value: '{{ "{{" }}inputs.parameters.ctsAndroid14Url{{ "}}" }}'
           - name: CTS_URL_ALLOW_PREFIX
             value: {{ $root.Values.spec.ctsUrlAllowPrefix | default "https://dl.google.com/" | quote }}
-{{- if $p.exposeNetworkSubnet }}
-          # REGION/ZONE already come from placementCloudEnvVars above; submitted values use
-          # distinct names mapped onto REGION/ZONE in the script below (no duplicate env names).
+          - name: REPO_USERNAME
+            value: '{{ "{{" }}inputs.parameters.repoUsername{{ "}}" }}'
+          - name: REPO_PASSWORD
+            value: '{{ "{{" }}inputs.parameters.repoPassword{{ "}}" }}'
+{{- if $p.updateSshOnly }}
+          - name: UPDATE_SSH_AUTHORIZED_KEYS
+            value: "true"
+{{- end }}
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
           - name: SUBNET
             value: '{{ "{{" }}inputs.parameters.subnet{{ "}}" }}'
+{{- end }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
+          # REGION/ZONE already come from placementCloudEnvVars above; submitted values use
+          # distinct names mapped onto REGION/ZONE in the script below (no duplicate env names).
           - name: REGION_SUBMIT
             value: '{{ "{{" }}inputs.parameters.region{{ "}}" }}'
           - name: ZONE_SUBMIT
             value: '{{ "{{" }}inputs.parameters.zone{{ "}}" }}'
 {{- end }}
-          - name: REPO_USERNAME
-            value: '{{ "{{" }}inputs.parameters.repoUsername{{ "}}" }}'
-          - name: REPO_PASSWORD
-            value: '{{ "{{" }}inputs.parameters.repoPassword{{ "}}" }}'
-          - name: UPDATE_SSH_AUTHORIZED_KEYS
-            value: '{{ "{{" }}inputs.parameters.updateSshAuthorizedKeys{{ "}}" }}'
-          - name: DELETE
-            value: '{{ "{{" }}inputs.parameters.delete{{ "}}" }}'
         resources:
 {{- if $root.Values.spec.cfRunPodResources }}
 {{- toYaml $root.Values.spec.cfRunPodResources | nindent 10 }}
@@ -528,12 +575,13 @@ spec:
             export NAMESPACE={{ include "cf-instance-template.publisherIdentityNamespace" $root | quote }}
             # KCC ComputeInstanceTemplate CRs live in workflows.
             export WORKFLOWS_NAMESPACE={{ include "cf-instance-template.workflowNamespace" $root | quote }}
-{{- if $p.exposeNetworkSubnet }}
+{{- if and $p.exposeNetworkSubnet (not $p.deleteOnly) }}
             # Submitted placement values override the ConfigMap-derived REGION/ZONE
             # (safe assignment, no interpolation).
             export REGION="${REGION_SUBMIT}"
             export ZONE="${ZONE_SUBMIT}"
 {{- end }}
+{{- if not $p.deleteOnly }}
             # URLs must match the operator-configured allow prefixes.
             if ! [[ "$CUTTLEFISH_URL" == "$CUTTLEFISH_URL_ALLOW_PREFIX"* ]]; then
               echo "cuttlefishUrl rejected: must start with ${CUTTLEFISH_URL_ALLOW_PREFIX} (got: ${CUTTLEFISH_URL})" >&2
@@ -545,19 +593,19 @@ spec:
                 exit 1
               fi
             done
+{{- end }}
             export PACKER_USE_IAP="{{ $p.defaults.packerUseIap | default true | toString | lower }}"
             export PACKER_SSH_TIMEOUT={{ $p.defaults.packerSshTimeout | default "15m" | quote }}
             export PACKER_IAP_TUNNEL_LAUNCH_WAIT="{{ $p.defaults.packerIapTunnelLaunchWait | default 300 }}"
-            _delete_norm=$(printf '%s' "${DELETE}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-            _update_ssh_norm=$(printf '%s' "${UPDATE_SSH_AUTHORIZED_KEYS}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-            # Stage selection: 1 when UPDATE_SSH_AUTHORIZED_KEYS is false; 2 when true; 3 when DELETE is true.
-            if [[ "${_delete_norm}" == "true" ]]; then
-              ST=3
-            elif [[ "${_update_ssh_norm}" == "true" ]]; then
-              ST=2
-            else
-              ST={{ $root.Values.spec.defaultRunStage | default "1" | quote }}
-            fi
+{{- if $p.deleteOnly }}
+            # This template is stage 3 only: delete the shared instance template for this revision.
+            ST=3
+{{- else if $p.updateSshOnly }}
+            # cf-instance-template-*-update-ssh-keys always refreshes SSH metadata.
+            ST=2
+{{- else }}
+            ST={{ $root.Values.spec.defaultRunStage | default "1" | quote }}
+{{- end }}
             cd workloads/android/pipelines/environment/cf_instance_template
             exec ./cf_create_instance_template.sh "${ST}"
 {{- end }}

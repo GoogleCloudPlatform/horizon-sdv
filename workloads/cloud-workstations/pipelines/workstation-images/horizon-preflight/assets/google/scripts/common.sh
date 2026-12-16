@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2025-2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -27,24 +28,18 @@
 export WORKSTATION_USER="${WORKSTATION_USER:-user}"
 export WORKSTATION_UID="${WORKSTATION_UID:-1000}"
 
-# Centralized paths for ephemeral credentials
-export EPHEMERAL_ENV_DIR="/tmp/workstation"
-export EPHEMERAL_ENV_FILENAME="ephemeral.env"
-export EPHEMERAL_ENV_PATH="${EPHEMERAL_ENV_DIR}/${EPHEMERAL_ENV_FILENAME}"
-
-# RDP Connection Registry
-export RDP_HOST="127.0.0.1"
-export RDP_PORT="3389"
+# Selkies Connection Registry (Selkies itself is run by the desktop layer and
+# must listen here with --subfolder matching BACKEND_PROXY_PATH)
+export SELKIES_HOST="127.0.0.1"
+export SELKIES_PORT="8081"
+export BACKEND_PROXY_PATH="/selkies/"
 
 # SSH Connection Registry
 export SSH_HOST="127.0.0.1"
 export SSH_PORT="22"
 
 # Protocol and UI Defaults (Mirroring Dockerfile ENVs)
-export ENABLE_TIGERVNC="${ENABLE_TIGERVNC:-false}"
-export ENABLE_CRD="${ENABLE_CRD:-false}"
-export DEFAULT_ENABLE_AUDIO_INPUT="${DEFAULT_ENABLE_AUDIO_INPUT:-false}"
-export DEFAULT_PROTOCOL="${DEFAULT_PROTOCOL:-RDP}"
+export DEFAULT_PROTOCOL="${DEFAULT_PROTOCOL:-HTTP}"
 export DEFAULT_TIMEOUT_MS="${DEFAULT_TIMEOUT_MS:-200000}"
 
 # GPU Detection

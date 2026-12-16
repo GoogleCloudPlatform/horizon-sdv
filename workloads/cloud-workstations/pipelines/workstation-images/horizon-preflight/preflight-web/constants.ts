@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,18 +23,37 @@ export const PROGRESS_RING_CIRCUMFERENCE = 282.7;
 export const APP_STATUS_HEADER = "x-app-status";
 export const APP_STATUS_STARTING = "STARTING";
 
+export const DEFAULT_BACKEND_PROXY_PATH = "/selkies/";
+
 /**
- * Generates the Guacamole client path for a specific protocol.
- * The identifier is a base64 encoded string: "<connection_name>\0c\0default"
- * @param protocol The protocol name (e.g., 'RDP', 'SSH').
+ * Protocols the browser can open. Others (SSH) need an external client and are
+ * listed for information only.
  */
-export function getGuacamoleUrl(protocol: string): string {
-  const name = protocol.toUpperCase();
-  // Guacamole client identifiers are base64(name + \0 + 'c' + \0 + 'default')
-  // We use btoa for the conversion and strip padding.
-  const raw = `${name}\0c\0default`;
-  const encoded = btoa(raw).replace(/=+$/, "");
-  return `/guacamole/#/client/${encoded}`;
+export const BROWSER_PROTOCOLS: ReadonlyArray<string> = ["HTTP"];
+
+/**
+ * Whether a protocol has a browser client.
+ * @param protocol The protocol name (e.g., 'HTTP', 'SSH').
+ */
+export function isBrowserProtocol(protocol: string): boolean {
+  return BROWSER_PROTOCOLS.includes(protocol.toUpperCase());
+}
+
+/**
+ * Resolves the same-origin path of the Selkies desktop backend.
+ * Falls back to the default when the server value is missing, unrendered or
+ * not a local path, so a bad config can never redirect off-origin.
+ * @param backendPath The BACKEND_PROXY_PATH rendered by the server.
+ */
+export function getBackendUrl(backendPath?: string): string {
+  if (
+    !backendPath ||
+    !backendPath.startsWith("/") ||
+    backendPath.startsWith("//")
+  ) {
+    return DEFAULT_BACKEND_PROXY_PATH;
+  }
+  return backendPath.endsWith("/") ? backendPath : `${backendPath}/`;
 }
 
 /**
@@ -41,9 +61,8 @@ export function getGuacamoleUrl(protocol: string): string {
  */
 export function getProtocolFullName(proto: string): string {
   const labels: Record<string, string> = {
-    rdp: "label_protocol_rdp",
+    http: "label_protocol_http",
     ssh: "label_protocol_ssh",
-    vnc: "label_protocol_vnc",
   };
   const key = labels[proto.toLowerCase()];
   return key && window.t

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -22,17 +23,21 @@ Requires=nginx.service
 Type=oneshot
 RemainAfterExit=yes
 
-# Probe Nginx on 127.0.0.1 until it responds (Max 60s)
+# Probe Nginx on 127.0.0.1 until it responds. With the startup page, a 302 on "/"
+# is enough because the page polls /healthz itself (Max 60s). Without it, /healthz
+# returns 200 only once Selkies answers, so the desktop gets a longer budget (Max 300s).
 ExecStartPre=/bin/bash -c ' \
   if [ -f /var/www/html/startup.html ]; then \
     ENDPOINT="http://127.0.0.1/"; \
     EXPECTED="302"; \
+    ATTEMPTS=30; \
   else \
     ENDPOINT="http://127.0.0.1/healthz"; \
     EXPECTED="200"; \
+    ATTEMPTS=150; \
   fi; \
-  for i in {1..30}; do \
-    if curl -s -o /dev/null -w "%%{http_code}" "$ENDPOINT" | grep -qE "$EXPECTED"; then \
+  for ((i = 0; i < ATTEMPTS; i++)); do \
+    if curl -s -o /dev/null -w "%%{http_code}" "$ENDPOINT" | grep -qx "$EXPECTED"; then \
       exit 0; \
     fi; \
     sleep 2; \

@@ -39,9 +39,10 @@ configParameters:
   - name: cloudWsConfigName
     description: "REQUIRED: Name of the workstation configuration."
   - name: containerImage
-    value: "C-OSS (VCS)"
+    value: "C-OSS"
+    enum: ["C-OSS", "AS", "ASfP"]
     updateRequired: true
-    description: "C-OSS (VCS), AS, ASfP, or a full image URI (tag ignored)."
+    description: "C-OSS, AS or ASfP: the Code OSS, Android Studio or ASfP image in this environment's Artifact Registry. containerImageTag selects the tag."
   - name: containerImageTag
     value: "latest"
     description: "Tag appended to the selected image. Empty = latest."
@@ -66,17 +67,25 @@ configParameters:
     description: "Boot disk size in GB (min 31). Empty = 40."
   - name: hostDisablePublicIpAddresses
     value: "true"
-    description: "true or false. true = no public IP. Empty = true."
+    enum: ["true", "false"]
+    description: "true = no public IP."
   - name: hostDisableSsh
     value: "true"
-    description: "true or false. true = SSH disabled. Empty = true."
+    enum: ["true", "false"]
+    description: "true = SSH disabled."
   - name: hostEnableNestedVirtualization
     value: "false"
-    description: "true or false (N1/N2 machine types only). Empty = false."
+    enum: ["true", "false"]
+    description: "true = nested virtualization (N1/N2 machine types only)."
+  - name: hostEnableGpu
+    value: "false"
+    enum: ["true", "false"]
+    description: "true = attach one NVIDIA T4 GPU to the host VM. Needs an N1 machine type, e.g. n1-standard-8. The T4 may not be available in every region or zone."
   - name: pdRequired
     value: "false"
+    enum: ["true", "false"]
     updateRequired: true
-    description: "true or false. true = mount a persistent disk (PD_* below)."
+    description: "true = mount a persistent disk (PD_* below)."
   - name: pdMountPath
     value: "/home"
     description: "Persistent disk mount path. Empty = /home."
@@ -85,26 +94,30 @@ configParameters:
     description: "Filesystem type, e.g. ext4. Must be empty with pdSourceSnapshot."
   - name: pdDiskType
     value: "pd-balanced"
-    description: "pd-balanced, pd-ssd, pd-standard or pd-extreme. Empty = pd-standard."
+    enum: ["pd-balanced", "pd-ssd", "pd-standard", "pd-extreme"]
+    description: "Persistent disk type."
   - name: pdSizeGb
     value: "10"
     description: "10, 50, 100, 200, 500 or 1000. Empty = 200. <200 needs balanced/ssd."
   - name: pdReclaimPolicy
     value: "DELETE"
-    description: "DELETE or RETAIN. Empty = DELETE."
+    enum: ["DELETE", "RETAIN"]
+    description: "DELETE removes the disk with the workstation. RETAIN keeps it."
   - name: pdSourceSnapshot
     value: ""
     description: "Snapshot name (no path). Requires empty pdFsType and pdSizeGb."
   - name: edRequired
     value: "false"
+    enum: ["true", "false"]
     updateRequired: true
-    description: "true or false. true = mount an ephemeral disk (ED_* below)."
+    description: "true = mount an ephemeral disk (ED_* below)."
   - name: edMountPath
     value: "/tmp"
     description: "Ephemeral disk mount path. Empty = /tmp."
   - name: edDiskType
     value: "pd-standard"
-    description: "pd-standard, pd-ssd, pd-balanced or pd-extreme. Empty = pd-standard."
+    enum: ["pd-standard", "pd-ssd", "pd-balanced", "pd-extreme"]
+    description: "Ephemeral disk type."
   - name: edSourceSnapshot
     value: ""
     description: "Source snapshot. Not with edSourceImage; needs edReadOnly=true."
@@ -113,7 +126,8 @@ configParameters:
     description: "Source image. Not together with edSourceSnapshot."
   - name: edReadOnly
     value: "false"
-    description: "true or false. true requires edSourceSnapshot."
+    enum: ["true", "false"]
+    description: "true requires edSourceSnapshot."
   - name: containerEntrypointCommands
     value: ""
     description: "Comma-separated entrypoint commands. Empty = image default."
@@ -133,13 +147,14 @@ configParameters:
     value: ""
     description: "JSON list, e.g. [{\"first\":80,\"last\":80}]. Empty = 80 and 1024-65535."
   - name: wsAdminIamMembers
-    description: "REQUIRED: Comma-separated emails granted Workstation Admin (full list)."
+    description: "REQUIRED: Comma-separated emails, or user:, group: or serviceAccount: members, granted Workstation Admin (full list)."
 
 deleteConfigParameters:
   - name: cloudWsConfigName
     description: "REQUIRED: Name of the workstation configuration to delete."
   - name: confirmDelete
     value: "false"
+    enum: ["true", "false"]
     description: "REQUIRED: Set to true to confirm deletion (irreversible)."
 
 getConfigParameters:
@@ -158,7 +173,7 @@ listWorkstationsByConfigParameters:
 # From MODULE_CONFIG.
 config: {}
 
-# ServiceAccount for start and stop only. Workload Identity: gke-cws-workstation-power-sa.
+# ServiceAccount for start, stop and the live-state step only. Workload Identity: gke-cws-workstation-power-sa.
 powerServiceAccount: cws-workstation-power
 # Clone source for Dockerfile contexts (parent Application sets these from repo.url / repo.revision).
 pipelineRepoUrl: ""
@@ -171,59 +186,64 @@ workflowTemplateName: cws-image-build
 # fallback when the Horizon API omits a field that has a non-empty default.
 imageBuild:
   parameters:
-    - name: horizonSubmittedFrom
-      value: ""
-      description: "Source of this run, e.g. portal. Shown as a label on the workflow."
     - name: imageTag
       value: ""
       description: "Tag applied to every image built in this run."
     - name: dryRun
       value: "false"
+      enum: ["true", "false"]
       description: "true = build only, nothing is pushed. Keep false if another image builds on this one."
     - name: buildEnvironmentImage
       value: "false"
+      enum: ["true", "false"]
       description: "Build the cws-workflow step image used by all other CWS workflows."
     - name: buildPreflight
       value: "true"
+      enum: ["true", "false"]
       description: "Build and push horizon-preflight. false = reuse preflightImage."
     - name: preflightImage
       value: "-"
-      description: "Published preflight URI when buildPreflight is false. Default - means unused."
-    - name: buildGnome
+      description: "Published preflight URI in this environment's Artifact Registry when buildPreflight is false. Default - means unused."
+    - name: buildDesktop
       value: "true"
-      description: "Build and push horizon-gnome. false = reuse gnomeImage."
-    - name: gnomeImage
+      enum: ["true", "false"]
+      description: "Build and push horizon-desktop. false = reuse desktopImage."
+    - name: desktopImage
       value: "-"
-      description: "Published GNOME URI when buildGnome is false. Default - means unused."
+      description: "Published desktop URI in this environment's Artifact Registry when buildDesktop is false. Default - means unused."
     - name: buildCodeOss
       value: "true"
+      enum: ["true", "false"]
       description: "Build and push horizon-code-oss. false = reuse codeOssImage."
     - name: buildAndroidStudio
       value: "true"
+      enum: ["true", "false"]
       description: "Build and push horizon-android-studio. false = reuse androidStudioImage."
     - name: buildAsfp
       value: "true"
+      enum: ["true", "false"]
       description: "Build and push horizon-asfp. false = reuse asfpImage."
     - name: installAntigravityAgent
       value: "false"
-      description: "Forwarded to GNOME when it is built. true = install Antigravity into GNOME."
+      enum: ["true", "false"]
+      description: "Forwarded to the desktop image when it is built. true = install Antigravity into the desktop image."
 
 # Workstation image builds. Paths are relative to the cloned repo root.
 # GAR paths match Jenkins CLOUD_WS_HORIZON_*_IMAGE_NAME / CLOUD_WS_WORKLOADS_ENV_IMAGE_NAME.
 images:
   environment:
     # Slim image (gcloud, kubectl, jq). Separate GAR path from the Jenkins env image.
-    # Step image for every CWS workflow except cws-image-build. Build it once per environment
-    # with imageTag=latest; until then those workflows stay Pending (ImagePullBackOff).
+    # Step image for every CWS workflow except cws-image-build. The module controller builds it on
+    # enable when missing (imageTag=latest); until it exists those workflows stay Pending (ImagePullBackOff).
     dockerfileDir: gitops/modules/cloud-workstations-module/argo-workflows/images/environment
     dockerArtifactPathName: horizon-sdv/cloud-ws-workloads/cws-workflow
     tag: latest
   preflight:
     dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-preflight
     dockerArtifactPathName: horizon-sdv/cloud-ws-images/horizon-preflight
-  gnome:
-    dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-gnome
-    dockerArtifactPathName: horizon-sdv/cloud-ws-images/horizon-gnome
+  desktop:
+    dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-desktop
+    dockerArtifactPathName: horizon-sdv/cloud-ws-images/horizon-desktop
     cwsBaseImageTag: latest
   codeOss:
     dockerfileDir: workloads/cloud-workstations/pipelines/workstation-images/horizon-code-oss

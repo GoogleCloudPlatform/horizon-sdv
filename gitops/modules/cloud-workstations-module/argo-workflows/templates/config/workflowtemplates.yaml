@@ -29,13 +29,15 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Creates shared CWS configuration."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
   {{- include "cws.configMutex" . | nindent 2 }}
   arguments:
     parameters:
-      {{- include "cws.arguments" $create | nindent 6 }}
+      {{- include "cws.arguments" $create | trim | nindent 6 }}
   templates:
     - name: main
       dag:
@@ -111,13 +113,15 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Modifies shared CWS configuration."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
   {{- include "cws.configMutex" . | nindent 2 }}
   arguments:
     parameters:
-      {{- include "cws.arguments" $update | nindent 6 }}
+      {{- include "cws.arguments" $update | trim | nindent 6 }}
   templates:
     - name: main
       dag:
@@ -197,13 +201,15 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Deletes shared CWS configuration."
 spec:
   entrypoint: main
   serviceAccountName: workflow-executor
   {{- include "cws.configMutex" . | nindent 2 }}
   arguments:
     parameters:
-      {{- include "cws.arguments" .Values.deleteConfigParameters | nindent 6 }}
+      {{- include "cws.arguments" .Values.deleteConfigParameters | trim | nindent 6 }}
   templates:
     - name: main
       dag:
@@ -278,12 +284,14 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Reads specified CWS configuration."
 spec:
   entrypoint: get-config
   serviceAccountName: workflow-executor
   arguments:
     parameters:
-      {{- include "cws.arguments" .Values.getConfigParameters | nindent 6 }}
+      {{- include "cws.arguments" .Values.getConfigParameters | trim | nindent 6 }}
   templates:
     - name: get-config
       container:
@@ -319,12 +327,14 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Reads shared CWS configurations."
 spec:
   entrypoint: list-configs
   serviceAccountName: workflow-executor
   arguments:
     parameters:
-      {{- include "cws.arguments" .Values.listConfigsParameters | nindent 6 }}
+      {{- include "cws.arguments" .Values.listConfigsParameters | trim | nindent 6 }}
   templates:
     - name: list-configs
       container:
@@ -365,12 +375,14 @@ metadata:
     horizon-sdv.io/expose: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "7"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Lists existing CWS with specified configuration."
 spec:
   entrypoint: list-workstations-by-config
   serviceAccountName: workflow-executor
   arguments:
     parameters:
-      {{- include "cws.arguments" .Values.listWorkstationsByConfigParameters | nindent 6 }}
+      {{- include "cws.arguments" .Values.listWorkstationsByConfigParameters | trim | nindent 6 }}
   templates:
     - name: list-workstations-by-config
       container:

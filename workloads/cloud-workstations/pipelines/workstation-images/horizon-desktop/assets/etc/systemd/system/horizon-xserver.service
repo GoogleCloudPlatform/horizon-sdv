@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Accenture, All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[Unit]
+Description=Horizon Desktop X Server (Xtigervnc)
+# config-rendering fixes script permissions; user-setup creates the user runtime dir.
+After=config-rendering.service user-setup.service
+Wants=user-setup.service
+PartOf=horizon-desktop.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=user
+Group=user
+# systemd units do not inherit the container ENV.
+EnvironmentFile=/etc/horizon-desktop.env
+Environment=HOME=/home/user
+ExecStartPre=+/google/scripts/horizon_xserver.sh cleanup
+ExecStart=/google/scripts/horizon_xserver.sh start
+# Dependent units start only once the display accepts clients.
+ExecStartPost=/google/scripts/horizon_xserver.sh wait-ready
+Restart=always
+RestartSec=2
+# Back off to 30s on repeated failures instead of restarting every few seconds.
+RestartSteps=5
+RestartMaxDelaySec=30

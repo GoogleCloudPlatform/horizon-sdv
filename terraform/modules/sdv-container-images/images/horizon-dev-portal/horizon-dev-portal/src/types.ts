@@ -21,8 +21,6 @@ export interface AppConfig {
   publicPath?: string;
   keycloakUrl?: string;
   keycloakClientId?: string;
-  /** Keycloak OAuth client id used for client-credentials calls to Horizon API via this app's proxy (not the SPA login client). */
-  horizonApiOAuthClientId?: string;
   /** Horizon platform version from versions.yaml (components.horizoncore), served by the proxy from HORIZON_VERSION. */
   horizonVersion?: string;
   /** Repository the deployment is synced with (scm_repo_url), served by the proxy from SCM_REPO_URL. `https` only. Guides link files that are not bundled here. */
@@ -102,6 +100,12 @@ export interface CatalogEntry {
   templateName: string;
   namespace: string;
   parameters: { name: string; default?: string; description?: string; enum?: string[] }[];
+  /** Minimum role to submit the template (annotation horizon-sdv.io/required-role, default developer). */
+  requiredRole?: string;
+  /** Why the template needs requiredRole. Omitted when the template gives none. */
+  requiredRoleReason?: string;
+  /** Shown above the submit form. From horizon-sdv.io/submit-warning. Omitted when the template gives none. */
+  submitWarning?: string;
 }
 
 export interface CatalogResponse {
@@ -134,6 +138,8 @@ export interface WorkflowSummary {
   workflowTemplate?: string;
   /** Horizon portal user (annotation) or Argo creator label when present */
   startedBy?: string;
+  /** Token subject of the caller who submitted the workflow. Equals GET /v1/me `subject` for own runs. */
+  owner?: string;
   /** Label horizon-sdv.io/submitted-from: api | developer-portal | horizon-cli */
   submittedFrom?: string;
   message?: string;
@@ -181,6 +187,8 @@ export interface WorkflowDetail {
   startedAt?: string;
   finishedAt?: string;
   startedBy?: string;
+  /** Token subject of the caller who submitted the workflow. */
+  owner?: string;
   submittedFrom?: string;
   message?: string;
   uid?: string;

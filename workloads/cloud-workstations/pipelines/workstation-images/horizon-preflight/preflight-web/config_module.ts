@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +15,11 @@
  * limitations under the License.
  */
 
-import { CONFIG_KEY, DEFAULT_RETRY_INTERVAL_MS } from "./constants";
+import {
+  CONFIG_KEY,
+  DEFAULT_RETRY_INTERVAL_MS,
+  isBrowserProtocol,
+} from "./constants";
 import {
   AppConfig,
   DEFAULT_CONFIG,
@@ -102,6 +107,7 @@ export function loadConfig(): void {
         ...saved,
         hostname: config.hostname,
         uplink: config.uplink,
+        backendProxyPath: config.backendProxyPath,
         clientIp: config.clientIp,
       };
     } catch (e) {
@@ -116,6 +122,8 @@ export function loadConfig(): void {
       uplink: window.CWS_CONFIG.uplink ?? config.uplink,
       connectionTypes:
         window.CWS_CONFIG.supportedProtocols ?? config.connectionTypes,
+      backendProxyPath:
+        window.CWS_CONFIG.backendProxyPath ?? config.backendProxyPath,
       clientIp: window.CWS_CONFIG.clientIp ?? config.clientIp,
     };
     const sLang = window.CWS_CONFIG.serverLang;
@@ -163,6 +171,15 @@ export function loadConfig(): void {
   const protocolParam = params.get("protocol");
   if (protocolParam && config.connectionTypes.includes(protocolParam)) {
     config = { ...config, connectionId: protocolParam };
+  }
+
+  // Saved or requested protocols without a browser client (SSH, or a legacy RDP
+  // left in local storage) cannot be opened, so fall back to the default.
+  if (
+    !isBrowserProtocol(config.connectionId) ||
+    !config.connectionTypes.includes(config.connectionId)
+  ) {
+    config = { ...config, connectionId: DEFAULT_CONFIG.connectionId };
   }
 
   const langParam = params.get("lang");

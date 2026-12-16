@@ -15,7 +15,7 @@
 apiVersion: v2
 name: cloud-workstations-core
 description: Cloud Workstations core resources (controller, RBAC, CRDs)
-version: 0.1.0
+version: 0.1.1
 type: application
 appVersion: "0.1.0"
 

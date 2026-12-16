@@ -19,7 +19,7 @@
 # Horizon Preflight provider image.
 # Alpine image that exports nginx Preflight loader assets, systemd orchestration,
 # machine-id / Cloud Logging setup, and config_rendering under /export/.
-# Consumed by horizon-gnome via: COPY --from=preflight-provider /export/ /
+# Consumed by horizon-desktop via: COPY --from=preflight-provider /export/ /
 #
 # Build context is this directory (image-dir), not the monorepo root.
 # Optional build-args PREFLIGHT_WEB_REPO / PREFLIGHT_WEB_DIR override the
@@ -51,3 +51,9 @@ RUN chmod +x ./build_web.sh && ./build_web.sh "${PREFLIGHT_WEB_REPO}" "${PREFLIG
 FROM alpine:${ALPINE_VERSION}
 COPY assets/ /export/
 COPY --from=web-builder /build/web/dist/ /export/var/www/html/
+# COPY keeps build-context modes (umask 007 checkouts give 0770/0660), and
+# "COPY /export/ /" downstream overwrites the modes of /etc and friends with them,
+# which breaks apt and non-root readers. Normalise before export.
+RUN find /export -type d -exec chmod 755 {} + && \
+    find /export -type f -exec chmod 644 {} + && \
+    find /export -type f -name '*.sh' -exec chmod 755 {} +

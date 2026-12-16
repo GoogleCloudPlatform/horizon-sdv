@@ -34,7 +34,7 @@ error() { echo "[011_add-kvm-groups] ERROR: $*" >&2; }
 require_group() {
   local group="${1}"
   if ! getent group "${group}" >/dev/null; then
-    error "required group '${group}' is missing. The GNOME base should create it via build-hooks.d/07_ensure_kvm_render_groups.sh."
+    error "required group '${group}' is missing. The horizon-desktop base should create it via build-hooks.d/07_ensure_kvm_render_groups.sh."
     return 1
   fi
 }

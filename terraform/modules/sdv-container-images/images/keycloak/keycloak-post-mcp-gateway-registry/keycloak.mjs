@@ -38,6 +38,7 @@ const config = {
         publicClient: false,
         standardFlowEnabled: true,
         directAccessGrantsEnabled: true,
+        fullScopeAllowed: false,
       },
       // Client for the CLI (uses device flow)
       cliClient: {
@@ -46,6 +47,7 @@ const config = {
         publicClient: true,
         standardFlowEnabled: false,
         directAccessGrantsEnabled: false,
+        fullScopeAllowed: false,
         attributes: {
           'oauth2.device.authorization.grant.enabled': true
         }
@@ -237,6 +239,21 @@ async function generateSecretFiles()  {
   }
 }
 
+function audienceMapper(clientId) {
+  return {
+    name: `${clientId} audience`,
+    protocol: 'openid-connect',
+    protocolMapper: 'oidc-audience-mapper',
+    consentRequired: false,
+    config: {
+      'included.client.audience': clientId,
+      'id.token.claim': 'false',
+      'access.token.claim': 'true',
+      'introspection.token.claim': 'true'
+    }
+  };
+}
+
 async function createProtocolMappersForClientIfRequired(clientId) {
   try {
     const allClients = await keycloakAdmin.clients.find();
@@ -249,7 +266,7 @@ async function createProtocolMappersForClientIfRequired(clientId) {
 
     // Fetch mappers for client
     const existingMappers = await keycloakAdmin.clients.listProtocolMappers({ id: targetClient.id });
-    for (const mapper of config.keycloak.mappers) {
+    for (const mapper of [...config.keycloak.mappers, audienceMapper(clientId)]) {
       const mapperExists = existingMappers.some(m => m.name === mapper.name && m.protocolMapper === mapper.protocolMapper);
 
       if (mapperExists) {

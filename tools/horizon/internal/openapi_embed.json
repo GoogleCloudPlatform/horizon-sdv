@@ -33,7 +33,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -90,7 +97,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -153,7 +172,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -177,7 +203,7 @@
         ]
       },
       "post": {
-        "description": "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|<cron>\",\"syncTimeout\"}`. Starts the create run.",
+        "description": "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|\u003ccron\u003e\",\"syncTimeout\"}`. Starts the create run.",
         "operationId": "createMirror",
         "requestBody": {
           "content": {
@@ -208,7 +234,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -234,7 +272,7 @@
     },
     "/v1/storage-mirror/mirrors/{name}": {
       "delete": {
-        "description": "Unregisters the mirror and keeps its data. `purge=true&confirm=<name>` deletes the data too.",
+        "description": "Unregisters the mirror and keeps its data. `purge=true\u0026confirm=\u003cname\u003e` deletes the data too.",
         "operationId": "deleteMirror",
         "parameters": [
           {
@@ -279,7 +317,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -332,7 +382,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -397,7 +454,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -452,7 +521,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -507,7 +583,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -562,7 +645,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -617,7 +712,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -674,7 +781,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -700,7 +819,7 @@
     },
     "/v1/storage-mirror/volume": {
       "delete": {
-        "description": "Two-key: needs mirror.volume.allowDestroy=true in Git and `confirm=<instance>`. Deletes every mirror's data.",
+        "description": "Two-key: needs mirror.volume.allowDestroy=true in Git and `confirm=\u003cinstance\u003e`. Deletes every mirror's data.",
         "operationId": "destroyMirrorVolume",
         "parameters": [
           {
@@ -737,7 +856,19 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks. Volume destruction must also be enabled in Git"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -780,7 +911,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden (admin role, or volume destroy not allowed in Git)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -802,6 +940,32 @@
         "tags": [
           "Storage Mirror"
         ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "tags": ["Access"],
+        "summary": "The caller's name, role and capabilities",
+        "operationId": "getMe",
+        "responses": {
+          "200": {
+            "description": "The caller",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MeResponse" }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Forbidden" }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/catalog": {
@@ -1114,11 +1278,54 @@
           "module": { "type": "string" },
           "templateName": { "type": "string" },
           "namespace": { "type": "string" },
+          "requiredRole": { "type": "string" },
+          "requiredRoleReason": { "type": "string" },
+          "submitWarning": { "type": "string" },
           "parameters": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/CatalogParameter" }
           }
         }
+      },
+      "Forbidden": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "enum": ["forbidden"] },
+          "requiredRole": { "type": "string" },
+          "currentRole": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["error", "requiredRole", "currentRole", "reason"]
+      },
+      "MeCapability": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "group": { "type": "string" },
+          "label": { "type": "string" },
+          "requiredRole": { "type": "string" },
+          "allowed": { "type": "boolean" },
+          "reason": { "type": "string" }
+        },
+        "required": ["id", "group", "label", "requiredRole", "allowed"]
+      },
+      "MeResponse": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "subject": { "type": "string" },
+          "role": { "type": "string" },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "roleChecks": { "type": "boolean" },
+          "capabilities": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MeCapability" }
+          }
+        },
+        "required": ["name", "subject", "role", "roles", "roleChecks", "capabilities"]
       },
       "CatalogResponse": {
         "type": "object",

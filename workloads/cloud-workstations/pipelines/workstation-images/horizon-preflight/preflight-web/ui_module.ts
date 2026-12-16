@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,7 +26,7 @@ import {
   updateConfig,
   updateUIFromConfig,
 } from "./config_module";
-import { getProtocolFullName } from "./constants";
+import { getProtocolFullName, isBrowserProtocol } from "./constants";
 import { filterLanguages } from "./i18n_module";
 import { backToComponentDetails, renderLicenseList } from "./sbom_module";
 import { filterShortcuts, renderShortcutsList } from "./shortcuts_module";
@@ -265,12 +266,30 @@ export function renderConnectionTypeList(): void {
 
   state.config.connectionTypes.forEach((proto) => {
     const btn = document.createElement("button");
+    btn.textContent = getProtocolFullName(proto);
+
+    if (!isBrowserProtocol(proto)) {
+      btn.disabled = true;
+      btn.className =
+        "w-full text-left p-3 rounded mb-2 border bg-white/5 border-neutral-800 text-neutral-500 cursor-not-allowed";
+      const hint = document.createElement("span");
+      hint.className = "block text-xs mt-1";
+      hint.setAttribute("data-i18n", "label_protocol_external_hint");
+      hint.textContent =
+        window.t?.(
+          "label_protocol_external_hint",
+          "External client only, not available in the browser",
+        ) || "External client only, not available in the browser";
+      btn.appendChild(hint);
+      container.appendChild(btn);
+      return;
+    }
+
     btn.className = `w-full text-left p-3 rounded mb-2 border transition-colors ${
       state.config.connectionId === proto
         ? "bg-secondary/20 border-secondary text-secondary"
         : "bg-white/5 border-neutral-800 text-white hover:bg-white/10"
     }`;
-    btn.textContent = getProtocolFullName(proto);
     btn.onclick = (): void => {
       updateState({ config: { ...state.config, connectionId: proto } });
       renderConnectionTypeList();

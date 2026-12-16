@@ -67,6 +67,11 @@ spec:
               dest: metadata.annotations.horizon-sdv\.io/submitted-by
             - src:
                 dependencyName: webhook-dep
+                dataKey: body.submittedBy
+                value: ""
+              dest: metadata.annotations.horizon-sdv\.io/submitted-by-name
+            - src:
+                dependencyName: webhook-dep
                 dataKey: body.horizonSubmittedFrom
               dest: metadata.labels.horizon-sdv\.io/submitted-from
             - src:
@@ -92,11 +97,10 @@ spec:
                 dataKey: body.tunnelPort
                 value: "8555"
               dest: spec.arguments.parameters.4.value
-            # Ownership / access uses the Horizon-authenticated identity (header or JWT
-            # subject), not a caller-supplied submittedBy field on the webhook body.
+            # MTK Connect access uses the username, which Horizon API takes from the caller's token.
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.horizonSubmittedBy
+                dataKey: body.submittedBy
               dest: spec.arguments.parameters.5.value
             - src:
                 dependencyName: webhook-dep

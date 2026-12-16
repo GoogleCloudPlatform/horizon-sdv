@@ -30,6 +30,8 @@ metadata:
     horizon-sdv.io/module: {{ .Values.moduleName | quote }}
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Deletes any offline OpenBSW MTK Connect testbench."
 spec:
   entrypoint: main
 {{- include "openbsw.workflowSpecCommon" . | nindent 2 }}

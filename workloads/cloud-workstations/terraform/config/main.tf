@@ -88,6 +88,14 @@ resource "google_workstations_workstation_config" "sdv_cloud_ws_config" {
       disable_public_ip_addresses  = each.value.host_disable_public_ip_addresses
       disable_ssh                  = each.value.host_disable_ssh
       enable_nested_virtualization = each.value.host_enable_nested_virtualization
+
+      dynamic "accelerators" {
+        for_each = each.value.host_enable_gpu ? [1] : []
+        content {
+          type  = "nvidia-tesla-t4"
+          count = 1
+        }
+      }
     }
   }
 

@@ -30,12 +30,12 @@ limitations under the License. -->
 The Jenkins folder `Cloud Workstations > Workstation Images` houses pipelines that build Docker images that can later be used in Cloud Workstations as containers.
 
 The following pipelines are currently available:
-- **Horizon Preflight**: Builds the Alpine `/export/` provider layer used as `BASE_IMAGE` by Horizon GNOME.
-- **Horizon GNOME**: Builds the shared headless GNOME desktop base (RDP / Guacamole), consuming published Preflight via `BASE_IMAGE`.
+- **Horizon Preflight**: Builds the Alpine `/export/` provider layer used as `BASE_IMAGE` by Horizon Desktop.
+- **Horizon Desktop**: Builds the shared XFCE desktop base, streamed to the browser by Selkies, consuming published Preflight via `BASE_IMAGE`.
 - **Horizon Code OSS**: Builds a lightweight, general-purpose IDE based on open-source VS Code. Remains on the legacy stack for this iteration (see [Layered architecture](#layered-architecture)).
-- **Horizon Android Studio**: Thin child of Horizon GNOME via `BASE_IMAGE` (standard Android Studio IDE).
-- **Horizon Android Studio for Platform (ASfP)**: Thin child of Horizon GNOME via `BASE_IMAGE` (AOSP / platform IDE).
-- **Horizon AOSP Build Image Chain** (folder `Cloud Workstations > Workstation Image Chain`): Parent orchestrator that optionally builds Preflight → GNOME, then builds the selected IDE children (ASfP and/or Android Studio, both enabled by default) in parallel while threading the resolved published tag as `BASE_IMAGE`. Lives outside Workstation Images so leaf `blockOn` rules do not deadlock against the parent. Leaf jobs remain independently triggerable against an existing published GNOME tag.
+- **Horizon Android Studio**: Thin child of Horizon Desktop via `BASE_IMAGE` (standard Android Studio IDE).
+- **Horizon Android Studio for Platform (ASfP)**: Thin child of Horizon Desktop via `BASE_IMAGE` (AOSP / platform IDE).
+- **Horizon AOSP Build Image Chain** (folder `Cloud Workstations > Workstation Image Chain`): Parent orchestrator that optionally builds Preflight → Desktop, then builds the selected IDE children (ASfP and/or Android Studio, both enabled by default) in parallel while threading the resolved published tag as `BASE_IMAGE`. Lives outside Workstation Images so leaf `blockOn` rules do not deadlock against the parent. Leaf jobs remain independently triggerable against an existing published Desktop tag.
 
 Image pipelines need only be run once, or when their Dockerfile is updated. There is an option not to push the resulting image to the registry, so that devs can test their changes before committing the image. When using the chain job, base stages (when enabled) always push so downstream stages can pull the published tag; child `NO_PUSH` still controls whether the IDE images are published.
 
@@ -45,36 +45,38 @@ Image pipelines need only be run once, or when their Dockerfile is updated. Ther
 - [buildkit](https://hub.docker.com/r/moby/buildkit)
 - [Base Image for Horizon Code OSS](https://us-central1-docker.pkg.dev/cloud-workstations-images/predefined/code-oss:latest)
 - [Upstream Preflight module](https://github.com/sce-taid/cloud-workstations-custom-image-examples/tree/main/examples/preflight)
-- [Upstream GNOME blueprint](https://github.com/sce-taid/cloud-workstations-custom-image-examples/tree/main/examples/images/gnome)
+- [Selkies](https://github.com/selkies-project/selkies)
 - [Base Template for Horizon Android Studio for Platform (ASfP)](https://github.com/GoogleCloudPlatform/cloud-workstations-custom-image-examples/tree/main/examples/images/android-open-source-project/android-studio-for-platform)
 - [Base Template for Horizon Android Studio](https://github.com/GoogleCloudPlatform/cloud-workstations-custom-image-examples/tree/main/examples/images/android/android-studio)
 
 ## Layered architecture <a name="layered-architecture"></a>
 
-Desktop IDE images follow a **preflight → gnome → child** layering model. Each layer publishes to Artifact Registry and is consumed by the next via the `BASE_IMAGE` build parameter (full image URI).
+Desktop IDE images follow a **preflight → desktop → child** layering model. Each layer publishes to Artifact Registry and is consumed by the next via the `BASE_IMAGE` build parameter (full image URI).
 
 | Layer | Image | Role |
 | --- | --- | --- |
-| Preflight provider | `horizon-preflight` | Alpine asset-export image. Packages the nginx Preflight loader SPA, systemd orchestration, machine-id / Cloud Logging setup, and `config_rendering` under `/export/`. Not bootable on its own; GNOME copies `/export/` into the desktop base. |
-| GNOME base | `horizon-gnome` | Bootable headless GNOME desktop on Google’s `predefined/base`. Adds `gnome-remote-desktop` (internal RDP), Apache Guacamole (`guacd` + web app) via in-image Docker, Chrome, Gemini CLI / ADK, and Horizon customizations (`gemini-mcp-agent`). Consumes published Preflight as `BASE_IMAGE`. |
-| IDE children | `horizon-asfp`, `horizon-android-studio` | Thin children of published GNOME. Add IDE packages, Cuttlefish / Android SDK tooling, and layer-specific hooks. Inherit desktop remote access, Chrome, and shared agents from GNOME — do not reinstall them. |
+| Preflight provider | `horizon-preflight` | Alpine asset-export image. Packages the nginx Preflight loader SPA, systemd orchestration, machine-id / Cloud Logging setup, and `config_rendering` under `/export/`. Not bootable on its own; the desktop image copies `/export/` into its base. |
+| Desktop base | `horizon-desktop` | Bootable XFCE desktop on Google’s `predefined/base`. Runs on an `Xtigervnc` X display and is streamed to the browser by Selkies behind the Preflight nginx. Adds Chrome, Gemini CLI / ADK, and Horizon customizations (`gemini-mcp-agent`). Consumes published Preflight as `BASE_IMAGE`. |
+| IDE children | `horizon-asfp`, `horizon-android-studio` | Thin children of the published desktop image. Add IDE packages, Cuttlefish / Android SDK tooling, and layer-specific hooks. Inherit the Selkies desktop, Chrome, and shared agents from the desktop image. Do not reinstall them. |
 
 ```text
-horizon-preflight  →  horizon-gnome  →  horizon-asfp
-                                   └→  horizon-android-studio
+horizon-preflight  →  horizon-desktop  →  horizon-asfp
+                                     └→  horizon-android-studio
 ```
 
-**Remote desktop:** Browser access for GNOME-based images uses Guacamole over RDP (`gnome-remote-desktop`). The legacy **noVNC / TigerVNC** stack is **retired** for `horizon-gnome` and its IDE children (TigerVNC and Chrome Remote Desktop stay disabled on the GNOME base).
+**Remote desktop:** Browser access for the desktop image and its IDE children uses [Selkies](https://github.com/selkies-project/selkies) (pinned to release 2.2.1), served by the Preflight nginx under `/selkies/`. Its `pixelflux` encoder library is built from source with `PIXELFLUX_ENABLE_GPL=0`, so the Selkies stack carries no GPL `libx264` or `libx265`: software H.264 uses OpenH264 and software H.265 uses kvazaar, both BSD, and both are 4:2:0 only (NVENC still does 4:4:4). Apache Guacamole, `gnome-remote-desktop` (RDP), the in-image Docker daemon that ran Guacamole, and the legacy **noVNC / TigerVNC** stack are **removed**. The desktop image no longer contains GNOME. The desktop is XFCE.
 
-**Legacy exception:** `horizon-code-oss` remains on the legacy Code OSS / predefined stack for this iteration and is **not** layered on Preflight or GNOME.
+**GPU option:** Selkies picks its video encoder at start. On a workstation with an NVIDIA T4 attached it uses H.264 hardware encoding (NVENC). Without a GPU it falls back to JPEG software encoding. The GPU is optional and is set per workstation configuration with the `hostEnableGpu` true or false choice of the `cws-create-config` and `cws-update-config` workflows. It attaches one NVIDIA T4, needs an N1 machine type such as `n1-standard-8`, and the T4 may not be available in every region or zone. It is not part of the image build.
 
-Source paths live under `workloads/cloud-workstations/pipelines/workstation-images/` (`horizon-preflight`, `horizon-gnome`, `horizon-asfp`, `horizon-android-studio`, `horizon-code-oss`).
+**Legacy exception:** `horizon-code-oss` remains on the legacy Code OSS / predefined stack for this iteration and is **not** layered on Preflight or the desktop image.
+
+Source paths live under `workloads/cloud-workstations/pipelines/workstation-images/` (`horizon-preflight`, `horizon-desktop`, `horizon-asfp`, `horizon-android-studio`, `horizon-code-oss`).
 
 ## Hook system <a name="hook-system"></a>
 
-GNOME and IDE child images extend the base through a centralized build script rather than monolithic Dockerfiles.
+The desktop and IDE child images extend the base through a centralized build script rather than monolithic Dockerfiles.
 
-`/google/scripts/build/configure_workstation.sh` (shipped from Preflight into GNOME, then inherited by children) runs at image build time and:
+`/google/scripts/build/configure_workstation.sh` (shipped from Preflight into the desktop image, then inherited by children) runs at image build time and:
 
 1. Applies asset permissions and regional APT configuration (`GCP_REGION`).
 2. Runs **`/build-hooks.d/`** scripts (before package install — add repos, binaries, or early setup).
@@ -96,17 +98,17 @@ COPY assets/ /          # includes build-hooks.d/ and post-install-hooks.d/
 RUN /google/scripts/build/configure_workstation.sh
 ```
 
-Hook scripts are numbered for ordering (for example `01_…`, `15_…`). Place layer-specific logic in those directories under each image’s `assets/`; keep shared desktop/remote-access logic in GNOME.
+Hook scripts are numbered for ordering (for example `01_…`, `15_…`). Place layer-specific logic in those directories under each image’s `assets/`; keep shared desktop and streaming logic in the desktop image.
 
 ## Build order <a name="build-order"></a>
 
 Build and publish layers in dependency order so each stage can pull a published upstream tag:
 
 1. **Horizon Preflight** — push `horizon-preflight:<tag>`.
-2. **Horizon GNOME** — set `BASE_IMAGE` to that Preflight URI; push `horizon-gnome:<tag>`.
-3. **IDE children** — set `BASE_IMAGE` to the GNOME URI; build `horizon-asfp` and/or `horizon-android-studio` (independently or in parallel).
+2. **Horizon Desktop** — set `BASE_IMAGE` to that Preflight URI; push `horizon-desktop:<tag>`.
+3. **IDE children** — set `BASE_IMAGE` to the desktop image URI; build `horizon-asfp` and/or `horizon-android-studio` (independently or in parallel).
 
-Use **Horizon AOSP Build Image Chain** (`Cloud Workstations > Workstation Image Chain`) to run that sequence in one job: optional Preflight → optional GNOME → selected IDE children in parallel, with the resolved published URI threaded as `BASE_IMAGE`. Leave base stages unchecked to reuse already-published `PREFLIGHT_IMAGE` / `GNOME_IMAGE` values, and uncheck `BUILD_HORIZON_ASFP` or `BUILD_HORIZON_ANDROID_STUDIO` to skip a child image (both are enabled by default). Leaf image jobs stay independently triggerable when only one child needs a rebuild.
+Use **Horizon AOSP Build Image Chain** (`Cloud Workstations > Workstation Image Chain`) to run that sequence in one job: optional Preflight → optional Desktop → selected IDE children in parallel, with the resolved published URI threaded as `BASE_IMAGE`. Leave base stages unchecked to reuse already-published `PREFLIGHT_IMAGE` / `DESKTOP_IMAGE` values, and uncheck `BUILD_HORIZON_ASFP` or `BUILD_HORIZON_ANDROID_STUDIO` to skip a child image (both are enabled by default). Leaf image jobs stay independently triggerable when only one child needs a rebuild.
 
 `horizon-code-oss` is outside this chain and may be built on its own schedule.
 
@@ -114,11 +116,11 @@ Use **Horizon AOSP Build Image Chain** (`Cloud Workstations > Workstation Image 
 
 All of these pipelines depend on [`buildkit`](https://hub.docker.com/r/moby/buildkit) which should be installed by default.
 
-GNOME and IDE child builds that run an in-image Docker daemon (Guacamole) and nested virtualization (Cuttlefish) need a machine type that supports both.
+IDE child builds that include Cuttlefish need a machine type that supports nested virtualization.
 
 ## Environment Variables/Parameters <a name="environment-variables"></a>
 
-**Jenkins Parameters:** Image build pipelines share the following core parameters in their respective `groovy/job.groovy` definitions. Layered jobs (GNOME and IDE children) also take `BASE_IMAGE` (full published URI of the upstream layer). The chain orchestrator adds optional `BUILD_HORIZON_PREFLIGHT` / `BUILD_HORIZON_GNOME` flags plus `PREFLIGHT_IMAGE` / `GNOME_IMAGE` to reuse already-published bases, and `BUILD_HORIZON_ASFP` / `BUILD_HORIZON_ANDROID_STUDIO` (default on) to choose which child IDE images to build.
+**Jenkins Parameters:** Image build pipelines share the following core parameters in their respective `groovy/job.groovy` definitions. Layered jobs (Desktop and IDE children) also take `BASE_IMAGE` (full published URI of the upstream layer). The chain orchestrator adds optional `BUILD_HORIZON_PREFLIGHT` / `BUILD_HORIZON_DESKTOP` flags plus `PREFLIGHT_IMAGE` / `DESKTOP_IMAGE` to reuse already-published bases, and `BUILD_HORIZON_ASFP` / `BUILD_HORIZON_ANDROID_STUDIO` (default on) to choose which child IDE images to build.
 
 ### `NO_PUSH`
 
@@ -131,11 +133,11 @@ simply use `latest` because all pipelines that depend on this container image ar
 
 ### `BASE_IMAGE`
 
-Full Artifact Registry URI of the published upstream image (Preflight for GNOME; GNOME for IDE children). It is used so a single IDE image can be rebuilt without rebuilding bases.
+Full Artifact Registry URI of the published upstream image (Preflight for the desktop image; the desktop image for IDE children). It is used so a single IDE image can be rebuilt without rebuilding bases.
 
 ### `BUILD_HORIZON_ASFP` / `BUILD_HORIZON_ANDROID_STUDIO`
 
-Chain job only. Select which IDE children the chain builds; both default to enabled. Uncheck one to rebuild only the other child against the resolved GNOME base. The chain fails early if no image is selected at all, and `GNOME_IMAGE` is only required when at least one child is selected and GNOME is not built in-chain.
+Chain job only. Select which IDE children the chain builds; both default to enabled. Uncheck one to rebuild only the other child against the resolved desktop base. The chain fails early if no image is selected at all, and `DESKTOP_IMAGE` is only required when at least one child is selected and the desktop image is not built in-chain.
 
 ## System Variables <a name="system-variables"></a>
 
@@ -168,11 +170,11 @@ Below variables have their values defined under `config.workloads.cloudWorkstati
 
 -   `CLOUD_WS_HORIZON_PREFLIGHT_IMAGE_NAME`
     - Name of the Docker image on GCP Artifact registry for the Preflight provider (`horizon-preflight`).
-    - Used by pipelines: `Horizon Preflight`, `Horizon GNOME` (`BASE_IMAGE` default), `Horizon AOSP Build Image Chain`
+    - Used by pipelines: `Horizon Preflight`, `Horizon Desktop` (`BASE_IMAGE` default), `Horizon AOSP Build Image Chain`
 
--   `CLOUD_WS_HORIZON_GNOME_IMAGE_NAME`
-    - Name of the Docker image on GCP Artifact registry for the GNOME base (`horizon-gnome`).
-    - Used by pipelines: `Horizon GNOME`, IDE children (`BASE_IMAGE` default), `Horizon AOSP Build Image Chain`
+-   `CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME`
+    - Name of the Docker image on GCP Artifact registry for the desktop base (`horizon-desktop`).
+    - Used by pipelines: `Horizon Desktop`, IDE children (`BASE_IMAGE` default), `Horizon AOSP Build Image Chain`
 
 -   `CLOUD_WS_HORIZON_ASFP_IMAGE_NAME`
     - Name of the Docker image on GCP Artifact registry for Android Studio for Platform (`horizon-asfp`), that is used in Cloud Workstations.

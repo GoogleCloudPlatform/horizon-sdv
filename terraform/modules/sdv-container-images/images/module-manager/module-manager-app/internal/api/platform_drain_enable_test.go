@@ -42,10 +42,12 @@ func TestEnableModule_ConflictWhileRootDeleting(t *testing.T) {
 	scheme.AddKnownTypeWithName(root.GroupVersionKind(), &unstructured.Unstructured{})
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(root).Build()
 	h := NewHandler(c, c, nil, nil, "module-manager", "argocd", "horizon-sdv", "https://example.com/repo.git", "main", "", []string{"horizon-sdv"})
+	iss, v := newAuthFixture(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/modules/sample/enable", nil)
+	req.Header.Set("Authorization", "Bearer "+iss.Token(t, iss.Claims(adminClaims)))
 	rr := httptest.NewRecorder()
-	h.Routes().ServeHTTP(rr, req)
+	h.Routes(newTestAuth(t, v, true)).ServeHTTP(rr, req)
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body %s", rr.Code, rr.Body.String())
 	}

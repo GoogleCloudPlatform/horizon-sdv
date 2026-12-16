@@ -33,7 +33,7 @@ pipeline {
     PUSH="${NO_PUSH == "true" ? "false" : "true"}"
     HORIZON_DOMAIN="${env.HORIZON_DOMAIN}"
     GOOGLE_CLOUD_PROJECT="${env.CLOUD_PROJECT}"
-    // BASE_IMAGE comes from job parameter (default: published horizon-gnome:latest).
+    // BASE_IMAGE comes from job parameter (default: published horizon-desktop:latest).
 
     def kubernetesPodTemplate = """
       apiVersion: v1

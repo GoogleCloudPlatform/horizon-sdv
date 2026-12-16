@@ -38,6 +38,10 @@ spec:
           - "--spi-events-listener-jboss-logging-success-level=info"
           - "--spi-events-listener-jboss-logging-error-level=warn"
 
+        # Keep the cluster autoscaler from evicting Keycloak when it scales down a node
+        podAnnotations:
+          cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+
         extraEnv: |
           - name: KEYCLOAK_ADMIN
             value: admin

@@ -648,6 +648,9 @@ func CmdLogsForWorkflow(c *Client, cfg *Config, wf string) error {
 	}
 	err := streamLogs(ctx, c, cfg, wf)
 	if err != nil {
+		if IsForbidden(err) {
+			return err
+		}
 		fmt.Fprintf(os.Stderr, "log stream: %v\n", err)
 	}
 	return nil
@@ -752,6 +755,9 @@ func CmdAbortWorkflowName(c *Client, wf string) error {
 	ctx := context.Background()
 	ph, err := workflowPhase(ctx, c, wf)
 	if err != nil {
+		if IsForbidden(err) {
+			return err
+		}
 		ph = ""
 	}
 	if terminalPhase(ph) {
@@ -759,8 +765,17 @@ func CmdAbortWorkflowName(c *Client, wf string) error {
 	}
 	fmt.Fprintf(os.Stderr, "Aborting workflow %s via Horizon API …\n", wf)
 	path := "/v1/workflows/" + url.PathEscape(wf) + "/abort"
-	_, _ = c.DoJSON(ctx, "POST", path, []byte("{}"))
-	return nil
+	_, err = c.DoJSON(ctx, "POST", path, []byte("{}"))
+	if err != nil {
+		if IsForbidden(err) {
+			return err
+		}
+		// The run can finish between the phase check and the abort call; that is still a success.
+		if ph, perr := workflowPhase(ctx, c, wf); perr == nil && terminalPhase(ph) {
+			return nil
+		}
+	}
+	return err
 }
 
 func CmdDeleteWorkflowName(ctx context.Context, c *Client, wf string) error {
@@ -812,10 +827,13 @@ func CmdCatalogGet(ctx context.Context, c *Client, output string, raw bool) erro
 func printCatalogText(b []byte) error {
 	var resp struct {
 		Entries []struct {
-			Module       string `json:"module"`
-			TemplateName string `json:"templateName"`
-			Namespace    string `json:"namespace"`
-			Parameters   []struct {
+			Module             string `json:"module"`
+			TemplateName       string `json:"templateName"`
+			Namespace          string `json:"namespace"`
+			RequiredRole       string `json:"requiredRole,omitempty"`
+			RequiredRoleReason string `json:"requiredRoleReason,omitempty"`
+			SubmitWarning      string `json:"submitWarning,omitempty"`
+			Parameters         []struct {
 				Name        string `json:"name"`
 				Default     string `json:"default,omitempty"`
 				Description string `json:"description,omitempty"`
@@ -839,6 +857,16 @@ func printCatalogText(b []byte) error {
 		fmt.Printf("\n  %s / %s\n", e.Module, e.TemplateName)
 		if strings.TrimSpace(e.Namespace) != "" {
 			fmt.Printf("    namespace: %s\n", e.Namespace)
+		}
+		if role := strings.TrimSpace(e.RequiredRole); role != "" {
+			if reason := strings.TrimSpace(e.RequiredRoleReason); reason != "" {
+				fmt.Printf("    required role: %s (%s)\n", role, reason)
+			} else {
+				fmt.Printf("    required role: %s\n", role)
+			}
+		}
+		if warning := strings.TrimSpace(e.SubmitWarning); warning != "" {
+			fmt.Printf("    submit warning: %s\n", warning)
 		}
 		if len(e.Parameters) == 0 {
 			fmt.Println("    parameters: (none)")
@@ -1180,7 +1208,7 @@ func CmdWorkflowDownloadArtifact(ctx context.Context, c *Client, wfName, artName
 		}
 	}
 	if code < 200 || code > 299 {
-		return fmt.Errorf("workflow: GET %s: HTTP %d %s", apiPath, code, truncate(string(raw), 400))
+		return httpError(http.MethodGet, apiPath, code, raw)
 	}
 	var meta struct {
 		URL       string `json:"url"`

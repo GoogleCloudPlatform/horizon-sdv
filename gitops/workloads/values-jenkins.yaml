@@ -46,8 +46,8 @@ config:
             image: "horizon-sdv/cloud-ws-images/horizon-code-oss"
           horizonPreflight:
             image: "horizon-sdv/cloud-ws-images/horizon-preflight"
-          horizonGnome:
-            image: "horizon-sdv/cloud-ws-images/horizon-gnome"
+          horizonDesktop:
+            image: "horizon-sdv/cloud-ws-images/horizon-desktop"
           horizonASFP:
             image: "horizon-sdv/cloud-ws-images/horizon-asfp"
           horizonAndroidStudio:
@@ -578,8 +578,8 @@ controller:
                   value: {{ .Values.config.workloads.cloudWorkstations.workstationPresets.wsImages.horizonCodeOSS.image }}
                 - key: "CLOUD_WS_HORIZON_PREFLIGHT_IMAGE_NAME"
                   value: {{ .Values.config.workloads.cloudWorkstations.workstationPresets.wsImages.horizonPreflight.image }}
-                - key: "CLOUD_WS_HORIZON_GNOME_IMAGE_NAME"
-                  value: {{ .Values.config.workloads.cloudWorkstations.workstationPresets.wsImages.horizonGnome.image }}
+                - key: "CLOUD_WS_HORIZON_DESKTOP_IMAGE_NAME"
+                  value: {{ .Values.config.workloads.cloudWorkstations.workstationPresets.wsImages.horizonDesktop.image }}
                 - key: "CLOUD_WS_HORIZON_ASFP_IMAGE_NAME"
                   value: {{ .Values.config.workloads.cloudWorkstations.workstationPresets.wsImages.horizonASFP.image }}
                 - key: "CLOUD_WS_HORIZON_ANDROID_STUDIO_IMAGE_NAME"

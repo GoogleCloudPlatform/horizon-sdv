@@ -285,16 +285,16 @@ Keycloak initial credentials are defined in the project's Terraform variables fi
 
 ---
 
-## 12. Argo CD "Permission Denied: applications, sync"
+## 12. Argo CD shows no applications or "Permission Denied"
 
 ### Symptom
-When clicking **SYNC** on any application in Argo CD, the UI shows a red error banner:
+After logging in to Argo CD via Keycloak, the application list is empty, or an action fails with a red error banner such as:
 ```text
 Unable to sync: permission denied: applications, sync, <APP_NAME>, sub: <USER_UUID>, iat: ...
 ```
 
 ### Cause
-By default, newly authenticated Keycloak users (including `horizon-admin` and Google SSO users) are assigned the fallback `role:readonly` in Argo CD. They do not have write/sync permissions until their user is explicitly joined to the **`administrators`** group in Keycloak.
+Argo CD grants no role to users outside the **`administrators`** group (`policy.default` is empty). Newly authenticated Keycloak users (including `horizon-admin` and Google SSO users), and members of `developers` or `viewers`, can sign in but cannot see or change anything until their user is explicitly joined to the **`administrators`** group in Keycloak.
 
 ### Remediation
 1. Open the [Keycloak Horizon Console](https://<SUB_DOMAIN>.<HORIZON_DOMAIN>/auth/admin/horizon/console/).

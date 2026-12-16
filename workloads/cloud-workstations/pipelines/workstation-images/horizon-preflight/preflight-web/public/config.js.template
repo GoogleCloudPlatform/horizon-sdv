@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,9 +18,9 @@
 window.CWS_CONFIG = {
   connectionId: '${DEFAULT_CLIENT_PROTOCOL}',
   supportedProtocols: '${SUPPORTED_PROTOCOLS}'.split(','),
+  backendProxyPath: '${BACKEND_PROXY_PATH}',
   hostname: '${HOSTNAME}',
   uplink: '${UPLINK}',
   serverLang: "@@SERVER_LANG@@",
-  clientIp: "${CLIENT_IP}",
   timeoutMs: ${TIMEOUT_MS}
 };

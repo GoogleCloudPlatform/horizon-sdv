@@ -13,16 +13,13 @@
 # limitations under the License.
 
 # In-cluster mirror for Gerrit plugins that the k8s-gerrit images do not ship.
-# gerrit-init downloads plugins by plain HTTP GET, so it cannot authenticate to GCS itself.
-# The init container fetches each object in gerrit.plugins.mirrored from the private bucket
-# <projectID>-gerrit-plugins with the Workload Identity of gke-<prefix>gerrit-plugins-sa,
-# and stops unless its sha1 matches. nginx then serves the files read-only on port 8080.
-# gerrit-init checks the sha1 again after download.
+# The JARs are baked into the gerrit-plugin-mirror image at /srv/plugins/<object>,
+# the same path gerrit.plugins.mirrored lists. nginx serves them read-only on
+# port 8080. gerrit-init checks the sha1 after download.
 # Sync wave 3: the GerritCluster (wave 4) is applied only after the mirror is Ready.
 
 {{- $name := "gerrit-plugin-mirror" }}
 {{- $namespace := printf "%sgerrit" (.Values.config.namespacePrefix | default "") }}
-{{- $projectID := required "config.projectID is required" .Values.config.projectID }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -31,7 +28,6 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ $name }}
   annotations:
-    iam.gke.io/gcp-service-account: gke-{{ .Values.config.namespacePrefix }}gerrit-plugins-sa@{{ $projectID }}.iam.gserviceaccount.com
     argocd.argoproj.io/sync-wave: "3"
 automountServiceAccountToken: false
 ---
@@ -69,45 +65,13 @@ spec:
         - name: config
           configMap:
             name: {{ $name }}
-        - name: plugins
-          emptyDir:
-            sizeLimit: 512Mi
         - name: nginx-cache
           emptyDir: {}
         - name: nginx-run
           emptyDir: {}
-      initContainers:
-        - name: fetch
-          image: {{ .Values.config.nginx.image }}:{{ .Values.config.nginx.tag }}
-          imagePullPolicy: IfNotPresent
-          command: ["/bin/sh", "/etc/plugin-mirror/fetch.sh"]
-          env:
-            - name: BUCKET
-              value: {{ $projectID }}-gerrit-plugins
-            - name: TOKEN_URL
-              value: http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token
-            - name: STORAGE_URL
-              value: https://storage.googleapis.com
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
-              memory: 128Mi
-          volumeMounts:
-            - name: config
-              mountPath: /etc/plugin-mirror
-              readOnly: true
-            - name: plugins
-              mountPath: /srv/plugins
       containers:
         - name: nginx
-          image: {{ .Values.config.nginx.image }}:{{ .Values.config.nginx.tag }}
+          image: {{ required "config.containerImages.gerritPluginMirror is required" .Values.config.containerImages.gerritPluginMirror | quote }}
           imagePullPolicy: IfNotPresent
           command: ["nginx", "-g", "daemon off;"]
           ports:
@@ -128,9 +92,6 @@ spec:
             - name: config
               mountPath: /etc/nginx/conf.d/default.conf
               subPath: default.conf
-              readOnly: true
-            - name: plugins
-              mountPath: /srv/plugins
               readOnly: true
             - name: nginx-cache
               mountPath: /var/cache/nginx

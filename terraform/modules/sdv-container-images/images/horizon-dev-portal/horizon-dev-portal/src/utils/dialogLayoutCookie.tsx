@@ -62,6 +62,28 @@ export function writeDialogLayoutCookie(name: string, width: number, height: num
   document.cookie = `${name}=${val};path=${path};max-age=${ONE_YEAR_SEC};SameSite=Lax`;
 }
 
+/** Keeps a dialog size inside the viewport (with a gutter) and no smaller than the minimum that still fits. */
+export function clampDialogSize(
+  width: number,
+  height: number,
+  minWidth: number,
+  minHeight: number,
+  viewport: { innerWidth: number; innerHeight: number } | null
+): { width: number; height: number } {
+  if (!viewport) {
+    return { width, height };
+  }
+  const gutter = 16;
+  const maxW = Math.max(1, Math.floor(viewport.innerWidth - gutter));
+  const maxH = Math.max(1, Math.floor(viewport.innerHeight - gutter));
+  const floorW = Math.min(minWidth, maxW);
+  const floorH = Math.min(minHeight, maxH);
+  return {
+    width: Math.min(maxW, Math.max(floorW, width)),
+    height: Math.min(maxH, Math.max(floorH, height)),
+  };
+}
+
 type ActiveDrag = {
   move: (e: PointerEvent) => void;
   up: () => void;
@@ -76,17 +98,8 @@ export function useResizableDialogSize(options: {
 }) {
   const { storageKey, defaultWidth, defaultHeight, minWidth, minHeight } = options;
   const clamp = useCallback(
-    (w: number, h: number) => {
-      if (typeof window === 'undefined') {
-        return { width: w, height: h };
-      }
-      const maxW = Math.floor(window.innerWidth * 0.96);
-      const maxH = Math.floor(window.innerHeight * 0.9);
-      return {
-        width: Math.min(maxW, Math.max(minWidth, w)),
-        height: Math.min(maxH, Math.max(minHeight, h)),
-      };
-    },
+    (w: number, h: number) =>
+      clampDialogSize(w, h, minWidth, minHeight, typeof window === 'undefined' ? null : window),
     [minWidth, minHeight]
   );
 
@@ -107,6 +120,12 @@ export function useResizableDialogSize(options: {
   useEffect(() => {
     sizeRef.current = size;
   }, [size]);
+
+  useEffect(() => {
+    const onResize = () => setSize((prev) => clamp(prev.width, prev.height));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [clamp]);
 
   useEffect(
     () => () => {
@@ -173,9 +192,9 @@ export function useResizableDialogSize(options: {
     position: 'relative',
     width: size.width,
     height: size.height,
-    maxWidth: '96vw',
-    maxHeight: '90vh',
-    m: 2,
+    maxWidth: 'calc(100vw - 16px)',
+    maxHeight: 'calc(100dvh - 16px)',
+    m: 1,
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',

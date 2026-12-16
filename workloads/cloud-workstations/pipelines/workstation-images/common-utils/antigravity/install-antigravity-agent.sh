@@ -56,7 +56,7 @@ install_from_tarball() {
 
   local tmpdir
   tmpdir="$(mktemp -d)"
-  trap 'rm -rf "${tmpdir}"' RETURN
+  trap 'rm -rf "${tmpdir:-}"; trap - RETURN' RETURN
 
   log "Downloading Antigravity 2.0 tarball from ${url}"
   curl -fsSL "${url}" -o "${tmpdir}/antigravity.tar.gz"
@@ -71,6 +71,13 @@ install_from_tarball() {
 }
 
 install_from_tarball
+
+# Ubuntu 24.04 restricts unprivileged user namespaces, so Electron falls back
+# to the SUID sandbox helper and aborts unless it is root-owned mode 4755.
+if [[ -f "${INSTALL_ROOT}/chrome-sandbox" ]]; then
+  chown root:root "${INSTALL_ROOT}/chrome-sandbox"
+  chmod 4755 "${INSTALL_ROOT}/chrome-sandbox"
+fi
 
 # Resolve real binary (tarball → /opt/antigravity)
 AGY_REAL_BIN=""
@@ -154,6 +161,14 @@ StartupWMClass=Antigravity
 MimeType=x-scheme-handler/antigravity;
 EOF
   chmod 0644 "${DESKTOP_FILE}"
+fi
+
+# Pin to the XFCE panel on desktop images only (horizon-code-oss has no helper).
+if [[ -f /google/scripts/build/desktop_integration.sh ]]; then
+  # shellcheck disable=SC1091
+  source /google/scripts/build/desktop_integration.sh
+  desktop_register_app "${DESKTOP_FILE}" 35 false true
+  desktop_apply_pinning
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then

@@ -15,16 +15,19 @@
 # remotive-topology instance template: Packer bake (Docker, remotivebus, remotive CLI)
 # + KCC ComputeInstanceTemplate publish. Run remotive-builder-image first so the builder
 # container image exists in Artifact Registry.
+# The deleteOnly profile (remotive-instance-template-delete) runs stage 3 only.
 # spec.onExit runs orphan-packer-disk-cleanup in a separate pod so unattached packer-*
 # boot disks are removed even when the main pod fails or is killed.
 {{- $root := . }}
 {{- $auth := include "remotive-instance-template.scmAuthMethod" $root | trim }}
 {{- $umbrellaCreds := or (eq $auth "app") (eq $auth "userpass") }}
+{{- range $root.Values.workflowProfiles }}
+{{- $p := . }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
-  name: {{ $root.Values.workflowTemplateName | quote }}
+  name: {{ $p.workflowTemplateName | quote }}
   namespace: {{ include "remotive-instance-template.workflowNamespace" $root | quote }}
   labels:
     app.kubernetes.io/name: remotive-instance-template
@@ -32,6 +35,13 @@ metadata:
     horizon-sdv.io/module: remotive-topology
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+{{- if $p.deleteOnly }}
+    horizon-sdv.io/required-role: admin
+    horizon-sdv.io/required-role-reason: "Deletes the shared Remotive instance template."
+{{- else }}
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Creating a Remotive instance template is routine."
+{{- end }}
 spec:
   entrypoint: main
   onExit: orphan-packer-disk-cleanup
@@ -52,8 +62,13 @@ spec:
 {{- end }}
   workflowMetadata:
     annotations:
+{{- if $p.deleteOnly }}
+      workflows.argoproj.io/title: "Remotive Instance Template delete"
+      workflows.argoproj.io/description: "Delete the shared Remotive instance template, its disk image and related VMs for this instance name."
+{{- else }}
       workflows.argoproj.io/title: "Remotive Instance Template"
       workflows.argoproj.io/description: "Bake the RemotiveTopology golden image with Packer and publish a GCE instance template (KCC). Run remotive-builder-image first."
+{{- end }}
   arguments:
     parameters:
       - name: horizonSubmittedFrom
@@ -61,7 +76,12 @@ spec:
         description: "Opaque provenance label (e.g. portal id); stored on workflow labels."
       - name: instanceName
         value: {{ $root.Values.defaults.instanceName | quote }}
+{{- if $p.deleteOnly }}
+        description: "Naming stem of the template to delete: image-<name> and instance-template-<name>."
+{{- else }}
         description: "Naming stem: publishes image-<name> and instance-template-<name>."
+{{- end }}
+{{- if not $p.deleteOnly }}
       - name: machineType
         value: {{ $root.Values.defaults.machineType | quote }}
         description: "GCE machine type for the Packer builder and the published template."
@@ -83,9 +103,7 @@ spec:
       - name: enableNestedVirtualization
         value: {{ $root.Values.defaults.enableNestedVirtualization | quote }}
         description: "When true, the published template enables nested virtualization (Cuttlefish-capable topologies)."
-      - name: delete
-        value: "false"
-        description: "When true, run delete stage only (remotive_create_instance_template.sh stage 3)."
+{{- end }}
   templates:
     - name: main
       dag:
@@ -141,6 +159,7 @@ spec:
             export DEFAULT_USER={{ $root.Values.spec.defaultUser | quote }}
             export KCC_NAMESPACE={{ include "remotive-instance-template.kccNamespace" $root | quote }}
             export REMOTIVE_INSTANCE_NAME='{{ "{{" }}workflow.parameters.instanceName{{ "}}" }}'
+{{- if not $p.deleteOnly }}
             export MACHINE_TYPE='{{ "{{" }}workflow.parameters.machineType{{ "}}" }}'
             export OS_PROJECT='{{ "{{" }}workflow.parameters.osProject{{ "}}" }}'
             export OS_FAMILY='{{ "{{" }}workflow.parameters.osFamily{{ "}}" }}'
@@ -148,14 +167,17 @@ spec:
             export BOOT_DISK_TYPE='{{ "{{" }}workflow.parameters.bootDiskType{{ "}}" }}'
             export MAX_RUN_DURATION='{{ "{{" }}workflow.parameters.maxRunDuration{{ "}}" }}'
             export ENABLE_NESTED_VIRTUALIZATION='{{ "{{" }}workflow.parameters.enableNestedVirtualization{{ "}}" }}'
+{{- end }}
             export PACKER_USE_IAP="{{ $root.Values.spec.packerUseIap | default true | toString | lower }}"
             export PACKER_SSH_TIMEOUT={{ $root.Values.spec.packerSshTimeout | default "15m" | quote }}
             export PACKER_IAP_TUNNEL_LAUNCH_WAIT="{{ $root.Values.spec.packerIapTunnelLaunchWait | default 300 }}"
             export PACKER_BUILD_MAX_RUN_DURATION={{ $root.Values.spec.packerBuildMaxRunDuration | default "4h" | quote }}
+{{- if $p.deleteOnly }}
+            # This template is stage 3 only: delete the shared instance template for this name.
+            ST="3"
+{{- else }}
             ST="1"
-            if [[ '{{ "{{" }}workflow.parameters.delete{{ "}}" }}' == "true" ]]; then
-              ST="3"
-            fi
+{{- end }}
             cd workloads/remotive/pipelines/environment/remotive_instance_template
             # Git artifact mounts are often noexec — invoke with bash.
             exec bash ./remotive_create_instance_template.sh "${ST}"
@@ -184,3 +206,4 @@ spec:
             export ZONE="${CLOUD_ZONE:-{{ $root.Values.spec.cloudZone }}}"
             cd workloads/remotive/pipelines/environment/remotive_instance_template
             exec bash ./remotive_create_instance_template.sh orphan-disks
+{{- end }}

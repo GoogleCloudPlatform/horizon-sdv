@@ -1,4 +1,5 @@
 # Copyright 2023-2025 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,8 +22,8 @@ build:
   - image: android-studio
     context: .
     docker:
-      # Thin child of horizon-gnome: BASE_IMAGE has no default in the
+      # Thin child of horizon-desktop: BASE_IMAGE has no default in the
       # Dockerfile and must be supplied explicitly, e.g.:
-      #   BASE_IMAGE=<region>-docker.pkg.dev/<project>/horizon-gnome:latest skaffold build
+      #   BASE_IMAGE=<region>-docker.pkg.dev/<project>/horizon-desktop:latest skaffold build
       buildArgs:
         BASE_IMAGE: "{{.BASE_IMAGE}}"

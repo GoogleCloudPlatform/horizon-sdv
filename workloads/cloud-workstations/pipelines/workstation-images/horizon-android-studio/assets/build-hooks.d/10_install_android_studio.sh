@@ -72,8 +72,8 @@ install_android_studio() {
   tar -xzf "${tarball}" -C /opt/google/
   rm -f "${tarball}"
 
-  if [[ ! -x /opt/google/android-studio/bin/studio.sh ]]; then
-    error "Android Studio launcher missing after extraction: /opt/google/android-studio/bin/studio.sh"
+  if [[ ! -x /opt/google/android-studio/bin/studio ]]; then
+    error "Android Studio launcher missing after extraction: /opt/google/android-studio/bin/studio"
   fi
 }
 
@@ -159,6 +159,7 @@ configure_studio_settings() {
     echo "-Ddisable.config.import=true"
     echo "-Didea.trust.all.projects=true"
     echo "-Duse.gemini.enterprise=true"
+    echo "-Dawt.toolkit.name=XToolkit"
   } >> "${vmoptions}"
 
   echo "studiobot.chat.use.compose.for.ui=false" >> "${idea_properties}"

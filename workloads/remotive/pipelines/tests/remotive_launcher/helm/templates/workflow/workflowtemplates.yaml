@@ -31,6 +31,8 @@ metadata:
     horizon-sdv.io/module: remotive-topology
   annotations:
     argocd.argoproj.io/sync-wave: "8"
+    horizon-sdv.io/required-role: developer
+    horizon-sdv.io/required-role-reason: "Executes test run on an ephemeral VM."
 spec:
   entrypoint: main
   archiveLogs: true
@@ -88,7 +90,7 @@ spec:
         description: "Optional label string for GCS uploads (see workloads/common/storage/storage.sh)."
       - name: submittedBy
         value: ""
-        description: "Submitting user for private MTK testbenches (Portal sets preferred_username)."
+        description: "Submitting user for private MTK testbenches. Horizon API sets it to the caller's Keycloak username."
   templates:
     - name: main
       dag:

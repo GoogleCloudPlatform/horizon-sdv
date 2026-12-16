@@ -1,5 +1,6 @@
 /**
  * Copyright 2026 Google LLC
+ * Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -55,9 +56,9 @@ export const MOCK_TRANSLATIONS: Record<string, string> = {
   label_debug_latency: "Latency",
   label_debug_unit_ms: "ms",
   label_auto_retry: "Enable Auto Redirect",
-  label_protocol_rdp: "Remote Desktop Protocol (RDP)",
+  label_protocol_external_hint: "External client only",
+  label_protocol_http: "Web Desktop (HTTP)",
   label_protocol_ssh: "Secure Shell (SSH)",
-  label_protocol_vnc: "Virtual Network Computing (VNC)",
 };
 
 /**

@@ -22,12 +22,14 @@ gerrit:
       name: gerrit-oauth-provider
       url: https://github.com/davido/gerrit-oauth-provider/releases/download/v3.13.4/gerrit-oauth-provider.jar
       sha1: 20e0f7157909f97529aa2324a0f8c19137f2c236
-    # Plugins served by gerrit-plugin-mirror from the private bucket
-    # <projectID>-gerrit-plugins. Upload each JAR to gs://<projectID>-gerrit-plugins/<object>
-    # before syncing: the mirror, and so Gerrit, does not start while an object is
-    # missing or its sha1 differs. Use a new object path for a new version.
-    # tools/scripts/gerrit/gerrit-plugins.sh builds each JAR reproducibly with this
-    # sha1, uploads it, and checks the bucket.
+    # Plugins baked into the gerrit-plugin-mirror image and served at
+    # http://gerrit-plugin-mirror.<ns>gerrit.svc.cluster.local:8080/<object>.
+    # object is the URL path and the file path inside the image (/srv/plugins/<object>).
+    # It must match the COPY path in
+    # terraform/modules/sdv-container-images/images/gerrit/gerrit-plugin-mirror/Dockerfile.
+    # sha1 is checked by that image build and again by gerrit-init.
+    # A new plugin version needs a new object path and sha1 here, the same pins in
+    # the Dockerfile, and a new images.gerrit-plugin-mirror in versions.yaml.
     mirrored:
       # Apache 2.0 source: googlesource plugins/zookeeper-refdb stable-3.12 at
       # 04b3cb44776593a54a504da59e6e5c63592a2b81, the newest Apache branch. The

@@ -564,7 +564,7 @@ module "base" {
           }
         ]
 
-        # Start and stop are the custom role horizonCloudWorkstationsPower in terraform/modules/base.
+        # Start, stop and get are the custom role horizonCloudWorkstationsPower in terraform/modules/base.
         roles    = toset([])
         sa_roles = toset([])
         # Argo archives step logs to the artifact bucket with the pod identity. That bucket is created by
@@ -575,33 +575,6 @@ module "base" {
             title       = "argo_workflows_artifact_bucket"
             description = "Object access only on the Argo Workflows artifact bucket"
             expression  = "resource.name == \"projects/_/buckets/${var.sdv_gcp_project_id}-argo-workflows\" || resource.name.startsWith(\"projects/_/buckets/${var.sdv_gcp_project_id}-argo-workflows/objects/\")"
-          }
-        ]
-      }
-    },
-    {
-      sa17 = {
-        account_id   = "gke-gerrit-plugins-sa"
-        display_name = "Gerrit Plugin Mirror"
-        description  = "gerrit/gerrit-plugin-mirror: reads Gerrit plugin JARs from the private plugin bucket through WI"
-
-        gke_sas = [
-          {
-            gke_ns = "gerrit"
-            gke_sa = "gerrit-plugin-mirror"
-          }
-        ]
-
-        roles    = toset([])
-        sa_roles = toset([])
-        # The plugin bucket is created by gitops (gitops/templates/gerrit-plugins-bucket.yaml),
-        # so read access is a condition on its name rather than a bucket IAM binding.
-        conditional_roles = [
-          {
-            role        = "roles/storage.objectViewer"
-            title       = "gerrit_plugins_bucket"
-            description = "Object read only on the Gerrit plugin bucket"
-            expression  = "resource.name == \"projects/_/buckets/${var.sdv_gcp_project_id}-gerrit-plugins\" || resource.name.startsWith(\"projects/_/buckets/${var.sdv_gcp_project_id}-gerrit-plugins/objects/\")"
           }
         ]
       }
@@ -649,7 +622,8 @@ module "base" {
     local.sdv_gcp_common_secrets_map,
     var.scm_auth_method == "app" ? local.sdv_gcp_github_app_secrets_map : local.sdv_gcp_userpass_secrets_map,
     local.sub_env_secrets,
-    local.sub_env_git_secrets
+    local.sub_env_git_secrets,
+    local.keycloak_default_users_secrets
   )
 
   #sdv_gcp_secrets_map = local.sdv_gcp_secrets_map
@@ -723,6 +697,10 @@ module "base" {
 
   # Network policies configuration
   sdv_enable_network_policies = var.sdv_enable_network_policies
+  # Horizon API and Module Manager role checks
+  sdv_enable_role_checks = var.sdv_enable_role_checks
+  # Default Keycloak users, one per Horizon role
+  sdv_keycloak_create_default_users = var.sdv_keycloak_create_default_users
   # KMS encryption for GKE secrets (optional)
   sdv_enable_kms_encryption = var.sdv_enable_kms_encryption
   # False reuses finished Docker layers. True rebuilds all layers

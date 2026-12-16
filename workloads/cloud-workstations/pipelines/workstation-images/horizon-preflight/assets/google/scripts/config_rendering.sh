@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright 2025-2026 Google LLC
+# Modifications Copyright (c) 2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,8 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# This script handles the generation of ephemeral credentials for the
-# session and renders them into configuration file templates.
+# This script renders the per-boot nginx routing and Preflight dashboard
+# configuration from their templates.
 
 set -euo pipefail
 
@@ -23,65 +24,19 @@ set -euo pipefail
 # shellcheck source=/dev/null
 source /google/scripts/common.sh
 
-# Generates random ephemeral credentials and exports them.
-generate_credentials() {
-  local ephemeral_pass
-  ephemeral_pass=$(openssl rand -hex 16)
-  export EPHEMERAL_PASS="${ephemeral_pass}"
-  # Authenticate as the workstation user
-  export AUTH_HEADER=$(echo -n "${WORKSTATION_USER}:${EPHEMERAL_PASS}" | base64 | tr -d '\n')
-}
-
-# Saves credentials to a sourceable file for other scripts.
-save_credentials() {
-  log "Creating ephemeral credentials file..."
-  mkdir -p "${EPHEMERAL_ENV_DIR}"
-
-  # Ensure the directory is accessible to the user group
-  chown root:"${WORKSTATION_UID}" "${EPHEMERAL_ENV_DIR}"
-  chmod 750 "${EPHEMERAL_ENV_DIR}"
-
-  # Create the file and set ownership with restricted permissions.
-  install -m 640 -o root -g "${WORKSTATION_UID}" /dev/null "${EPHEMERAL_ENV_PATH}"
-  cat <<EOV > "${EPHEMERAL_ENV_PATH}"
-EPHEMERAL_PASS="${EPHEMERAL_PASS}"
-AUTH_HEADER="${AUTH_HEADER}"
-EOV
-}
-
 # Renders configuration templates using envsubst.
 render_templates() {
   local template_files=(
-    "/etc/guacamole/user-mapping.xml"
     "/etc/nginx/sites-available/default"
     "/var/www/html/config.js"
   )
 
-  # Support legacy environment variables if set in Dockerfile
-  export ENABLE_AUDIO_INPUT="${DEFAULT_ENABLE_AUDIO_INPUT:-false}"
-
-  # Protocol Logic
-  local supported_protocols="RDP,SSH"
+  # The desktop is streamed over HTTP by Selkies; SSH is listed for information
+  # only because it has no browser client.
+  local supported_protocols="HTTP,SSH"
   export SUPPORTED_PROTOCOLS="${supported_protocols}"
-  export VNC_XML_BLOCK=""
 
-  if [[ "${ENABLE_TIGERVNC:-false}" == "true" ]]; then
-    supported_protocols="${supported_protocols},VNC"
-    export SUPPORTED_PROTOCOLS="${supported_protocols}"
-    export VNC_XML_BLOCK="$(cat <<EOV
-        <!-- VNC Connection -->
-        <connection name="VNC">
-            <protocol>vnc</protocol>
-            <param name="hostname">${RDP_HOST}</param>
-            <param name="port">5901</param>
-            <param name="password">${EPHEMERAL_PASS}</param>
-        </connection>
-EOV
-)"
-  fi
-
-  # Default to RDP for the client protocol if not explicitly set
-  export DEFAULT_CLIENT_PROTOCOL="${DEFAULT_PROTOCOL:-RDP}"
+  export DEFAULT_CLIENT_PROTOCOL="${DEFAULT_PROTOCOL:-HTTP}"
 
   # Technical metadata for the preflight page
   export HOSTNAME="$(hostname)"
@@ -92,30 +47,29 @@ EOV
   if [[ -f "/var/www/html/startup.html" ]]; then
     export ROOT_REDIRECT="/startup.html"
     export PROXY_INTERCEPT_ON_OFF="on"
-    export ERROR_PAGE_DIRECTIVE="error_page 502 503 504 =302 /startup.html;"
+    export ERROR_PAGE_DIRECTIVE="error_page 502 503 504 = @startup_redirect;"
   else
-    export ROOT_REDIRECT="\$default_redirect"
+    export ROOT_REDIRECT="${BACKEND_PROXY_PATH}"
     export PROXY_INTERCEPT_ON_OFF="off"
     export ERROR_PAGE_DIRECTIVE=""
   fi
 
-  # Validate that the requested protocol is actually supported
-  if [[ ! ",${supported_protocols}," == *",${DEFAULT_CLIENT_PROTOCOL},"* ]]; then
-    log "Warning: Requested DEFAULT_CLIENT_PROTOCOL (${DEFAULT_CLIENT_PROTOCOL}) is not enabled. Falling back to RDP."
-    export DEFAULT_CLIENT_PROTOCOL="RDP"
-    export UPLINK="RDP"
+  # Only HTTP has a browser client, so any other default (e.g. a legacy RDP) falls back to it.
+  if [[ "${DEFAULT_CLIENT_PROTOCOL}" != "HTTP" ]]; then
+    log "Warning: Requested DEFAULT_CLIENT_PROTOCOL (${DEFAULT_CLIENT_PROTOCOL}) has no browser client. Falling back to HTTP."
+    export DEFAULT_CLIENT_PROTOCOL="HTTP"
+    export UPLINK="HTTP"
   fi
 
   # Render standard config templates
   local file_path
 
   read -r -d '' allowed_vars << 'EOV' || true
-$AUTH_HEADER
-$EPHEMERAL_PASS
-$ENABLE_AUDIO_INPUT
 $DEFAULT_CLIENT_PROTOCOL
 $SUPPORTED_PROTOCOLS
-$VNC_XML_BLOCK
+$BACKEND_PROXY_PATH
+$SELKIES_HOST
+$SELKIES_PORT
 $HOSTNAME
 $UPLINK
 $TIMEOUT_MS
@@ -123,8 +77,6 @@ $ROOT_REDIRECT
 $PROXY_INTERCEPT_ON_OFF
 $ERROR_PAGE_DIRECTIVE
 $WORKSTATION_USER
-$RDP_HOST
-$RDP_PORT
 $SSH_HOST
 $SSH_PORT
 EOV
@@ -153,18 +105,17 @@ fix_web_permissions() {
 # Ensures that all scripts are readable and executable.
 fix_script_permissions() {
   log "Fixing permissions for scripts..."
-  # Ensure /google/scripts are executable
+  # X keeps subdirectories traversable and extensionless executables runnable,
+  # which desktop session scripts started as the workstation user rely on.
   if [[ -d "/google/scripts" ]]; then
-    chmod 755 /google/scripts
-    chmod 644 /google/scripts/*
+    chmod -R u=rwX,go=rX /google/scripts
     # Re-enable execution for .sh files
     chmod 755 /google/scripts/*.sh || true
   fi
 
   # Ensure /etc/workstation-startup.d are executable
   if [[ -d "/etc/workstation-startup.d" ]]; then
-    chmod 755 /etc/workstation-startup.d
-    chmod 644 /etc/workstation-startup.d/*
+    chmod -R u=rwX,go=rX /etc/workstation-startup.d
     chmod 755 /etc/workstation-startup.d/*.sh || true
   fi
 }
@@ -176,9 +127,7 @@ main() {
     exit 0
   fi
 
-  log_event SERVICE_STARTING "Rendering ephemeral configurations" SERVICE=config-rendering
-  generate_credentials
-  save_credentials
+  log_event SERVICE_STARTING "Rendering runtime configurations" SERVICE=config-rendering
   render_templates
   fix_web_permissions
   fix_script_permissions

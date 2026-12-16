@@ -226,6 +226,28 @@ check_auth() {
   fi
 }
 
+# An existing cluster may still store gerritoperator v1beta15, v1beta16, or
+# v1beta17. Argo CD cannot apply the v1beta18 chart until those objects are
+# rewritten. A cluster that does not exist yet skips this and installs v1beta18.
+migrate_gerrit_operator_api() {
+  local candidate
+  for candidate in \
+    "${SCRIPT_DIR}/../gerrit/migrate-gerrit-operator-api.sh" \
+    "${SCRIPT_DIR}/migrate-gerrit-operator-api.sh"
+  do
+    if [[ -f "$candidate" ]]; then
+      log_info "Checking the Gerrit operator API on the existing cluster..."
+      SDV_GCP_PROJECT_ID="$PROJECT_ID" \
+        SDV_GCP_REGION="$LOCATION" \
+        SDV_CLUSTER_NAME="$GKE_CLUSTER" \
+        bash "$candidate"
+      return
+    fi
+  done
+  log_err "Gerrit operator migration script was not found next to deploy.sh."
+  exit 1
+}
+
 # Terraform Execution
 run_terraform() {
   MODE="apply"
@@ -293,6 +315,10 @@ run_terraform() {
     elif [[ "$KMS_ENABLED" == "false" ]]; then
         log_info "KMS encryption disabled - skipping KMS infrastructure check"
     fi
+
+  if [[ "$MODE" == "apply" ]]; then
+    migrate_gerrit_operator_api
+  fi
 
   log_info "Initializing Terraform (Bucket: $BACKEND_BUCKET, Project: $PROJECT_ID)..."
 

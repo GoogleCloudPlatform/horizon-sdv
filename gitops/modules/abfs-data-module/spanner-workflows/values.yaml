@@ -24,7 +24,9 @@ projectID: ""
 # -- spanner -- the instance and database this module owns. Backup schedules are
 # created only against these; the Jenkins job this replaces iterated every
 # Spanner instance in the project, which meant CREATE and DELETE reached
-# instances that have nothing to do with ABFS.
+# instances that have nothing to do with ABFS. Listing is
+# abfs-spanner-backup-schedule. Creating, updating or deleting a schedule is
+# abfs-spanner-backup-schedule-manage.
 spanner:
   instanceId: abfs
   databaseId: abfs
