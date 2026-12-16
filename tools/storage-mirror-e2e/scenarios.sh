@@ -267,22 +267,41 @@ hold_catalog_lock() {
       volumeMounts: [{name: "m", mountPath: "/mnt/mirror-filestore-pvc"}]}]}}')" </dev/null >/dev/null 2>&1
 }
 
+# Argo can report "running" while the pod is still initializing. Only an agent
+# report has updatedAt and confirms the cancellation handler is in place.
+sync_agent_running() {
+  api GET /mirrors/aosp-e2e/status | jq -e --arg req "$1" '
+    .phase == "Syncing" and .currentRun.requestId == $req and
+    .currentRun.progress.state == "running" and .currentRun.progress.updatedAt != null'
+}
+
+cancel_locked_sync() {
+  local req
+  TIMEOUT=60 POLL=1 wait_for k -n workflows wait --for=condition=Ready "pod/$1" --timeout=5s ||
+    { fail "cancel: catalog lock pod not ready"; return 1; }
+  req="$(api POST /mirrors/aosp-e2e/sync | jq -r '.requestId // empty')"
+  [[ "$(status_code)" == 202 && -n "${req}" ]] ||
+    { fail "cancel: sync request not accepted"; return 1; }
+  TIMEOUT=120 POLL=1 wait_for sync_agent_running "${req}" ||
+    { fail "cancel: no agent progress for request ${req}"; return 1; }
+  api POST /mirrors/aosp-e2e/sync/cancel >/dev/null
+  [[ "$(status_code)" == 202 ]] || { fail "cancel: expected HTTP 202, got $(status_code)"; return 1; }
+  pass "cancel: HTTP 202"
+}
+
 sc_cancel() {
   local holder="catalog-lock-${RANDOM}"
   hold_catalog_lock "${holder}" &
-  local holder_pid=$!
-  TIMEOUT=60 POLL=1 wait_for k -n workflows wait --for=condition=Ready "pod/${holder}" --timeout=5s
-  api POST /mirrors/aosp-e2e/sync >/dev/null
-  TIMEOUT=120 POLL=1 wait_for phase_is aosp-e2e Syncing
-  api POST /mirrors/aosp-e2e/sync/cancel >/dev/null
-  check "cancel: HTTP 202" test "$(status_code)" = 202
-  # Release the lock: the stopped agent then gets it and records the error status.
+  local holder_pid=$! rc=0
+  cancel_locked_sync "${holder}" || rc=$?
+  # Always release the lock, even if a prerequisite failed.
   k -n workflows delete pod "${holder}" --grace-period=0 --force --wait=false >/dev/null 2>&1
+  wait "${holder_pid}" 2>/dev/null || true
+  [[ "${rc}" == 0 ]] || return 1
   wait_phase aosp-e2e Error 600
   check "cancelled run leaves phase Error" test $? -eq 0
   TIMEOUT=90 POLL=3 wait_for catalog_status_is aosp-e2e error
   check "catalog status error after cancel" test $? -eq 0
-  wait "${holder_pid}" 2>/dev/null || true
   api POST /mirrors/aosp-e2e/sync >/dev/null
   wait_phase aosp-e2e Ready 900
   check "next sync after cancel recovers to Ready" test $? -eq 0
