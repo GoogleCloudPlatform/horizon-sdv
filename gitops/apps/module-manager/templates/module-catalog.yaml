@@ -146,3 +146,11 @@ spec:
       # Per-environment: the overview namespace carries the environment prefix (empty on the main environment).
       overviewServiceNamespace: {{ printf "%smtk-connect-overview" .Values.config.namespacePrefix | quote }}
       autoDisableWhenUnused: false # MTK Connect data (MongoDB) must never be auto-disabled
+    - name: squish-workstation
+      path: gitops/modules/squish-workstation
+      overviewPath: portal/overview.html
+      overviewService: mod-squish-workstation-overview
+      overviewServiceNamespace: {{ .Values.namespace | quote }}
+      # common-docker-image-build / prepare-pipeline-git-creds ClusterWorkflowTemplates for the Squish image build.
+      hardDependencies:
+        - workloads-common
