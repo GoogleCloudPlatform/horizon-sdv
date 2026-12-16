@@ -14,9 +14,31 @@ limitations under the License. -->
 
 # Storage GCS Manager
 
+---
+
+## Module Metadata
+
+| Metadata Field | Value |
+| :--- | :--- |
+| **STATUS** | experimental |
+| **OWNER** | Accenture |
+| **CONTACT** | [horizon-sdv@accenture.com](mailto:horizon-sdv@accenture.com) |
+| **CHART VERSION** | 1.1.0 |
+| **CONTAINS_COMMERCIAL** | no |
+
+---
+
 Helm chart path in this repository: `gitops/modules/storage-gcs-module` (synced by Module Manager as Argo CD Application `mod-storage-gcs` when enabled from the Developer Portal as catalog module **`storage-gcs`**).
 
-Project **GCS buckets** `{project_id}-aaos` and `{project_id}-openbsw` are provisioned by **Terraform** (`terraform/modules/base/main.tf`, module `sdv-gcs`). **`{project_id}-sample-workloads-data`** is declared by **`sample-data`** as a **`GCSBucket`** CR reconciled by this operator (enable this module before **sample-data**; see `gitops/modules/sample-data-module`). **`{project_id}-argo-workflows`** is provisioned by platform GitOps KCC (`gitops/templates/argo-workflows-bucket.yaml`, `deletion-policy: abandon`). Terraform no longer manages that bucket: `removed { from = module.sdv_gcs_argo_workflows ... destroy = false }` in `terraform/modules/base/main.tf` drops it from state without deleting GCP objects (or use `terraform state rm` on the old address if needed). **Cluster-mode** `ConfigConnector` is platform GitOps in `gitops/apps/configconnector-operator` (main env only). The GKE Config Connector add-on is disabled.
+Project **GCS buckets** `{project_id}-aaos` and `{project_id}-openbsw` are **Config Connector** `StorageBucket` resources of this module (`templates/kcc-buckets.yaml`, `config.projectBuckets`), with `deletion-policy: abandon`, `publicAccessPrevention: enforced` and Argo CD `Delete=false,Prune=false`: disabling the module never deletes them. Terraform never set public access prevention, so Config Connector turns it on for the existing buckets when it acquires them; any `allUsers` / `allAuthenticatedUsers` access stops working (see the upgrade guide). They were Terraform (`module.sdv_gcs`, `module.sdv_gcs_openbsw` in `terraform/modules/base/main.tf`), which now drops them from state with `removed { lifecycle { destroy = false } }`; Config Connector acquires the existing buckets by name. **On a fresh installation these two buckets exist only once `storage-gcs` has been enabled** (afterwards they survive a disable). Enable `storage-gcs` before running anything that writes build artifacts. Consumers that rely on them:
+
+| Bucket | Consumer | Where |
+|---|---|---|
+| `{project_id}-aaos` | Jenkins Android jobs (`ANDROID_BUILD_BUCKET_ROOT_NAME`, used by the seed job and `aaos_builder` → `aaos_storage.sh`) | `gitops/workloads/values-jenkins.yaml`, `workloads/seed/Jenkinsfile`, `workloads/android/pipelines/builds/aaos_builder/Jenkinsfile` |
+| `{project_id}-aaos` | Argo `aaos-builder` storage step (`STORAGE_BUCKET_BASE`) | `workloads/android/pipelines/builds/aaos_builder/helm/templates/_env.tpl` |
+| `{project_id}-openbsw` | Jenkins OpenBSW jobs (`OPENBSW_BUILD_BUCKET_ROOT_NAME`, seed job, `bsw_builder`, POSIX tests) | `gitops/workloads/values-jenkins.yaml`, `workloads/seed/Jenkinsfile`, `workloads/openbsw/pipelines/` |
+| both | Horizon API artifact listing allowlist (`artifactsAllowedBuckets`) | `gitops/templates/horizon-api.yaml` |
+| both | This module's static allowlist (`config.allowedBuckets`) and `DEFAULT_ARTIFACT_BUCKET` | `values.yaml`, `templates/deployment.yaml` | All IAM of this module (service account `gke-storage-gcs-module-sa`, its Workload Identity and roles, custom role `horizonStorageGcsBucketCreator`) stays in Terraform: Config Connector holds `roles/editor` only and cannot change IAM policies. **`{project_id}-sample-workloads-data`** is declared by **`sample-data`** as a **`GCSBucket`** CR reconciled by this operator (enable this module before **sample-data**; see `gitops/modules/sample-data-module`). **`{project_id}-argo-workflows`** is provisioned by platform GitOps KCC (`gitops/templates/argo-workflows-bucket.yaml`, `deletion-policy: abandon`). Terraform no longer manages that bucket: `removed { from = module.sdv_gcs_argo_workflows ... destroy = false }` in `terraform/modules/base/main.tf` drops it from state without deleting GCP objects (or use `terraform state rm` on the old address if needed). **Cluster-mode** `ConfigConnector` is platform GitOps in `gitops/apps/configconnector-operator` (main env only). The GKE Config Connector add-on is disabled.
 
 Disabling **storage-gcs** is blocked while **sample-data** is enabled (hard dependent). Disable **sample-data** first; that CR uses `deletionPolicy: Delete`, so the operator empties and deletes `{project_id}-sample-workloads-data`. Other CRs default to **Retain** (GCP bucket is kept).
 
@@ -130,7 +152,7 @@ This API supports two options for big files:
 
 **Troubleshooting `storage.buckets.get` 403:** GCS bucket names are **global**. A bare name like `sample-workloads-data` is often already owned by another project; the operator then gets *Permission denied* (not *not found*) when calling `Attrs()`. Use project-scoped names (`{project_id}-sample-workloads-data`, same pattern as Terraform buckets `-aaos` / `-openbsw`). Also confirm Terraform applied `gke-storage-gcs-module-sa` with prefix-conditioned `roles/storage.admin` (`terraform/env/main.tf`, `sa13`) and Workload Identity on `horizon/storage-gcs-module`.
 
-**Migrating from GitOps-managed `-aaos` / `-openbsw`:** If `GCSBucket` CRs named `aaos` or `openbsw` already exist, delete the CRs only when you intend to drop operator management. Default `deletionPolicy: Retain` keeps the GCP bucket; set `Delete` only if you want the operator to empty and remove it. Prefer adopting under Terraform before deleting those CRs if you need to keep the data. Then run `terraform apply` to import or adopt the buckets under Terraform state.
+**Migrating `GCSBucket` CRs for `-aaos` / `-openbsw`:** These two buckets are owned by this module's Config Connector `StorageBucket` resources (`templates/kcc-buckets.yaml`, `deletion-policy: abandon`, Argo CD `Delete=false,Prune=false`), not by Terraform and not by `GCSBucket` CRs. If `GCSBucket` CRs for them still exist from an older setup, delete them with the default `deletionPolicy: Retain`, which leaves the GCP bucket and its data in place; do not set `Delete` (admission rejects it for these platform buckets). Do not import the buckets back into Terraform: Terraform drops them from state with `removed { lifecycle { destroy = false } }`, and Config Connector keeps them.
 
 Example (dynamic bucket):
 
@@ -156,6 +178,24 @@ The former Jenkins GCS utility jobs are now expected to use the `storage-gcs-mod
 - adding / removing metadata on matching objects
 - listing / updating storage class on matching objects
 - deleting matching objects with optional dry-run
+
+## Required values and linting
+
+Module Manager passes the platform `config` (MODULE_CONFIG, `gitops/templates/module-manager.yaml`). The chart does not
+guess these values; a render without them stops with the message shown:
+
+| Value | Set by | Error when missing |
+|---|---|---|
+| `config.storageLocation` (project buckets) | Terraform `gcp_storage_location` | `config.storageLocation is required for the project buckets` |
+| `config.containerImages.storageGcsModule` | Terraform image version | `config.containerImages.storageGcsModule is required (MODULE_CONFIG)` |
+| `config.nginx.image`, `.tag` (overview) | Terraform `versions.yaml` | `config.nginx.<key> is required (MODULE_CONFIG)` |
+
+Lint and render outside the cluster with the placeholder values in `ci/`:
+
+```bash
+helm lint gitops/modules/storage-gcs-module -f gitops/modules/storage-gcs-module/ci/lint-values.yaml
+helm template t gitops/modules/storage-gcs-module -f gitops/modules/storage-gcs-module/ci/lint-values.yaml
+```
 
 ## Local build
 

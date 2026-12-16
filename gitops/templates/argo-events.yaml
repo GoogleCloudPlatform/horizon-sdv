@@ -70,6 +70,13 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.config.namespacePrefix }}horizon-api
+        # storage-mirror-module controller dispatches API and scheduled mirror runs to the same webhook.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.config.namespacePrefix }}horizon
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: storage-mirror-module
       ports:
         - protocol: TCP
           port: 12000

@@ -73,6 +73,16 @@ type Options struct {
 	ArtifactsModuleCAFile         string
 	ArtifactsGCSProjectID         string
 	ArtifactsStaticAllowedBuckets map[string]struct{}
+	// Storage Mirror module proxy (/v1/storage-mirror/*).
+	MirrorModuleURL string
+	// MirrorModuleToken is a static bearer token, used only when MirrorModuleTokenFile is empty.
+	MirrorModuleToken     string
+	MirrorModuleTokenFile string
+	MirrorModuleCAFile    string
+	// MirrorAdminRole, when set, is the Keycloak realm role required for mutating mirror calls.
+	MirrorAdminRole string
+	// MirrorModuleEnabled overrides the Module Manager lookup (tests).
+	MirrorModuleEnabled func(ctx context.Context) (bool, error)
 }
 
 type Server struct {
@@ -131,6 +141,7 @@ func New(opt Options) *Server {
 	authed("GET /v1/artifacts/buckets", capView, s.handleArtifactsListBuckets)
 	authed("GET /v1/artifacts/buckets/{bucket}/objects", capView, s.handleArtifactsListObjects)
 
+	s.registerMirrorRoutes(authed, audited)
 	s.srv = &http.Server{Addr: opt.HTTPAddr, Handler: mux}
 	return s
 }

@@ -42,12 +42,28 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `DELETE /v1/workflows/{workflowName}` | admin | Delete a finished run. Argo Workflows garbage-collects its artifacts in GCS. The call waits until the workflow's finalizers are gone. |
 | `GET /v1/artifacts/buckets` | viewer | The GCS buckets reachable through the API: the static `ARTIFACTS_ALLOWED_BUCKETS` allowlist plus `GCSBucket` resources, filtered by bucket-name rules and an optional project-id prefix. |
 | `GET /v1/artifacts/buckets/{bucket}/objects` | viewer | Objects in a bucket by name. Takes `prefix`, `pageToken` and `limit` (1–1000). Proxied in-cluster to the storage-gcs module. |
+| `GET /v1/storage-mirror/mirrors` | viewer | List managed mirrors and catalog-only entries. |
+| `POST /v1/storage-mirror/mirrors` | viewer + mirror realm role | Create a mirror. |
+| `GET /v1/storage-mirror/mirrors/{name}` | viewer | Get a mirror's configuration, status and catalog entry. |
+| `PATCH /v1/storage-mirror/mirrors/{name}` | viewer + mirror realm role | Update mutable fields. |
+| `DELETE /v1/storage-mirror/mirrors/{name}` | viewer + mirror realm role | Unregister a mirror. `purge=true&confirm=<name>` also deletes its data. |
+| `POST /v1/storage-mirror/mirrors/{name}/sync` | viewer + mirror realm role | Request a sync. Returns `requestId` or the `runId` of an active run. |
+| `POST /v1/storage-mirror/mirrors/{name}/sync/cancel` | viewer + mirror realm role | Stop the active sync. |
+| `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress. |
+| `GET /v1/storage-mirror/mirrors/{name}/runs` | viewer | List runs for a mirror. |
+| `POST /v1/storage-mirror/syncs` | viewer + mirror realm role | Sync selected mirrors or all mirrors (`{"all":true}`). |
+| `POST /v1/storage-mirror/import` | viewer + mirror realm role | Bring catalog-only mirrors under module management. |
+| `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, capacity and usage. |
+| `DELETE /v1/storage-mirror/volume` | viewer + mirror realm role | Destroy the volume and all mirror data. Requires `mirror.volume.allowDestroy=true` in Git and `confirm=<instance>`. |
+| `GET /v1/storage-mirror/config` | viewer | Get the effective module configuration. |
 
-The minimum roles apply when role checks are on, which is the default. `sdv_enable_role_checks` in `terraform.tfvars` controls them, see [Role Checks](../deployment_guide.md#role-checks) in the deployment guide; Terraform passes it to GitOps as `config.roleChecks`. Setting it to `false` turns them off, and then every signed-in caller can make every call. That option is deprecated and is removed in the next major Horizon release. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
+The minimum client roles apply when role checks are on, which is the default. `sdv_enable_role_checks` in `terraform.tfvars` controls them, see [Role Checks](../deployment_guide.md#role-checks) in the deployment guide; Terraform passes it to GitOps as `config.roleChecks`. Setting it to `false` turns off client role checks. That option is deprecated and is removed in the next major Horizon release. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
+
+Horizon API proxies `/v1/storage-mirror/*` to the Storage Mirror module and returns `404` when the module is disabled. Writes also require the **mirror realm role**, `horizon-storage-mirror-admin` by default. Keycloak grants it to the `administrators` group and the `realm_admin` composite role. A client role of the same name does not count. This check is independent of `config.roleChecks` and returns a plain-text `403` when the role is missing. The `horizon-api` chart's `mirrorAdminRole` value sets the required realm role; an empty string disables this additional check.
 
 Submit has a further minimum, per template. `GET /v1/catalog` returns it as `requiredRole` (default `developer`) and as `requiredRoleReason` when the template sets one. The values come from the WorkflowTemplate annotations `horizon-sdv.io/required-role` and `horizon-sdv.io/required-role-reason`, read when the catalog is rebuilt. See [Who may submit an exposed template](05_creating-modules.md#2-who-may-submit-an-exposed-template). With role checks on, submit needs `developer` and then that role. A caller below it gets the 403 body below, with `requiredRole` set to the template's role and `reason` set to the annotation. A role that is not in the role order (`roles` on `GET /v1/me`) refuses every caller. With role checks off, the template role is not applied. The same catalog entry returns `submitWarning` when the template sets `horizon-sdv.io/submit-warning`; the Developer Portal shows that text above the submit form.
 
-A caller below the minimum role gets `403` with this body, which the portal and the CLI show as it is:
+A caller below the minimum client role gets `403` with this body, which the portal and the CLI show as it is:
 
 ```json
 {
@@ -66,7 +82,7 @@ Submissions record where they came from in the `horizon-sdv.io/submitted-from` l
 
 The submitter comes from the caller's verified access token, never from the request. Horizon API sets the `submittedBy` parameter to the token's `preferred_username`, and records the token subject (`sub`) as the workflow owner in the `horizon-sdv.io/submitted-by` annotation. Every sensor also stores the username in the `horizon-sdv.io/submitted-by-name` annotation; it is for display only and never decides access. A `submittedBy` parameter or `X-Horizon-Submitted-By` header sent by the client is ignored. The exception is a service account with the `horizon-api` client role `impersonate`: it may name a user in either of them, so a pipeline can attribute a run to a person, and the owner stays the service account. The running, history and detail responses return the owner as `owner`, and `startedBy` as the name to display: the `submitted-by-name` annotation, else the `submittedBy` parameter, else the owner.
 
-Horizon API hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets any pod in the Horizon API and Argo Events namespaces reach that webhook on port 12000, and it applies even when `config.enableNetworkPolicies` is false. The Argo Workflows server creates Workflows directly, without Horizon API's role checks or audit log, so only members of `administrators` can start, stop or delete runs there. Members of `developers` can sign in to it to view workflows, templates and logs.
+Horizon API hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets pods in the Horizon API and Argo Events namespaces and the Storage Mirror controller in the Horizon namespace reach that webhook on port 12000. It applies even when `config.enableNetworkPolicies` is false. The Argo Workflows server creates Workflows directly, without Horizon API's role checks or audit log, so only members of `administrators` can start, stop or delete runs there. Members of `developers` can sign in to it to view workflows, templates and logs.
 
 ## Module Manager endpoints
 
@@ -102,6 +118,11 @@ Every write call to Horizon API and Module Manager emits one single-line JSON au
 | `horizon-api` | `workflows.submit` | `<module>/<template>` |
 | `horizon-api` | `workflows.abort` | `<workflowName>` |
 | `horizon-api` | `workflows.delete` | `<workflowName>` |
+| `horizon-api` | `storage-mirror.create` | `mirrors` |
+| `horizon-api` | `storage-mirror.update`, `storage-mirror.delete`, `storage-mirror.sync`, `storage-mirror.cancel` | `<name>` |
+| `horizon-api` | `storage-mirror.batchSync` | `syncs` |
+| `horizon-api` | `storage-mirror.import` | `import` |
+| `horizon-api` | `storage-mirror.destroyVolume` | `volume` |
 | `module-manager` | `modules.enable` | `<idOrName>` |
 | `module-manager` | `modules.disable` | `<idOrName>` |
 | `module-manager` | `modules.setTargetRevision` | `<idOrName>` |
