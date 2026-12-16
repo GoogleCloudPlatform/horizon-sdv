@@ -107,21 +107,23 @@ Jenkins folder display name: **Cloud Workstations**
 
 An **AI Review** stage is included in a selection of jobs to assist the user in diagnosing any job failure(s) and to provide remediation suggestions.
 
-The stage is **invoked when the build/test stages of the run have failed** and the user has opted in via the `ENABLE_GEMINI_AI_ASSISTANT` parameter. Additionally, the `GEMINI_ANALYSE_ON_SUCCESS` parameter in test jobs can be enabled to analyze CTS/CVD logs for hidden/underlying issues. 
+The stage is **invoked when the build/test stages of the run have failed** and the user has opted in via the `ENABLE_AI_REVIEW` parameter. Additionally, the `AI_REVIEW_ANALYSE_ON_SUCCESS` parameter in test jobs can be enabled to analyze CTS/CVD logs for hidden/underlying issues. 
 
-An LLM-backed agent (Gemini, via Vertex AI) is used to run a sequenced, three-step analysis on the available logs and artifacts; it produces:
-- A **triage** summary (the first fatal error and a failure matrix).
-- A **root cause analysis** (RCA) for each blocker.
-- One or more **proposed fixes** as markdown files under `gemini-assist/`.
+Analysis runs through **Antigravity** on Vertex AI. The agent classifies the failure from staged logs / `test-results`, loads the matching skill under `workloads/common/agentic-ai/antigravity/skills/` (AAOS, CTS, CVD, or OpenBSW), and writes:
 
-_Note: The output is intended as a starting point for triage - not a substitute for engineer review._
+- `gemini-assist/agy_analysis_and_proposed_fix.md` — summary, root cause, and recommended fixes
+- optional `traces/*.json` — session trace
+
+Recommended fixes are proposals only; the harness does not edit sources or run shell commands.
+
+_Note: The output is intended as a starting point for triage — not a substitute for engineer review._
 
 > [!IMPORTANT]
 > - The AI Review stage is **experimental**; behaviour, model availability and output quality can change without notice.
 
 > [!NOTE]
-> - When `AI_REVIEW_RUNTIME=gemini-cli`, the AI Review stage uses the headless [Gemini CLI](https://geminicli.com/docs/cli/headless/) on Vertex AI. Your GCP project must have the relevant Gemini models enabled and the Jenkins service account must have permission to invoke them.
-> - Repository prompts and skills shipped with the platform are **illustrative examples only** and should be tuned (or disabled) for your environment. See the [Gemini CLI integration](../common/agentic-ai/gemini.md) doc for further details.
+> - The AI Review stage uses Antigravity on Vertex AI. Your GCP project must have the relevant Gemini models enabled and the Jenkins service account must have permission to invoke them.
+> - Repository skills shipped with the platform are **illustrative examples only** and should be tuned (or disabled) for your environment. See the [AI review](../common/agentic-ai/ai-review.md) doc for further details.
 
 [ --- Collapsing Section --- ]::
 <details id="ai-review-jobs"><summary>Supported Jobs</summary><hr width="50%">
@@ -130,7 +132,7 @@ The following Jenkins pipeline jobs implement an `AI Review` stage:
 - _Android Workflows_: [AAOS Builder](../android/builds/aaos_builder.md), [AAOS Builder ABFS](../android/builds/aaos_abfs_builder.md), [CTS Execution](../android/tests/cts_execution.md), [CVD Launcher](../android/tests/cvd_launcher.md) 
 - _OpenBSW Workflows_ → [BSW Builder](../openbsw/builds/bsw_builder.md) 
 
-In addition, a standalone [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) job is available in the _Utilities_ area for ad-hoc analysis of user-provided artifacts (e.g. fetched from a GCS bucket).
+In addition, a standalone [AI Review utility](../utilities/gemini_ai_assistant.md) job is available in the _Utilities_ area for ad-hoc analysis of user-provided artifacts (e.g. fetched from a GCS bucket).
 
 <hr width="50%"></details>
 
@@ -138,19 +140,13 @@ In addition, a standalone [Gemini AI Assistant](../utilities/gemini_ai_assistant
 [ --- Collapsing Section --- ]::
 <details id="ai-review-analysis-mechanism"><summary>Analysis Mechanism</summary><hr width="50%"> 
 
-When `AI_REVIEW_RUNTIME=gemini-cli`, the **AI Review** stage uses the same shared Gemini integration scripts (`gemini_initialise.sh`, `gemini_analysis.sh`, `gemini_environment.sh`), located in `workloads/common/agentic-ai/gemini/` no matter which pipeline job it is used in. 
+The **AI Review** stage uses the shared orchestrator `run_ai_review.sh` plus helpers in `workloads/common/agentic-ai/ai-review/`. Analysis always runs through Antigravity (`workloads/common/agentic-ai/antigravity/`).
 
-For a deeper technical reference, see [Gemini CLI integration](../common/agentic-ai/gemini.md).
-A short summary of `gemini-cli` analysis is as follows:
+For a deeper technical reference, see [AI review](../common/agentic-ai/ai-review.md) and [Antigravity AI review](../../../workloads/common/agentic-ai/antigravity/README.md).
 
-A **three-step sequenced** analysis (triage, rca, fix) is executed whereby each step is a separate prompt; the output of step _N_ (`step<N>_output.md`) is appended into the markdown prompt for step _N+1_. The final 'fix' step outputs one or more proposed fix files: `gemini-assist/gemini_proposed_fixes_*.md`.
+A short summary is as follows:
 
-**Prompt = task.** Each prompt file is an individual *task* for a run (i.e. a short invocation - e.g. "Run triage on the test results in /test-results").
-Prompt file contents change for each job / type of job (jobs of similar type may share prompt files) and are stored in `prompt/sequenced` within each pipeline job directory.
-
-**Skill = instruction.** The skill (in `skills.yaml` located with the prompt files for each job) is the *instruction* for how to carry out the tasks. It defines behavior (role, procedure, rules, output format), with headings such as "Procedure:" or "Steps:". 
- 
-See examples of CTS skills and prompts [here](../../../workloads/android/pipelines/tests/cts_execution/prompt/sequenced/README_SKILLS.md).
+Antigravity classifies the failure from staged logs / `test-results`, loads the matching skill under `workloads/common/agentic-ai/antigravity/skills/` (AAOS, CTS, CVD, OpenBSW), and writes `gemini-assist/agy_analysis_and_proposed_fix.md` plus optional `traces/*.json`. Recommended fixes are proposals only; the harness does not edit sources or run shell commands.
 
 <hr width="50%"></details>
 
@@ -161,9 +157,9 @@ See examples of CTS skills and prompts [here](../../../workloads/android/pipelin
 The AI Review stage is controlled by a small set of parameters/environment variables. They are exposed on the individual build/test job pages in the **`Agentic AI: Configuration (Experimental)`** section of the parameters forms. 
 
 > [!TIP]
-> The recommended model configuration when targeting preview functionality is `GEMINI_LOCATION_GLOBAL=true`, `GEMINI_PREVIEW_FEATURES=true` and a pinned model (`GEMINI_MODEL=gemini-3.8-flash` or via `--model` in `GEMINI_COMMAND_LINE`). See [Gemini CLI integration / Known issues](../common/agentic-ai/gemini.md#known-issues) for further detail.
+> The recommended model configuration when targeting preview functionality is `GEMINI_LOCATION_GLOBAL=true`, `GEMINI_PREVIEW_FEATURES=true` and a pinned model (`GEMINI_MODEL=gemini-3.8-flash`). See [AI review / Known issues](../common/agentic-ai/ai-review.md#known-issues) for further detail.
 
-The prompt files themselves are **not** exposed as Jenkins parameters in any of the five pipelines - for `gemini-cli` they are taken directly from the repository at `workloads/<area>/pipelines/.../prompt/sequenced/`. To experiment with different prompts or skills without changing the repo, use the [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) utility job, which accepts uploaded prompt and `skills.yaml` files for `gemini-cli`.
+Skills live under `workloads/common/agentic-ai/antigravity/skills/`. For ad-hoc analysis of archived artifacts, use the [AI Review utility](../utilities/gemini_ai_assistant.md).
 
 <hr width="50%"></details>
 
@@ -173,7 +169,7 @@ The prompt files themselves are **not** exposed as Jenkins parameters in any of 
 
 **Enable AI Review on a Build/Test Job**
 >[!NOTE]
-> The AI Review stage is usually **executed when the previous build/test stages have produced a `FAILURE`**; the only exception is if the `GEMINI_ANALYSE_ON_SUCCESS` parameter is enabled in a test job. To exercise the _AI Review_ stage for a failures do either of the following:
+> The AI Review stage is usually **executed when the previous build/test stages have produced a `FAILURE`**; the only exception is if the `AI_REVIEW_ANALYSE_ON_SUCCESS` parameter is enabled in a test job. To exercise the _AI Review_ stage for a failures do either of the following:
 > - Build/test against a target/revision that you know is broken.
 > - push a deliberately broken [Android Gerrit change](workload_usage_android.md#gerrit) and [build](workload_usage_android.md#gerrit-build) that change (ensuring that the AI Review feature is turned on).
 
@@ -183,15 +179,13 @@ The prompt files themselves are **not** exposed as Jenkins parameters in any of 
 - Navigate to the desired pipeline job
 - Select `Build with Parameters`.
 - In the `Agentic AI: Configuration (Experimental)` section:
-    - Confirm `ENABLE_GEMINI_AI_ASSISTANT` is **checked** (it is not always on by default).
-    - Leave `AI_REVIEW_RUNTIME` on `agy` (the default) or choose `gemini-cli` for the sequenced CLI. Argo charts also default to `agy`.
-    - Optionally edit `GEMINI_COMMAND_LINE` when using `gemini-cli` (e.g. to pin a different model). Antigravity uses `GEMINI_MODEL`.
-    - Optionally change `GEMINI_AI_EXECUTION_TIMEOUT_MINUTES` (choices start at 60). The runner uses 60 minutes when the variable is unset.
+    - Confirm `ENABLE_AI_REVIEW` is **checked** (it is not always on by default).
+    - Optionally change `AI_EXECUTION_TIMEOUT_MINUTES` (choices start at 60). The runner uses 60 minutes when the variable is unset.
 - Configure the rest of the job parameters as required.
 - Click `Build`.
 
 **ALTERNATIVE: Perform an AI Review on a previously failed build**
-The standalone [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) job is also available in the _Utilities_ area for ad-hoc analysis of user-provided artifacts (e.g. fetched from a GCS bucket); this allows analysis (with custom prompts/skills) to be done on a previously-generated set of failed artifacts
+The standalone [AI Review utility](../utilities/gemini_ai_assistant.md) job is also available in the _Utilities_ area for ad-hoc Antigravity analysis of user-provided artifacts (e.g. fetched from a GCS bucket via `GEMINI_ARTIFACTS_COMMAND`)
 
 **Locate the AI Review Stage in the Run**
 - Open the Jenkins run page for the job.
@@ -199,7 +193,7 @@ The standalone [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) job is
 - All review artifacts are presented as Jenkins job artifacts.
 
 > [!NOTE]
-> If you do not see an `AI Review` stage in the pipeline view at all, check that `ENABLE_GEMINI_AI_ASSISTANT` was `true` for the run **and** that the prior stages produced a `FAILURE` result. A successful build skips the stage by design.
+> If you do not see an `AI Review` stage in the pipeline view at all, check that `ENABLE_AI_REVIEW` was `true` for the run **and** that the prior stages produced a `FAILURE` result. A successful build skips the stage by design.
 
 <hr width="50%"></details>
 

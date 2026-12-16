@@ -92,14 +92,9 @@ Define `latest` if wishing to use the latest available version.
 Version of `packer` to install in the builder image.
 Set this to a pinned supported release (recommended), or `latest` if you want the newest available package.
 
-### `ENABLE_GEMINI_AI_ASSISTANT`
+### `ENABLE_AI_REVIEW`
 
-Enable Gemini AI to support in diagnosis of build and test failures.
-
-### `GEMINI_CLI_VERSION`
-
-The version of gemini-cli to be installed.
-Run `npm view @google/gemini-cli versions` for a full list of valid versions.
+Enable AI review tooling (Antigravity SDK) in the image.
 
 ### `ANTIGRAVITY_SDK_VERSION`
 

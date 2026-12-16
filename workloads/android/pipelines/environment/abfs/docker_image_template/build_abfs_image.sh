@@ -66,8 +66,7 @@ buildctl build \
   --opt build-arg:GCLOUD_CLI_VERSION="${GCLOUD_CLI_VERSION}" \
   --opt build-arg:KUBECTL_VERSION="${KUBECTL_VERSION}" \
   --opt build-arg:PACKER_VERSION="${PACKER_VERSION}" \
-  --opt build-arg:ENABLE_GEMINI_AI_ASSISTANT="${ENABLE_GEMINI_AI_ASSISTANT}" \
-  --opt build-arg:GEMINI_CLI_VERSION="${GEMINI_CLI_VERSION}" \
+  --opt build-arg:ENABLE_AI_REVIEW="${ENABLE_AI_REVIEW}" \
   "$@" \
   --opt platform=linux/amd64 \
   --registry-auth-tlscontext "host=${REGISTRY},insecure=true" \

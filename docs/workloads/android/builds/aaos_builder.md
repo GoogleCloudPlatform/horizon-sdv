@@ -177,28 +177,13 @@ Reference [Fleet management](https://docs.cloud.google.com/kubernetes-engine/ent
 - `gcloud container fleet memberships list`
 - `gcloud container fleet memberships get-credentials sdv-cluster`
 
-### `ENABLE_GEMINI_AI_ASSISTANT`
+### `ENABLE_AI_REVIEW`
 
-Enable Gemini AI to support in diagnosis of build and test failures.
+Enable AI review to support in diagnosis of build and test failures. Uses Antigravity skills under `workloads/common/agentic-ai/antigravity/skills/`.
 
-### Gemini prompts
+### `AI_EXECUTION_TIMEOUT_MINUTES`
 
-The job uses prompt files from the repository only; there is no Jenkins parameter to override them. When an analysis path is set, the script uses three default **sequenced** prompts (step1 → step2 → step3; order matters). A single prompt is supported by the script but we do not ship single-prompt files.
-
-### `GEMINI_COMMAND_LINE`
-
-Interface for the headless [gemini-cli](https://geminicli.com/docs/cli/headless/).
-Use this to specify settings such as the [Gemini model](https://ai.google.dev/gemini-api/docs/models) etc, e.g.
-`--debug` to include debug output.
-Note: Prompts are piped via `stdin` and output is redirected to a JSON file.
-
-### `AI_REVIEW_RUNTIME`
-
-`agy` (Antigravity, default) or `gemini-cli`. Jenkins lists `agy` first. When the variable is unset, `run_ai_review.sh` uses `agy`. The AAOS Builder Helm chart sets `aiReviewRuntime` to `agy`, and the review template falls back to `agy` when that value is empty. Antigravity uses the skills under `workloads/common/agentic-ai/antigravity/skills/` and does not read the sequenced prompt files. `gemini-cli` runs those prompts.
-
-### `GEMINI_AI_EXECUTION_TIMEOUT_MINUTES`
-
-Maximum duration in minutes before the review is terminated. Jenkins choices are `60`, `45`, `30`, `20`, `10`, `90`, and `120` (first choice `60`). When unset, `run_ai_review.sh` uses 60 minutes. The Helm chart sets `geminiAiExecutionTimeoutMinutes` to `60`.
+Maximum duration in minutes before the review is terminated. Jenkins choices are `60`, `45`, `30`, `20`, `10`, `90`, and `120` (first choice `60`). When unset, `run_ai_review.sh` uses 60 minutes. The Helm chart sets `aiExecutionTimeoutMinutes` to `60`.
 
 * Prevents jobs from hanging indefinitely.
 * Automatically terminates runaway processes to save build resources.
@@ -433,8 +418,7 @@ These are as follows:
 
 - The shared build cache can significantly accelerate build jobs, but it's not without risks. If a build job crashes or is aborted during initialization, the cache can become unstable, causing subsequent jobs to encounter issues with the `repo sync` command due to lingering lock files. To mitigate this, a retry and recovery process is triggered after multiple failed attempts, which involves deleting and recreating the cache. However, this process can substantially prolong the build job duration.
 
-### Gemini AI assistant (`ENABLE_GEMINI_AI_ASSISTANT`)
+### AI review (`ENABLE_AI_REVIEW`)
 
-- **Experimental:** Gemini-assisted diagnosis in this pipeline is experimental; behavior, quality, and availability can change without notice.
-- **Examples only:** Repository prompts and skills are **illustrative examples**—tune, replace, or disable them for your environment.
-- **Upstream issues:** Problems may come from [Gemini CLI](https://github.com/google-gemini/gemini-cli) itself; see [open issues](https://github.com/google-gemini/gemini-cli/issues) for known bugs and workarounds.
+- **Experimental:** AI review in this pipeline is experimental; behavior, quality, and availability can change without notice.
+- **Examples only:** Repository skills are **illustrative examples**—tune, replace, or disable them for your environment.

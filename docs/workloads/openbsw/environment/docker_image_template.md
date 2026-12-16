@@ -124,14 +124,9 @@ Define `latest` if wishing to use the latest available version.
 Version of `kubectl` to install. The version is typically `1:${GCLOUD_CLI_VERSION}`.
 Define `latest` if wishing to use the latest available version.
 
-### `ENABLE_GEMINI_AI_ASSISTANT`
+### `ENABLE_AI_REVIEW`
 
-Enable Gemini AI to support in diagnosis of build and test failures.
-
-### `GEMINI_CLI_VERSION`
-
-The version of gemini-cli to be installed.
-Run `npm view @google/gemini-cli versions` for a full list of valid versions.
+Enable AI review tooling (Antigravity SDK) in the image.
 
 ### `ANTIGRAVITY_SDK_VERSION`
 

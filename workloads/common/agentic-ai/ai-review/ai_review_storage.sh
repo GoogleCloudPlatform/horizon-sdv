@@ -15,7 +15,7 @@
 # limitations under the License.
 
 # Description:
-# Store Gemini outputs to artifact area.
+# Store AI review outputs to artifact area.
 #
 # Parameters:
 #   Mandatory:
@@ -24,7 +24,7 @@
 #
 # Include common functions and variables.
 # shellcheck disable=SC1091
-source "$(dirname "${BASH_SOURCE[0]}")"/gemini_environment.sh "$0"
+source "$(dirname "${BASH_SOURCE[0]}")"/ai_review_environment.sh "$0"
 
 # Format STORAGE_PATH as a zero-padded two-digit string (e.g. 7/aaa -> 07/aaa, 7 -> 07)
 # shellcheck disable=SC2329

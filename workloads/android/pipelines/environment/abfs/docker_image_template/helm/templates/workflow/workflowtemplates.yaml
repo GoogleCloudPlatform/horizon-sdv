@@ -96,12 +96,12 @@ spec:
       - name: packerVersion
         value: {{ .Values.spec.packerVersion | quote }}
         description: "Packer version to install in the image."
-      - name: enableGeminiAiAssistant
-        value: {{ .Values.spec.enableGeminiAiAssistant | quote }}
-        description: "Enable Gemini AI tooling in the image."
-      - name: geminiCliVersion
-        value: {{ .Values.spec.geminiCliVersion | quote }}
-        description: "Gemini CLI version to install."
+      - name: enableAiReview
+        value: {{ .Values.spec.enableAiReview | quote }}
+        enum:
+          - "true"
+          - "false"
+        description: "Enable AI review tooling (Antigravity) in the image."
       - name: antigravitySdkVersion
         value: {{ .Values.spec.antigravitySdkVersion | quote }}
         description: "Google Antigravity SDK version to install."

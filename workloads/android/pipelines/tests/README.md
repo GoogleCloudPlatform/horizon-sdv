@@ -38,7 +38,7 @@ Scripts and Helm charts shared by **CVD Launcher** and **CTS Execution** Argo wo
 ## Related documentation
 
 - [GCP helpers](../common/gcp/README.md) — metadata token, Compute REST (CF); CVD/CTS Path B uses KCC + GCS
-- [Gemini scripts](../../../docs/workloads/common/agentic-ai/gemini.md) — `run_ai_review.sh`, env vars
+- [AI review](../../../docs/workloads/common/agentic-ai/ai-review.md) — `run_ai_review.sh`, env vars
 - [CF instance template](../../../docs/workloads/android/environment/cf_instance_template.md) — Cuttlefish instance templates (KCC publish)
 - Jenkins / operator docs: [cvd_launcher.md](../../../docs/workloads/android/tests/cvd_launcher.md), [cts_execution.md](../../../docs/workloads/android/tests/cts_execution.md)
 - Chart READMEs: [cvd_launcher/helm/README.md](cvd_launcher/helm/README.md), [cts_execution/helm/README.md](cts_execution/helm/README.md)
@@ -59,24 +59,24 @@ Charts: [`cvd_launcher/helm/README.md`](cvd_launcher/helm/README.md), [`cts_exec
 
 After ephemeral GCE finishes, the workflow has a tarball of guest logs under `/tmp/cvd-argo-artifacts`. **`gemini_argo_prepare_staging.sh`** copies that into `/workspace/test-results` (and unpacks Cuttlefish zips) so Gemini can read `kernel.log` and host logs the same way as Jenkins.
 
-Argo uses the same **`run_ai_review.sh`** entrypoint as **aaos-builder** and Jenkins (inline **`gemini-review`** in each chart’s **`_gemini.tpl`**, not cluster **`ai-review`** **`templateRef`**).
+Argo uses the same **`run_ai_review.sh`** entrypoint as **aaos-builder** and Jenkins (inline **`ai-review`** in each chart’s **`_ai-review.tpl`**, not cluster **`ai-review`** **`templateRef`**).
 
 ```
-run-*-ephemeral-gce → prepare-gemini-on-* → gemini-ai-review-on-* (gemini-review)
+run-*-ephemeral-gce → prepare-ai-review-on-* → ai-review-on-* (ai-review)
                       ↑ gemini_argo_prepare_staging.sh   ↑ run_ai_review.sh + review-post-*.sh
 ```
 
 | Asset | Role |
 |-------|------|
 | [`gemini_argo_prepare_staging.sh`](gemini_argo_prepare_staging.sh) | Merge `/tmp/cvd-argo-artifacts` into PVC **`/workspace/test-results`**; unzip Cuttlefish logs; CTS Phase 0 file mirror; MTK-failure skip + optional GCS sync. |
-| [`hooks/review-post-argowf.sh`](hooks/review-post-argowf.sh) | Shared post-hook: **`gemini_storage.sh`** upload logic. |
+| [`hooks/review-post-argowf.sh`](hooks/review-post-argowf.sh) | Shared post-hook: **`ai_review_storage.sh`** upload logic. |
 | [`cvd_launcher/hooks/review-post-cvd.sh`](cvd_launcher/hooks/review-post-cvd.sh) | CVD wrapper (`GEMINI_HOOK_PROFILE=cvd`). |
 | [`cts_execution/hooks/review-post-cts.sh`](cts_execution/hooks/review-post-cts.sh) | CTS wrapper (`GEMINI_HOOK_PROFILE=cts`). |
-| `*/helm/templates/workflow/_gemini.tpl` | **`prepare-gemini-cvd`** / **`prepare-gemini-cts`** and **`gemini-review`** container specs. |
+| `*/helm/templates/workflow/_ai-review.tpl` | **`prepare-ai-review-cvd`** / **`prepare-ai-review-cts`** and **`ai-review`** container specs. |
 
 **Environment (prepare step):** `WORKSPACE`, `TEST_RESULTS_STAGING_GCS_URI`, `BUILD_NUMBER`, `GEMINI_PREPARE_MODE` (`cvd` \| `cts`), `CLOUD_PROJECT` (MTK skip upload).
 
-**Environment (review step):** See [`docs/workloads/common/agentic-ai/gemini.md`](../../../docs/workloads/common/agentic-ai/gemini.md). Argo sets **`GEMINI_SKIP_MOVE_ARTIFACTS=1`**, **`ANALYSIS_WORKING_DIRECTORY=/workspace/test-results`**, and hook dir/profile per chart.
+**Environment (review step):** See [`docs/workloads/common/agentic-ai/ai-review.md`](../../../docs/workloads/common/agentic-ai/ai-review.md). Argo sets **`GEMINI_SKIP_MOVE_ARTIFACTS=1`**, **`ANALYSIS_WORKING_DIRECTORY=/workspace/test-results`**, and hook dir/profile per chart.
 
 ## Jenkins vs Argo
 

@@ -25,17 +25,13 @@ ARG TERRAFORM_VERSION=""
 ARG GCLOUD_CLI_VERSION="latest"
 ARG KUBECTL_VERSION="latest"
 
-# NODE required for gemini
-ARG NODEJS_VERSION
-
-# Install gemini-cli if enabled.
-ARG ENABLE_GEMINI_AI_ASSISTANT="false"
-ARG GEMINI_CLI_VERSION="latest"
+# Install AI review tooling (Antigravity) if enabled.
+ARG ENABLE_AI_REVIEW="false"
 ARG ANTIGRAVITY_SDK_VERSION="0.1.16"
 
-# Install common packages. python3, python3-yaml (PyYAML) for Gemini skills conversion at runtime;
+# Install common packages. python3, python3-yaml (PyYAML) for runtime helpers;
 # python3-numpy for SSH IAP tunnelling. libsecret-1-0 for clients that use the Secret Service API
-# (avoids missing libsecret-1.so.0 when running gemini-cli / IDE credential helpers in the image).
+# (avoids missing libsecret-1.so.0 when running credential helpers in the image).
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends apt-utils && \
     apt-get -y upgrade && \
@@ -43,7 +39,6 @@ RUN apt-get update -y && \
     apt-transport-https ca-certificates \
     gnupg software-properties-common curl git sudo jq openssh-client procps libsecret-1-0 \
     zip unzip python3 python3-yaml python3-numpy python3-pip && \
-    apt-get update -y &&  apt install -y npm && \
     rm -rf /var/lib/apt/lists/*
 
 # The following installs gcloud sdk including gcloud storage required for uploading
@@ -86,16 +81,9 @@ RUN git config --global user.email "abfs.jenkins@dummy.com" && \
     git config --global user.name "ABFS Jenkins" && \
     git config --global color.ui false
 
-# Node version manager
-RUN if [ "$ENABLE_GEMINI_AI_ASSISTANT" = "true" ]; then \
-      echo "\033[1;32mInstalling gemini-cli@${GEMINI_CLI_VERSION}\033[0m" && \
-      sudo npm cache clean -f && \
-      sudo npm install -g n && \
-      sudo n "${NODEJS_VERSION}" && \
-      sudo ln -sf /usr/local/bin/node /usr/local/bin/nodejs || true && \
-      sudo npm install -g @google/gemini-cli@${GEMINI_CLI_VERSION} && \
+RUN if [ "$ENABLE_AI_REVIEW" = "true" ]; then \
       sudo rm -f /usr/lib/python3*/EXTERNALLY-MANAGED && \
       echo "\033[1;32mInstalling google-antigravity@${ANTIGRAVITY_SDK_VERSION}\033[0m" && \
-      sudo pip3 install "google-antigravity==${ANTIGRAVITY_SDK_VERSION}" && \
+      sudo pip3 install "google-antigravity==${ANTIGRAVITY_SDK_VERSION}" "pydantic>=2" && \
       sudo pip install "google-cloud-logging"; \
     fi

@@ -40,7 +40,7 @@ spec:
   securityContext:
     fsGroup: 1000
 {{- if or $root.Values.spec.nodeSelector $root.Values.spec.tolerations }}
-  # Applies to workflow pods; gemini-review is inline (native volumeMounts for gemini-test-results PVC).
+  # Applies to workflow pods; ai-review is inline (native volumeMounts for gemini-test-results PVC).
   podSpecPatch: |
 {{- if $root.Values.spec.nodeSelector }}
     nodeSelector:
@@ -124,12 +124,18 @@ spec:
       - name: cvdCommandLine
         value: '/usr/bin/cvd create --noresume -config=auto -report_anonymous_usage_stats=no --num_instances="${NUM_INSTANCES}" --cpus="${VM_CPUS}" --memory_mb="${VM_MEMORY_MB}" --console=true --setupwizard_mode DISABLED --enable_host_bluetooth false --gpu_mode guest_swiftshader'
         description: "WARNING: sdv targets use a different cvd command - see workload doc"
-      - name: enableGeminiAiAssistant
-        value: {{ $root.Values.spec.enableGeminiAiAssistant | default "true" | quote }}
-        description: "Enable Gemini AI review on failure when true; success-path review also requires geminiAnalyseOnSuccess (aaos-builder parity)."
-      - name: geminiAnalyseOnSuccess
-        value: {{ $root.Values.spec.geminiAnalyseOnSuccess | default "false" | quote }}
-        description: "When true with enableGeminiAiAssistant, run Gemini AI review after successful CVD (default from Helm spec.geminiAnalyseOnSuccess)."
+      - name: enableAiReview
+        value: {{ $root.Values.spec.enableAiReview | default "true" | quote }}
+        enum:
+          - "true"
+          - "false"
+        description: "Enable AI review on failure when true; success-path review also requires aiReviewAnalyseOnSuccess."
+      - name: aiReviewAnalyseOnSuccess
+        value: {{ $root.Values.spec.aiReviewAnalyseOnSuccess | default "false" | quote }}
+        enum:
+          - "true"
+          - "false"
+        description: "When true with enableAiReview, run AI review after successful CVD (default from Helm spec.aiReviewAnalyseOnSuccess)."
       - name: ctsArtifactStorageSolution
         value: "GCS_BUCKET"
         description: "Artifact backend for storage scripts (typically GCS_BUCKET; same env as CTS_ARTIFACT_STORAGE_SOLUTION)."
@@ -146,12 +152,6 @@ spec:
       - name: submittedBy
         value: ""
         description: "Jenkins BUILD_USER_ID equivalent for private MTK testbenches. Horizon API sets it to the caller's Keycloak username."
-      - name: aiReviewRuntime
-        value: {{ $root.Values.spec.aiReviewRuntime | default "agy" | quote }}
-        enum:
-          - agy
-          - gemini-cli
-        description: "AI review runtime: agy (Antigravity SDK, default) or gemini-cli."
   templates:
     - name: main
       dag:
@@ -220,10 +220,10 @@ spec:
                   value: '{{ "{{" }}workflow.parameters.mtkConnectTunnelPort{{ "}}" }}'
                 - name: cvdCommandLine
                   value: '{{ "{{" }}workflow.parameters.cvdCommandLine{{ "}}" }}'
-                - name: enableGeminiAiAssistant
-                  value: '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}'
-                - name: geminiAnalyseOnSuccess
-                  value: '{{ "{{" }}workflow.parameters.geminiAnalyseOnSuccess{{ "}}" }}'
+                - name: enableAiReview
+                  value: '{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}'
+                - name: aiReviewAnalyseOnSuccess
+                  value: '{{ "{{" }}workflow.parameters.aiReviewAnalyseOnSuccess{{ "}}" }}'
                 - name: ctsArtifactStorageSolution
                   value: '{{ "{{" }}workflow.parameters.ctsArtifactStorageSolution{{ "}}" }}'
                 - name: storageBucketDestination
@@ -258,7 +258,7 @@ spec:
               refresh-pipeline-git-creds-after-ephemeral.Succeeded &&
 {{- end }}
               run-cvd-ephemeral-gce.Succeeded
-            when: "'{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == \"true\" && '{{ "{{" }}workflow.parameters.geminiAnalyseOnSuccess{{ "}}" }}' != \"true\""
+            when: "'{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == \"true\" && '{{ "{{" }}workflow.parameters.aiReviewAnalyseOnSuccess{{ "}}" }}' != \"true\""
             arguments:
               parameters:
                 - name: stagingUri
@@ -267,14 +267,14 @@ spec:
                 - name: cvd-argo-artifacts
                   optional: true
                   from: '{{ "{{" }}tasks.run-cvd-ephemeral-gce.outputs.artifacts.cvd-argo-artifacts{{ "}}" }}'
-          - name: prepare-gemini-on-failure
-            template: prepare-gemini-cvd
+          - name: prepare-ai-review-on-failure
+            template: prepare-ai-review-cvd
             depends: >-
 {{- if and (eq $auth "app") $sharedWs }}
               refresh-pipeline-git-creds-after-ephemeral.Succeeded &&
 {{- end }}
               (run-cvd-ephemeral-gce.Failed || run-cvd-ephemeral-gce.Errored)
-            when: "'{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == \"true\""
+            when: "'{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == \"true\""
             arguments:
               artifacts:
                 - name: cvd-argo-artifacts
@@ -285,14 +285,16 @@ spec:
                   value: '{{ "{{" }}workflow.uid{{ "}}" }}'
                 - name: testResultsStagingGcsUri
                   value: '{{ "{{" }}tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri{{ "}}" }}'
-          - name: gemini-ai-review-on-failure
-            template: gemini-review
-            depends: prepare-gemini-on-failure.Succeeded
+                - name: allowEmptyStaging
+                  value: "true"
+          - name: ai-review-on-failure
+            template: ai-review
+            depends: prepare-ai-review-on-failure.Succeeded
             when: >-
-              '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == "true" &&
-              '{{ "{{" }}tasks.prepare-gemini-on-failure.outputs.parameters.skipGemini{{ "}}" }}' != "true"
+              '{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == "true" &&
+              '{{ "{{" }}tasks.prepare-ai-review-on-failure.outputs.parameters.skipAiReview{{ "}}" }}' != "true"
             arguments:
-{{- if eq (include "cvd-launcher.useGeminiReviewGitArtifact" $root) "true" }}
+{{- if eq (include "cvd-launcher.useAiReviewGitArtifact" $root) "true" }}
               artifacts:
                 - name: pipeline-repo
                   path: /workspace
@@ -304,14 +306,14 @@ spec:
               parameters:
                 - name: storageBucketDestination
                   value: '{{ "{{" }}tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri{{ "}}" }}'
-          - name: prepare-gemini-on-success
-            template: prepare-gemini-cvd
+          - name: prepare-ai-review-on-success
+            template: prepare-ai-review-cvd
             depends: >-
 {{- if and (eq $auth "app") $sharedWs }}
               refresh-pipeline-git-creds-after-ephemeral.Succeeded &&
 {{- end }}
               run-cvd-ephemeral-gce.Succeeded
-            when: "'{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == \"true\" && '{{ "{{" }}workflow.parameters.geminiAnalyseOnSuccess{{ "}}" }}' == \"true\""
+            when: "'{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == \"true\" && '{{ "{{" }}workflow.parameters.aiReviewAnalyseOnSuccess{{ "}}" }}' == \"true\""
             arguments:
               artifacts:
                 - name: cvd-argo-artifacts
@@ -322,15 +324,15 @@ spec:
                   value: '{{ "{{" }}workflow.uid{{ "}}" }}'
                 - name: testResultsStagingGcsUri
                   value: '{{ "{{" }}tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri{{ "}}" }}'
-          - name: gemini-ai-review-on-success
-            template: gemini-review
-            depends: prepare-gemini-on-success.Succeeded
+          - name: ai-review-on-success
+            template: ai-review
+            depends: prepare-ai-review-on-success.Succeeded
             when: >-
-              '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == "true" &&
-              '{{ "{{" }}workflow.parameters.geminiAnalyseOnSuccess{{ "}}" }}' == "true" &&
-              '{{ "{{" }}tasks.prepare-gemini-on-success.outputs.parameters.skipGemini{{ "}}" }}' != "true"
+              '{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == "true" &&
+              '{{ "{{" }}workflow.parameters.aiReviewAnalyseOnSuccess{{ "}}" }}' == "true" &&
+              '{{ "{{" }}tasks.prepare-ai-review-on-success.outputs.parameters.skipAiReview{{ "}}" }}' != "true"
             arguments:
-{{- if eq (include "cvd-launcher.useGeminiReviewGitArtifact" $root) "true" }}
+{{- if eq (include "cvd-launcher.useAiReviewGitArtifact" $root) "true" }}
               artifacts:
                 - name: pipeline-repo
                   path: /workspace
@@ -395,8 +397,8 @@ spec:
           - name: mtkConnectPublic
           - name: mtkConnectTunnelPort
           - name: cvdCommandLine
-          - name: enableGeminiAiAssistant
-          - name: geminiAnalyseOnSuccess
+          - name: enableAiReview
+          - name: aiReviewAnalyseOnSuccess
           - name: ctsArtifactStorageSolution
           - name: storageBucketDestination
           - name: storageLabels
@@ -466,12 +468,10 @@ spec:
             value: {{ $root.Values.spec.remoteUser | default "jenkins" | quote }}
           - name: BUILD_USER_ID
             value: "{{ "{{" }}inputs.parameters.submittedBy{{ "}}" }}"
-          - name: ENABLE_GEMINI_AI_ASSISTANT
-            value: "{{ "{{" }}inputs.parameters.enableGeminiAiAssistant{{ "}}" }}"
-          - name: GEMINI_ANALYSE_ON_SUCCESS
-            value: "{{ "{{" }}inputs.parameters.geminiAnalyseOnSuccess{{ "}}" }}"
-          - name: GEMINI_COMMAND_LINE
-            value: {{ $root.Values.spec.geminiCommandLine | default "gemini --yolo --output-format json" | quote }}
+          - name: ENABLE_AI_REVIEW
+            value: "{{ "{{" }}inputs.parameters.enableAiReview{{ "}}" }}"
+          - name: AI_REVIEW_ANALYSE_ON_SUCCESS
+            value: "{{ "{{" }}inputs.parameters.aiReviewAnalyseOnSuccess{{ "}}" }}"
           - name: CTS_ARTIFACT_STORAGE_SOLUTION
             value: "{{ "{{" }}inputs.parameters.ctsArtifactStorageSolution{{ "}}" }}"
           - name: GEMINI_TEST_RESULTS_STAGING_URI
@@ -482,6 +482,8 @@ spec:
             value: {{ $root.Values.spec.geminiPreviewFeatures | default "true" | quote }}
           - name: GEMINI_LOCATION_GLOBAL
             value: {{ $root.Values.spec.geminiLocationGlobal | default "true" | quote }}
+          - name: GEMINI_MODEL
+            value: {{ $root.Values.spec.geminiModel | default "" | quote }}
           - name: SOFT_FEATURE_ENABLED_MTK_CONNECT
             value: {{ $mtkOn | quote }}
         envFrom:
@@ -605,5 +607,5 @@ spec:
             bash "${WORKSPACE}/workloads/android/pipelines/tests/cvd_argo_gce/cvd_argo_sync_vm_artifacts_to_staging.sh"
 
 {{ include "cvd-launcher.template.fetch-pipeline" $root }}
-{{ include "cvd-launcher.template.prepare-gemini-cvd" $root }}
-{{ include "cvd-launcher.template.gemini-review" $root }}
+{{ include "cvd-launcher.template.prepare-ai-review-cvd" $root }}
+{{ include "cvd-launcher.template.ai-review" $root }}

@@ -183,17 +183,9 @@ pipelineJob('OpenBSW/Environment/Docker Image Template') {
       separatorStyle("${SEPARATOR_STYLE}")
     }
     booleanParam {
-      name('ENABLE_GEMINI_AI_ASSISTANT')
-      defaultValue(${ENABLE_GEMINI_AI_ASSISTANT})
-      description('''<p>Enable Gemini AI to support in diagnosis of build and test failures.</p>''')
-    }
-    stringParam {
-      name('GEMINI_CLI_VERSION')
-      defaultValue("${GEMINI_CLI_VERSION}")
-      description('''<p>The version of gemini-cli to be installed.<br/>
-        <b>Default</b>: Latest available version.<br/>
-        <b>Reference</b>: Run <code>npm view @google/gemini-cli versions</code> for a full list of valid versions.</p>''')
-      trim(true)
+      name('ENABLE_AI_REVIEW')
+      defaultValue(${ENABLE_AI_REVIEW})
+      description('''<p>Enable AI review to support in diagnosis of build and test failures.</p>''')
     }
     stringParam {
       name('ANTIGRAVITY_SDK_VERSION')

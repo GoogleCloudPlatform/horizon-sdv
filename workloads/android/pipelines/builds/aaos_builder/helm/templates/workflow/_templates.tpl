@@ -29,7 +29,7 @@ Workflow template fragments for aaos-builder.
 {{- else }}
 {{ include "aaos-builder.template.init" $ctx }}
 {{ include "aaos-builder.template.build" $ctx }}
-{{ include "aaos-builder.template.gemini-review" $ctx }}
+{{ include "aaos-builder.template.ai-review" $ctx }}
 {{ include "aaos-builder.template.storage" $ctx }}
 {{ include "aaos-builder.template.fail-workflow" $ctx }}
 {{- end }}

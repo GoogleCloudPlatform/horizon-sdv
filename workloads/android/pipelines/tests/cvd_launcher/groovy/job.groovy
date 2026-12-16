@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-def model = ('${GEMINI_MODEL}' && '${GEMINI_MODEL}' != 'null' && !'${GEMINI_MODEL}'.contains('${')) ? "--model ${'${GEMINI_MODEL}'} " : ""
-
 def cvdJobFullName = 'Android/Tests/CVD Launcher'
 
 pipelineJob(cvdJobFullName) {
@@ -37,26 +35,22 @@ pipelineJob(cvdJobFullName) {
     </ul>
     <p><b>Agentic AI (experimental):</b></p>
     <ul>
-      <li>When <i>Agentic AI</i> is enabled, this job runs a sequenced triage over Cuttlefish /
+      <li>When <i>Agentic AI</i> is enabled, this job runs Antigravity AI review over Cuttlefish /
           CVD logs (guest <code>kernel.log</code>, <code>launcher.log</code>, logcat, host
           <code>cvd-*.log</code>) after a failed run.</li>
       <li>Experimental: non-deterministic models can produce slightly different summaries on
-          repeat runs — re-run Gemini or tighten diagnostics collection if output looks
+          repeat runs — re-run AI Review or tighten diagnostics collection if output looks
           incomplete.</li>
-      <li>Set <code>GEMINI_ANALYSE_ON_SUCCESS=true</code> to run AI Review on <b>passing</b>
-          builds too — required if you want Gemini artifacts
-          (<code>gemini-assist/</code>, <code>step*_output.md</code>) archived alongside a
+      <li>Set <code>AI_REVIEW_ANALYSE_ON_SUCCESS=true</code> to run AI Review on <b>passing</b>
+          builds too — required if you want AI review artifacts
+          (<code>gemini-assist/</code>, <code>traces/</code>) archived alongside a
           successful run.</li>
     </ul>
-    <p><b>Utilities — Gemini AI Assistant:</b></p>
+    <p><b>Utilities — AI Review utility:</b></p>
     <ul>
-      <li>Same prompts, <code>skills.yaml</code>, and artifact layout as AI Review on this
-          pipeline — iterate on triage or proposed fixes <b>without</b> re-running a lengthy
-          CVD or CTS job.</li>
-      <li>Supply the workspace or archived <code>test-results/</code> as inputs.</li>
-      <li>The Phase 0 boot preflight in the CVD <code>skills.yaml</code> auto-routes between
-          boot-failure and runtime-issue lanes — same prompts cover success <b>and</b>
-          failure.</li>
+      <li>Ad-hoc Antigravity review of archived artifacts without re-running a lengthy
+          CVD or CTS job. Point <code>GEMINI_ARTIFACTS_COMMAND</code> at the archived
+          <code>test-results/</code> (or equivalent).</li>
     </ul>
     <br/><div style="border-top: 1px solid #ccc; width: 100%;"></div><br/>""")
 
@@ -203,36 +197,23 @@ pipelineJob(cvdJobFullName) {
     }
 
     booleanParam {
-      name('ENABLE_GEMINI_AI_ASSISTANT')
-      defaultValue(${ENABLE_GEMINI_AI_ASSISTANT})
-      description('''<p>Enable <b>Gemini AI Assistant</b> triage on failure (same pipeline stage pattern as CTS Execution). Uses sequenced prompts under <code>cvd_launcher/prompt/sequenced</code> (guest <code>kernel.log</code>, <code>launcher.log</code>, userspace logcat under <code>**/logs/</code>, host <code>cvd</code> logs). <b>Experimental:</b> output may vary slightly between runs; you may <b>re-run</b> the job to get another pass over the same artifacts. Not a substitute for engineering review of images and bootconfig.</p>''')
+      name('ENABLE_AI_REVIEW')
+      defaultValue(${ENABLE_AI_REVIEW})
+      description('''<p>Enable <b>AI review</b> triage on failure (same pipeline stage pattern as CTS Execution). Uses Antigravity skills for CVD (guest <code>kernel.log</code>, <code>launcher.log</code>, userspace logcat under <code>**/logs/</code>, host <code>cvd</code> logs). <b>Experimental:</b> output may vary slightly between runs; you may <b>re-run</b> the job to get another pass over the same artifacts. Not a substitute for engineering review of images and bootconfig.</p>''')
     }
 
     choiceParam {
-      name('AI_REVIEW_RUNTIME')
-      description('''<p>AI Review runtime: <code>agy</code> (Antigravity SDK, default) or <code>gemini-cli</code> (CLI).</p>''')
-      choices(['agy', 'gemini-cli'])
-    }
-
-    choiceParam {
-      name('GEMINI_AI_EXECUTION_TIMEOUT_MINUTES')
+      name('AI_EXECUTION_TIMEOUT_MINUTES')
       description('''
-        <p>Maximum duration in minutes allowed for the Gemini assistant to run before automatic termination.</p>
+        <p>Maximum duration in minutes allowed for AI review to run before automatic termination.</p>
         <p><i>Note: This safety limit prevents hung processes and optimizes resource usage.</i></p>''')
       choices(['60', '45', '30', '20', '10', '90', '120'])
     }
 
     booleanParam {
-      name('GEMINI_ANALYSE_ON_SUCCESS')
+      name('AI_REVIEW_ANALYSE_ON_SUCCESS')
       defaultValue(false)
       description('''<p>Optional: also run the AI Review stage when the job result is <b>SUCCESS</b> (default is failure-only).<br/> Use this to surface hidden issues in CTS/CVD logs on otherwise-green runs.</p>''')
-    }
-
-    stringParam {
-      name('GEMINI_COMMAND_LINE')
-      defaultValue("gemini ${model} --yolo --output-format json")
-      description('''<p>Headless <a href="https://geminicli.com/docs/cli/headless/" target="_blank">gemini-cli</a> invocation.</p>''')
-      trim(true)
     }
 
     separator {

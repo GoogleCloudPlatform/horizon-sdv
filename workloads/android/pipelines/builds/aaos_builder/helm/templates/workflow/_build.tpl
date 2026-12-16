@@ -55,16 +55,6 @@ Dependencies: requires init and compute-vars output.
     env:
 {{- include "aaos-builder.commonEnv" . | nindent 6 }}
 {{- include "aaos-builder.androidVersionEnv" . | nindent 6 }}
-      - name: GEMINI_PROMPT_FILE
-        value: {{ printf "%s/workloads/android/pipelines/builds/aaos_builder/prompt/build_prompt_single.txt" (include "aaos-builder.pipelineMonorepoPath" .) | quote }}
-      - name: GEMINI_PREVIEW_FEATURES
-        value: {{ .Values.spec.geminiPreviewFeatures | quote }}
-      - name: GEMINI_LOCATION_GLOBAL
-        value: {{ .Values.spec.geminiLocationGlobal | quote }}
-      - name: GEMINI_COMMAND_LINE
-        value: {{ include "aaos-builder.geminiCommandLineResolved" . | quote }}
-      - name: GEMINI_AI_EXECUTION_TIMEOUT_MINUTES
-        value: {{ .Values.spec.geminiAiExecutionTimeoutMinutes | default "60" | quote }}
     resources:
       # Build step sizing for c2d-highcpu-112 (leave headroom for system/Argo).
       limits:

@@ -376,7 +376,7 @@ pipeline {
         stage ('AI Review'){
           when {
             allOf {
-              expression { env.ENABLE_GEMINI_AI_ASSISTANT == 'true' }
+              expression { env.ENABLE_AI_REVIEW == 'true' }
               expression { currentBuild.currentResult == 'FAILURE' }
             }
           }
@@ -387,28 +387,17 @@ pipeline {
                   set +x
                   export PIPELINE_REPO_ROOT="${WORKSPACE}"
                   export GEMINI_ANALYSIS_PATH="${WORKSPACE}"
-                  export AI_REVIEW_RUNTIME="${AI_REVIEW_RUNTIME:-agy}"
-                  export GEMINI_AI_EXECUTION_TIMEOUT_MINUTES="${GEMINI_AI_EXECUTION_TIMEOUT_MINUTES:-60}"
+                  export AI_EXECUTION_TIMEOUT_MINUTES="${AI_EXECUTION_TIMEOUT_MINUTES:-60}"
                   export GEMINI_PREVIEW_FEATURES="${GEMINI_PREVIEW_FEATURES}"
                   [ "$GEMINI_LOCATION_GLOBAL" = "true" ] && export GOOGLE_CLOUD_LOCATION="global" || export GOOGLE_CLOUD_LOCATION="${CLOUD_REGION}"
                   export GOOGLE_CLOUD_PROJECT="${CLOUD_PROJECT}"
                   export GEMINI_MODEL="${GEMINI_MODEL:-}"
-                  export GEMINI_COMMAND_LINE="${GEMINI_COMMAND_LINE}"
-                  BSW_PROMPT_DIR="${WORKSPACE}/workloads/openbsw/pipelines/builds/bsw_builder/prompt/sequenced"
-                  export GEMINI_PROMPT_FILE="${BSW_PROMPT_DIR}/step1_triage.txt"
-                  export GEMINI_PROMPT_FILE_2="${BSW_PROMPT_DIR}/step2_rca.txt"
-                  export GEMINI_PROMPT_FILE_3="${BSW_PROMPT_DIR}/step3_fixes.txt"
                   export GEMINI_SKIP_MOVE_ARTIFACTS="1"
-                  bash "${WORKSPACE}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+                  bash "${WORKSPACE}/workloads/common/agentic-ai/ai-review/run_ai_review.sh"
                   '''
                 }
                 archiveArtifacts artifacts: 'gemini-assist/*', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
                 archiveArtifacts artifacts: 'traces/*.json', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
-                script {
-                  if (params.AI_REVIEW_RUNTIME != 'agy') {
-                    archiveArtifacts artifacts: 'headless_output*.json', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: false
-                  }
-                }
                 script {
                   if (fileExists('gemini-client-error.zip')) {
                     archiveArtifacts artifacts: 'gemini-client-error.zip', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
@@ -427,7 +416,7 @@ pipeline {
                   OPENBSW_ARTIFACT_ROOT_NAME="${OPENBSW_BUILD_BUCKET_ROOT_NAME}" \
                   STORAGE_BUCKET_DESTINATION="${STORAGE_BUCKET_DESTINATION}" \
                   STORAGE_LABELS="${STORAGE_LABELS}" \
-                  ENABLE_GEMINI_AI_ASSISTANT="${ENABLE_GEMINI_AI_ASSISTANT}" \
+                  ENABLE_AI_REVIEW="${ENABLE_AI_REVIEW}" \
                   ./workloads/openbsw/pipelines/builds/bsw_builder/bsw_storage.sh
                 '''
                 archiveArtifacts artifacts: '*artifacts*.txt', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true

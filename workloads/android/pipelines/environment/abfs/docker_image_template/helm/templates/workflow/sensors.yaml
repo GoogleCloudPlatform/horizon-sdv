@@ -65,8 +65,7 @@ spec:
                     - name: gcloudCliVersion
                     - name: kubectlVersion
                     - name: packerVersion
-                    - name: enableGeminiAiAssistant
-                    - name: geminiCliVersion
+                    - name: enableAiReview
                     - name: antigravitySdkVersion
           parameters:
             - src:
@@ -136,16 +135,12 @@ spec:
               dest: spec.arguments.parameters.12.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.enableGeminiAiAssistant
+                dataKey: body.enableAiReview
               dest: spec.arguments.parameters.13.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.geminiCliVersion
-              dest: spec.arguments.parameters.14.value
-            - src:
-                dependencyName: webhook-dep
                 dataKey: body.antigravitySdkVersion
-              dest: spec.arguments.parameters.15.value
+              dest: spec.arguments.parameters.14.value
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Sensor

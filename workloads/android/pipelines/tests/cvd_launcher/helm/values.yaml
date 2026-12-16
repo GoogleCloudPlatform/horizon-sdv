@@ -77,23 +77,18 @@ spec:
     limits:
       cpu: "32000m"
       memory: "64Gi"
-  # Gemini AI Review (aaos-builder parity): enableGeminiAiAssistant and geminiAnalyseOnSuccess are workflow/webhook parameters (defaults here).
-  # Model/command: non-empty geminiModel builds gemini --model <name> --yolo --output-format json for gemini-review;
-  # if geminiModel is empty, geminiCommandLine is passed through unchanged.
-  enableGeminiAiAssistant: "true"
-  # AI review execution runtime: agy (chart default) or gemini-cli.
-  aiReviewRuntime: "agy"
+  # AI review (Antigravity): enableAiReview and aiReviewAnalyseOnSuccess are workflow/webhook parameters (defaults here).
+  enableAiReview: "true"
   geminiModel: "gemini-3.8-flash"
-  geminiAnalyseOnSuccess: "false"
-  geminiCommandLine: "gemini --yolo --output-format json"
+  aiReviewAnalyseOnSuccess: "false"
   geminiPreviewFeatures: "true"
   geminiLocationGlobal: "true"
   geminiStagingStorageSize: "5Gi"
-  geminiAiExecutionTimeoutMinutes: "60"
-  # Bucket name only (no gs://) for gemini_storage.sh final Gemini outputs. If empty and cloudProject is set, defaults to "<cloudProject>-aaos".
+  aiExecutionTimeoutMinutes: "60"
+  # Bucket name only (no gs://) for ai_review_storage.sh final AI review outputs. If empty and cloudProject is set, defaults to "<cloudProject>-aaos".
   # workflow.parameters.storageBucketDestination defaults to parent gs://<cloudProject>-aaos/Android/Tests/<androidTestsWorkflowArtifactFolder>; DAG step compute-test-results-staging-uri appends /<YYYY-MM-DD-HHMMSS>_<workflow.name> (aaos-builder parity).
   geminiArtifactRootName: ""
-  # Path segment under gs://<cloudProject>-aaos/Android/Tests/ for workflow test-result / Gemini staging (not a WorkflowTemplate submit parameter).
+  # Path segment under gs://<cloudProject>-aaos/Android/Tests/ for workflow test-result / AI review staging (not a WorkflowTemplate submit parameter).
   androidTestsWorkflowArtifactFolder: CVD_Launcher_Workflows
   geminiPodResources:
     requests:

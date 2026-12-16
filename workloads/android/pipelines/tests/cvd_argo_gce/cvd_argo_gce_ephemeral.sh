@@ -108,7 +108,7 @@ function write_job_env_for_vm() {
     MTK_CONNECT_PUBLIC MTK_CONNECT_TUNNEL_PORT MTK_CONNECT_ENABLE
     ANDROID_VERSION CTS_DOWNLOAD_URL CTS_TESTPLAN CTS_MODULE CTS_RETRY_STRATEGY
     CTS_MAX_TESTCASE_RUN_COUNT CTS_TIMEOUT SHARD_COUNT
-    ENABLE_GEMINI_AI_ASSISTANT GEMINI_ANALYSE_ON_SUCCESS GEMINI_COMMAND_LINE
+    ENABLE_AI_REVIEW AI_REVIEW_ANALYSE_ON_SUCCESS
     CTS_ARTIFACT_STORAGE_SOLUTION STORAGE_LABELS GEMINI_TEST_RESULTS_STAGING_URI
     GEMINI_PREVIEW_FEATURES GEMINI_LOCATION_GLOBAL
     CVD_ARGO_QUIET_GUEST_EXTRACT
@@ -936,9 +936,9 @@ fi
 # -----------------------------------------------------------------------------
 # VM artifact staging (Gemini off)
 # -----------------------------------------------------------------------------
-# When Gemini is on, sync-vm-staging or gemini_storage.sh uploads (not this script).
+# When Gemini is on, sync-vm-staging or ai_review_storage.sh uploads (not this script).
 
-if [[ "${ENABLE_GEMINI_AI_ASSISTANT:-false}" == "true" ]]; then
+if [[ "${ENABLE_AI_REVIEW:-false}" == "true" ]]; then
   echo "[cvd-argo] skipping VM GCS staging (Gemini enabled: sync-vm-staging or gemini_storage uploads)" >&2
 else
   export GEMINI_TEST_RESULTS_STAGING_URI

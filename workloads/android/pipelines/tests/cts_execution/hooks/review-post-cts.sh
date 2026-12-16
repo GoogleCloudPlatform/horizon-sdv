@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 # Description:
-#   Post-hook entry for CTS Execution Argo gemini-review (GEMINI_HOOK_PROFILE=cts).
+#   Post-hook entry for CTS Execution Argo ai-review (GEMINI_HOOK_PROFILE=cts).
 
 # shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/../../hooks/review-post-argowf.sh"

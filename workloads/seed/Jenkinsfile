@@ -227,9 +227,9 @@ pipeline {
       sectionHeaderStyle: "${HEADER_STYLE}"
     )
 
-    booleanParam(name: 'ENABLE_GEMINI_AI_ASSISTANT',
+    booleanParam(name: 'ENABLE_AI_REVIEW',
                  defaultValue: true,
-                 description: '''<p>Enable Gemini AI to support in diagnosis of build and test failures.</p>''')
+                 description: '''<p>Enable AI review to support in diagnosis of build and test failures.</p>''')
 
     booleanParam(name: 'GEMINI_PREVIEW_FEATURES',
                  defaultValue: true,
@@ -243,13 +243,6 @@ pipeline {
            defaultValue: 'gemini-3.8-flash',
            description: '''<p>For available models see <a href="https://ai.google.dev/gemini-api/docs/models" target="_blank">Gemini models</a>. Leave blank to use the default.<br/>
              <b>Note:</b> For preview models, ensure <code>GEMINI_PREVIEW_FEATURES</code> and <code>GEMINI_LOCATION_GLOBAL</code> are set correctly to access the model.</p>''',
-           trim: true)
-
-    string(name: 'GEMINI_CLI_VERSION',
-           defaultValue: 'latest',
-           description: '''<p>The version of gemini-cli to be installed.<br/>
-             <b>Default</b>: Latest available version.<br/>
-             <b>Reference</b>: Run <code>npm view @google/gemini-cli versions</code> for a full list of valid versions.</p>''',
            trim: true)
 
       string(name: 'ANTIGRAVITY_SDK_VERSION',
@@ -306,8 +299,7 @@ pipeline {
                   ['${MIRROR_PRESET_MIRROR_ROOT_SUBDIR_NAME}', "${MIRROR_PRESET_MIRROR_ROOT_SUBDIR_NAME}"],
                   ['${MIRROR_PRESET_NETWORK_NAME}', "${MIRROR_PRESET_NETWORK_NAME}"],
                   ['${MIRROR_PRESET_SUBNETWORK_NAME}', "${MIRROR_PRESET_SUBNETWORK_NAME}"],
-                  ['${ENABLE_GEMINI_AI_ASSISTANT}', "${ENABLE_GEMINI_AI_ASSISTANT}"],
-                  ['${GEMINI_CLI_VERSION}', "${GEMINI_CLI_VERSION}"],
+                  ['${ENABLE_AI_REVIEW}', "${ENABLE_AI_REVIEW}"],
                   ['${GEMINI_PREVIEW_FEATURES}', "${GEMINI_PREVIEW_FEATURES}"],
                   ['${GEMINI_LOCATION_GLOBAL}', "${GEMINI_LOCATION_GLOBAL}"],
                   ['${GEMINI_MODEL}', "${GEMINI_MODEL}"],
@@ -371,8 +363,7 @@ pipeline {
                   ['${NODEJS_VERSION}', "${NODEJS_VERSION}"],
                   ['${BUILDKIT_RELEASE_TAG}', "${BUILDKIT_RELEASE_TAG}"],
                   ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"],
-                  ['${ENABLE_GEMINI_AI_ASSISTANT}', "${ENABLE_GEMINI_AI_ASSISTANT}"],
-                  ['${GEMINI_CLI_VERSION}', "${GEMINI_CLI_VERSION}"],
+                  ['${ENABLE_AI_REVIEW}', "${ENABLE_AI_REVIEW}"],
                   ['${GEMINI_PREVIEW_FEATURES}', "${GEMINI_PREVIEW_FEATURES}"],
                   ['${GEMINI_LOCATION_GLOBAL}', "${GEMINI_LOCATION_GLOBAL}"],
                   ['${GEMINI_MODEL}', "${GEMINI_MODEL}"],
@@ -492,8 +483,7 @@ pipeline {
                   ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"],
                   ['${UTILITIES_DOCKER_ARTIFACT_PATH_NAME}', "${UTILITIES_DOCKER_ARTIFACT_PATH_NAME}"],
                   ['${NODEJS_VERSION}', "${NODEJS_VERSION}"],
-                  ['${ENABLE_GEMINI_AI_ASSISTANT}', "${ENABLE_GEMINI_AI_ASSISTANT}"],
-                  ['${GEMINI_CLI_VERSION}', "${GEMINI_CLI_VERSION}"],
+                  ['${ENABLE_AI_REVIEW}', "${ENABLE_AI_REVIEW}"],
                   ['${GEMINI_PREVIEW_FEATURES}', "${GEMINI_PREVIEW_FEATURES}"],
                   ['${GEMINI_LOCATION_GLOBAL}', "${GEMINI_LOCATION_GLOBAL}"],
                   ['${GEMINI_MODEL}', "${GEMINI_MODEL}"],

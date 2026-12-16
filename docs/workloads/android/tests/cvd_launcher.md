@@ -20,9 +20,9 @@ limitations under the License. -->
 - [Prerequisites](#prerequisites)
 - [Environment Variables/Parameters](#environment-variables)
   * [`CVD_COMMAND_LINE`](#cvd_command_line)
-  * [`ENABLE_GEMINI_AI_ASSISTANT`](#enable_gemini_ai_assistant)
-  * [`GEMINI_ANALYSE_ON_SUCCESS`](#gemini_analyse_on_success)
-  * [Gemini prompts and AI Review](#gemini-prompts-and-ai-review)
+  * [`ENABLE_AI_REVIEW`](#enable_gemini_ai_assistant)
+  * [`AI_REVIEW_ANALYSE_ON_SUCCESS`](#ai_review_analyse_on_success)
+  * [AI Review](#gemini-prompts-and-ai-review)
 - [Example Usage](#examples)
 - [System Variables](#system-variables)
 - [Known Issues](#known-issues)
@@ -33,7 +33,7 @@ This pipeline is run on GCE Cuttlefish VM instances from the instance templates 
 
 The pipeline first runs CVD on the Cuttlefish VM Instance to instantiate the specified number of virtual devices and then connects to MTK Connect so that users can test their builds (UI and adb). Devices are kept alive for the user-specified amount of time.
 
-When **Gemini AI Review** is enabled and the build **fails**, the **Diagnostics & Teardown** stage can run **AI Review** (`preset: 'cvd'`) over archived **Cuttlefish/CVD logs** to surface **boot, launch, and runtime** issues—for example when devices **do not boot** or **never stabilize**—using guest **`kernel.log`**, **`launcher.log`**, and related artifacts (see [Gemini prompts and AI Review](#gemini-prompts-and-ai-review)).
+When **AI Review** is enabled and the build **fails**, the **Diagnostics & Teardown** stage can run **AI Review** (`preset: 'cvd'`) over archived **Cuttlefish/CVD logs** to surface **boot, launch, and runtime** issues—for example when devices **do not boot** or **never stabilize**—using guest **`kernel.log`**, **`launcher.log`**, and related artifacts (see [AI Review](#gemini-prompts-and-ai-review)).
 
 ### Jenkins pipeline and shared library <a name="jenkins-pipeline-and-shared-library"></a>
 
@@ -47,7 +47,7 @@ Ephemeral Cuttlefish runs on GCE via **`workloads/android/pipelines/tests/cvd_ar
 
 **WorkflowTemplate `cvd-launcher-on-gce`** (GitOps / **`argo submit`** / Sensor **`webhook-cvd-launcher-on-gce`**) defaults **`storageBucketDestination`** to **`gs://<project>-aaos/Android/Tests/CVD_Launcher_Workflows`**, with per-run suffix **`/<YYYY-MM-DD-HHMMSS>_<workflow.name>/`** from **`compute-test-results-staging-uri`**.
 
-When **Gemini AI Review** is enabled, **`prepare-gemini-cvd`** runs **`gemini_argo_prepare_staging.sh`**, then **`gemini-review`** invokes **`workloads/common/agentic-ai/gemini/run_ai_review.sh`** (same pattern as **aaos-builder**, not a cluster **`ai-review`** template). Uploads use **`hooks/review-post-cvd.sh`** under **`…/gemini-ai-review/`**. When Gemini is off or success review is disabled, **`sync-vm-staging-if-no-ai-review`** still uploads VM artifacts to GCS.
+When **AI Review** is enabled, **`prepare-ai-review-cvd`** runs **`gemini_argo_prepare_staging.sh`**, then **`ai-review`** invokes **`workloads/common/agentic-ai/ai-review/run_ai_review.sh`** (same pattern as **aaos-builder**, not a cluster **`ai-review`** template). Uploads use **`hooks/review-post-cvd.sh`** under **`…/ai-review/`**. When AI Review is off or success review is disabled, **`sync-vm-staging-if-no-ai-review`** still uploads VM artifacts to GCS.
 
 ### References <a name="references"></a>
 
@@ -172,39 +172,31 @@ AAOS SDV. For an AAOS SDV image, set `CVD_COMMAND_LINE` to one of the two option
 /usr/bin/cvd create -guest_enforce_security="true" -report_anonymous_usage_stats=y -extra_bootconfig_args="androidboot.sdv.instance_name=instance1 androidboot.sdv.boot_mode=locked androidboot.virt.address=3 androidboot.sdv.init_open_dice.sample_file=dice_handover_instance1 androidboot.sdv.vvmfactorytrust=c779a73d0595a6814ba0414a419e99ad4026ad0feb603f2ad80ee6a9e4d1adb7 androidboot.sdv.keymint.rpc.hbk=799da7577efd41d5b27810c5952fcec0291cbcfd687e77ac9a6cec8370651b1d androidboot.sdv.authz.enable=true androidboot.sdv.preprovisioned_vvmtruststore=img androidboot.sdv.ignore_avb_state=true androidboot.sdv.someip.enable=true" -default_vvmtruststore_file_name="vvmtruststore_preprovisioned_1.img" --enable_sandbox="true" --num_instances="${NUM_INSTANCES}" --cpus="${VM_CPUS}" --memory_mb="${VM_MEMORY_MB}"
 ```
 
-### `ENABLE_GEMINI_AI_ASSISTANT` <a name="enable_gemini_ai_assistant"></a>
+### `ENABLE_AI_REVIEW` <a name="enable_gemini_ai_assistant"></a>
 
-Enable Gemini **AI Review** in the shared `cvd-pipeline-shared-library` **Diagnostics & Teardown** stage (`cvdPipeline`, same family as [CTS Execution](cts_execution.md)). The **AI Review** sub-stage runs only when **`ENABLE_GEMINI_AI_ASSISTANT`** is **`true`**, the overall pipeline result is **`FAILURE`**, and **`MTK_CONNECT_STAGE_FAILED`** is not **`true`** (see `cvdPipeline.groovy`). This job does **not** use **`requireCtsNotListOnly`** (that gate applies only to CTS Execution).
+Enable **AI Review** in the shared `cvd-pipeline-shared-library` **Diagnostics** stage (`cvdPipeline`, same family as [CTS Execution](cts_execution.md)). The **AI Review** sub-stage runs only when **`ENABLE_AI_REVIEW`** is **`true`**, the overall pipeline result is **`FAILURE`**, and **`MTK_CONNECT_STAGE_FAILED`** is not **`true`** (see `cvdPipeline.groovy`). This job does **not** use **`requireCtsNotListOnly`** (that gate applies only to CTS Execution).
 
 The **`Jenkinsfile`** sets **`aiReview`** with **`preset: 'cvd'`**: artifact collection uses the shared Cuttlefish patterns (`**/wifi*.log`, `**/cvd*.log`, `**/cts*.txt`, `**/cuttlefish*.zip`) and **does not** add the CTS Execution extras (`**/*.zip`, `**/invocation_summary.txt`, `**/test_result*.html`).
 
-### `GEMINI_ANALYSE_ON_SUCCESS` <a name="gemini_analyse_on_success"></a>
+### `AI_REVIEW_ANALYSE_ON_SUCCESS` <a name="ai_review_analyse_on_success"></a>
 
 Optional. Default **`false`**.
 
 When **`true`**, the shared pipeline’s **Diagnostics & Teardown → AI Review** stage is allowed to run even when the overall pipeline result is **`SUCCESS`**. This is useful to analyze CVD logs for hidden / underlying issues without forcing a failing build.
 
-The sequenced prompts and **`triage-cvd` / `rca-cvd` / `fix-cvd`** skills recognise both outcomes via a **Phase 0 — CVD boot preflight**. Triage emits a **`## CVD boot preflight`** header with **`CVD_STATUS`** (`BOOT_OK` / `BOOT_FAILED` / `BOOT_UNKNOWN`) derived from `"status": "Running"` in host CVD JSON logs and **`VIRTUAL_DEVICE_BOOT_COMPLETED`** per guest. On **`BOOT_OK`**, bootconfig warnings are **informational** and runtime/logcat findings are **primary**; if no actionable issue is found, Step 1 emits a single **`[CVD_HEALTHY]`** row, Step 2 confirms no root cause, and Step 3 writes a single observations note (or returns `FIX_UNKNOWN`). On **`BOOT_FAILED`** / **`BOOT_UNKNOWN`**, the existing boot-first priority is preserved.
+Antigravity CVD skills recognise both boot-failure and runtime-health outcomes from Cuttlefish/CVD artifacts (guest `kernel.log`, `launcher.log`, host `cvd*.log`, and related logs).
 
-**Offline analysis via Gemini AI Assistant (success or failure).** The [Utilities / Gemini AI Assistant](../../utilities/gemini_ai_assistant.md) job can run the **same** CVD Launcher sequenced prompts and `skills.yaml` against archived `test-results/` for any previous CVD Launcher **or** CTS Execution build — pipeline **passed or failed**, devices **booted or not**. Always use the **CVD Launcher** prompts (not the CTS Execution set) whenever the focus is CVD / Cuttlefish behaviour: the same prompts cover both the boot-failure lane and the runtime-health lane via Phase 0. Upload `step1_triage.txt`, `step2_rca.txt`, `step3_fixes.txt`, and `skills.yaml` from `workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/`, and set `GEMINI_ARTIFACTS_COMMAND` to the archived results location (e.g. `gcloud storage cp -r gs://.../<BUILD_NUMBER>/test-results/ .`). Phase 0 classifies `CVD_STATUS` from artifacts only (no pipeline state) and routes triage to the correct lane — useful both when a failed pipeline needs deeper CVD triage and when a passed pipeline masked questionable device behaviour.
+**Offline analysis via AI Review utility (success or failure).** The [Utilities / AI Review utility](../../utilities/gemini_ai_assistant.md) job can analyse archived `test-results/` for any previous CVD Launcher **or** CTS Execution build — pipeline **passed or failed**, devices **booted or not**. Set `GEMINI_ARTIFACTS_COMMAND` to the archived results location (e.g. `gcloud storage cp -r gs://.../<BUILD_NUMBER>/test-results/ .`). No prompt or `skills.yaml` upload is required; Antigravity loads `workloads/common/agentic-ai/antigravity/skills/` and classifies from the workspace.
 
 Notes:
 
-- AI Review still requires **`ENABLE_GEMINI_AI_ASSISTANT=true`**.
-- When **`GEMINI_ANALYSE_ON_SUCCESS=true`**, a failing Gemini step in AI Review can still mark the overall job **`FAILURE`** (same `catchError` behaviour as when AI Review runs after a failed pipeline).
-- **Post-hoc analysis of a successful boot (recommended):** rather than re-running the pipeline with `GEMINI_ANALYSE_ON_SUCCESS=true`, use [**Workloads → Utilities → Gemini AI Assistant**](../../utilities/gemini_ai_assistant.md) against the archived artifacts. Point **`GEMINI_ARTIFACTS_COMMAND`** at the CVD Launcher build's Cuttlefish/CVD artifacts (e.g. `gcloud storage cp -r gs://<bucket>/<path>/ .`), upload the three CVD Launcher sequenced prompts as **`GEMINI_PROMPT_FILE`** / **`GEMINI_PROMPT_FILE_2`** / **`GEMINI_PROMPT_FILE_3`** from `workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/step{1,2,3}_*.txt`, and upload the matching **`skills.yaml`** as **`GEMINI_SKILLS_YAML`**. The **Phase 0 — CVD boot preflight** will classify the run as **`BOOT_OK`** and route Gemini into the runtime-health lane, highlighting logcat/WiFi/late-kernel issues observed on booted devices without re-running the build.
+- AI Review still requires **`ENABLE_AI_REVIEW=true`**.
+- When **`AI_REVIEW_ANALYSE_ON_SUCCESS=true`**, a failing Gemini step in AI Review can still mark the overall job **`FAILURE`** (same `catchError` behaviour as when AI Review runs after a failed pipeline).
+- **Post-hoc analysis of a successful boot (recommended):** rather than re-running the pipeline with `AI_REVIEW_ANALYSE_ON_SUCCESS=true`, use [**Workloads → Utilities → AI Review utility**](../../utilities/gemini_ai_assistant.md) against the archived artifacts. Point **`GEMINI_ARTIFACTS_COMMAND`** at the CVD Launcher build's Cuttlefish/CVD artifacts (e.g. `gcloud storage cp -r gs://<bucket>/<path>/ .`). Antigravity uses `workloads/common/agentic-ai/antigravity/skills/cvd_launcher/SKILL.md`.
 
-### `GEMINI_COMMAND_LINE`
+### `AI_EXECUTION_TIMEOUT_MINUTES`
 
-Interface for the headless [gemini-cli](https://geminicli.com/docs/cli/headless/). Same role as on CTS Execution; defaults are seeded in `groovy/job.groovy` (including optional `GEMINI_MODEL` via job environment). Antigravity does not read this parameter. It reads `GEMINI_MODEL`.
-
-### `AI_REVIEW_RUNTIME`
-
-`agy` (Antigravity, default) or `gemini-cli`. Jenkins lists `agy` first. When the variable is unset, `run_ai_review.sh` uses `agy`. The CVD Launcher Helm chart sets `aiReviewRuntime` to `agy`. Antigravity uses `workloads/common/agentic-ai/antigravity/skills/cvd_launcher/SKILL.md` and ignores the sequenced prompt files.
-
-### `GEMINI_AI_EXECUTION_TIMEOUT_MINUTES`
-
-Maximum duration in minutes before the review is terminated. Jenkins choices are `60`, `45`, `30`, `20`, `10`, `90`, and `120` (first choice `60`). When unset, `run_ai_review.sh` uses 60 minutes. The Helm chart sets `geminiAiExecutionTimeoutMinutes` to `60`.
+Maximum duration in minutes before the review is terminated. Jenkins choices are `60`, `45`, `30`, `20`, `10`, `90`, and `120` (first choice `60`). When unset, `run_ai_review.sh` uses 60 minutes. The Helm chart sets `aiExecutionTimeoutMinutes` to `60`.
 
 ### `CTS_ARTIFACT_STORAGE_SOLUTION`
 
@@ -218,13 +210,11 @@ Optional override for Gemini artifact destination; align with [CTS Execution](ct
 
 Optional GCS object metadata labels for stored Gemini artifacts.
 
-### Gemini prompts and AI Review <a name="gemini-prompts-and-ai-review"></a>
+### AI Review <a name="gemini-prompts-and-ai-review"></a>
 
-Default sequenced prompts and `skills.yaml` for this job live under `workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/` (CVD host/guest/kernel/logcat-focused skills: `triage-cvd`, `rca-cvd`, `fix-cvd`). See `workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/README_SKILLS.md` for loading behavior. [CTS Execution](cts_execution.md) continues to use `cts_execution/prompt/sequenced` for suite + CVD correlation.
+AI review uses Antigravity skills under `workloads/common/agentic-ai/antigravity/skills/` (`cvd_launcher` classification). [CTS Execution](cts_execution.md) uses the CTS skill for suite + CVD correlation (`preset: 'cts'`).
 
-Cuttlefish/CVD line-number grep guidance (example failure buckets, log paths, and substrings, plus what to do when the failure is non-obvious) is under `skills.yaml` → `global_constraints` → **“CVD errors — what to do”**; the same subsection is duplicated under [CTS Execution](cts_execution.md#gemini-prompts-and-artifacts) `skills.yaml` for **CVD-only** parity.
-
-**CVD logs and devices that do not boot:** This job does **not** run Tradefed. When Gemini is enabled and the build **fails**, AI Review analyzes the copied Cuttlefish/CVD material to explain **launch and runtime** problems—especially **guest `kernel.log`** (bootconfig, panics, early boot), **`launcher.log`** (crosvm / assemble), workspace **`cvd*.log`**, Wi‑Fi logs, and **`cuttlefish_logs*.zip`**—not Compatibility Test assertions. That is the right diagnostic path when virtual devices **fail to boot**, **fail to stabilize**, or **never become usable** before any CTS run would matter. For failures that also require **which CTS tests failed** and Tradefed HTML/XML, use [CTS Execution](cts_execution.md) (`preset: 'cts'`).
+**CVD logs and devices that do not boot:** This job does **not** run Tradefed. When AI Review is enabled and the build **fails**, review analyzes the copied Cuttlefish/CVD material to explain **launch and runtime** problems—especially **guest `kernel.log`** (bootconfig, panics, early boot), **`launcher.log`** (crosvm / assemble), workspace **`cvd*.log`**, Wi‑Fi logs, and **`cuttlefish_logs*.zip`**—not Compatibility Test assertions. That is the right diagnostic path when virtual devices **fail to boot**, **fail to stabilize**, or **never become usable** before any CTS run would matter. For failures that also require **which CTS tests failed** and Tradefed HTML/XML, use [CTS Execution](cts_execution.md) (`preset: 'cts'`).
 
 For AI Review, the shared library copies artifacts using the **CVD** filter: `**/wifi*.log`, `**/cvd*.log`, `**/cts*.txt`, `**/cuttlefish*.zip`. Cuttlefish zips are unpacked under `test-results/cvd` before review. The job definition grants **Copy Artifact** permission on itself so the Diagnostics & Teardown stage can copy from the same build.
 

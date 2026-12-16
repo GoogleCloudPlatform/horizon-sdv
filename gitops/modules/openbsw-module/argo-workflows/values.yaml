@@ -164,15 +164,11 @@ builderImage:
       buildArg: KUBECTL_VERSION
       value: "1:591.0.0-0"
       description: "kubectl version, or latest."
-    - name: enableGeminiAiAssistant
-      buildArg: ENABLE_GEMINI_AI_ASSISTANT
+    - name: enableAiReview
+      buildArg: ENABLE_AI_REVIEW
       value: "true"
       enum: ["true", "false"]
-      description: "Install the AI review tooling (Antigravity SDK and Gemini CLI)."
-    - name: geminiCliVersion
-      buildArg: GEMINI_CLI_VERSION
-      value: latest
-      description: "Gemini CLI version (npm view @google/gemini-cli versions)."
+      description: "Install the AI review tooling (Antigravity SDK)."
     - name: antigravitySdkVersion
       buildArg: ANTIGRAVITY_SDK_VERSION
       value: "0.1.16"
@@ -190,8 +186,7 @@ bswBuilder:
   workspace:
     storageClassName: standard-rwo
     size: 50Gi
-  # AI review. aiReviewRuntime and geminiCommandLine (workflow parameters) pick the runtime and the
-  # gemini-cli invocation. geminiModel is used by both runtimes (empty: SDK default).
+  # AI review (Antigravity). geminiModel is exported as GEMINI_MODEL (empty: SDK default).
   geminiModel: ""
   geminiPreviewFeatures: "true"
   geminiLocationGlobal: "true"
@@ -318,21 +313,14 @@ bswBuilder:
       value: "0"
       enum: ["0", "15", "30", "45", "60", "120", "180"]
       description: "Minutes to keep a pod with the build workspace mounted after the run, for debugging (kubectl exec)."
-    - name: enableGeminiAiAssistant
+    - name: enableAiReview
       value: "true"
       enum: ["true", "false"]
       description: "Run AI review when the build fails."
-    - name: aiReviewRuntime
-      value: agy
-      enum: [agy, gemini-cli]
-      description: "AI review runtime: agy (Antigravity SDK, default) or gemini-cli."
-    - name: geminiAiExecutionTimeoutMinutes
+    - name: aiExecutionTimeoutMinutes
       value: "60"
       enum: ["60", "45", "30", "20", "10", "90", "120"]
       description: "Maximum minutes for the AI review before it is stopped."
-    - name: geminiCommandLine
-      value: gemini --yolo --output-format json
-      description: "Headless gemini-cli invocation (gemini-cli runtime only); the prompt is piped on stdin. Plain options only, e.g. gemini --model <model> --yolo --output-format json."
     - name: openbswArtifactStorageSolution
       value: GCS_BUCKET
       description: "GCS_BUCKET stores artifacts in Cloud Storage. Empty stores nothing."

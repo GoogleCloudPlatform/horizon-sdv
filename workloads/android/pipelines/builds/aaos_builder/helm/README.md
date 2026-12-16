@@ -19,7 +19,7 @@ This chart installs the AAOS builder Argo WorkflowTemplate. Run workflows with
 
 The same chart also renders the ABFS builder (**`aaos-builder-abfs`**) when installed with
 `-f values-abfs.yaml` (`variant: abfs`). That variant builds from the ABFS mount in one pod
-(`templates/workflow/_abfs-build.tpl`) instead of the **init**, **build**, **gemini-review** and
+(`templates/workflow/_abfs-build.tpl`) instead of the **init**, **build**, **ai-review** and
 **storage** steps, and adds the ABFS parameters to the WorkflowTemplate and its Sensor.
 **`workloads-android`** deploys both, as two sources of the same chart.
 
@@ -30,14 +30,14 @@ The same chart also renders the ABFS builder (**`aaos-builder-abfs`**) when inst
 - `values-abfs.yaml`: ABFS builder variant, layered on `values.yaml`.
 - `templates/workflow/workflowtemplates.yaml`: Argo WorkflowTemplate wrapper for the AAOS build pipeline.
 - `templates/workflow/_templates.tpl`: Aggregates all split workflow templates (include order matches the list below).
-- `templates/workflow/_main.tpl`: Main DAG task graph (depends / `when:` wiring; includes **`gemini-review`** when Gemini is enabled).
+- `templates/workflow/_main.tpl`: Main DAG task graph (depends / `when:` wiring; includes **`ai-review`** when AI Review is enabled).
 - `templates/workflow/_compute-vars.tpl`: Computes derived values (e.g. SDK Android version from lunch target).
 - `templates/workflow/_check-aaos-image.tpl`: Checks for the builder image in Artifact Registry (whether to run image build).
 - `templates/workflow/_fetch-pipeline.tpl`: Optional **fetch-pipeline** step when **`sharedPipelineWorkspace`** and remote git clone the monorepo into the pipeline-workspace PVC; **pod affinity** via **`aaos-builder.podAffinitySameWorkflow`**.
 - `templates/workflow/_clean.tpl`: **clean** step template (optional pre-sync cleanup).
 - `templates/workflow/_init.tpl`: **init** template (repo sync; bounded by **`parallelSyncJobs`**).
 - `templates/workflow/_build.tpl`: **build** template (AAOS compile).
-- `templates/workflow/_gemini-review.tpl`: **gemini-review** step — inline container that runs **`workloads/common/agentic-ai/gemini/run_ai_review.sh`** (mounts, **`GEMINI_*`** / hooks); **pod affinity** via **`aaos-builder.podAffinitySameWorkflow`**.
+- `templates/workflow/_ai-review.tpl`: **ai-review** step — inline container that runs **`workloads/common/agentic-ai/ai-review/run_ai_review.sh`** (mounts, **`GEMINI_*`** / hooks); **pod affinity** via **`aaos-builder.podAffinitySameWorkflow`**.
 - `templates/workflow/_storage.tpl`: **storage** / artifact template; **pod affinity** via **`aaos-builder.podAffinitySameWorkflow`**.
 - `templates/workflow/_fail-workflow.tpl`: **fail-if-build-failed** — marks the workflow failed after **storage** when the build step did not succeed.
 - `templates/workflow/_abfs-build.tpl`: **abfs-build** (ABFS variant only) — initialise, build, AI review and storage in one pod on the ABFS mount.
@@ -56,7 +56,7 @@ in a stable order.
 - Argo Workflows installed in the cluster
 - `kubectl` and `helm` available locally (or Argo CD to sync this chart)
 - The `aaos-builder-runtime-image` chart applied (WorkflowTemplate); runtime image tag must match `spec.imageBuild.imageTag` (default `argowf-latest`, distinct from a shared `:latest` tag in Artifact Registry)
-- Module Manager module **`workloads-common`** (Argo child Application, wave **2**) publishes **ClusterWorkflowTemplate** **`common-docker-image-build`** and prepare-github CWTs. Module **`workloads-android`** (wave **3**) ships **aaos-builder**, which runs Gemini via **`workloads/common/agentic-ai/gemini/run_ai_review.sh`** in an **inline** DAG step.
+- Module Manager module **`workloads-common`** (Argo child Application, wave **2**) publishes **ClusterWorkflowTemplate** **`common-docker-image-build`** and prepare-github CWTs. Module **`workloads-android`** (wave **3**) ships **aaos-builder**, which runs AI review via **`workloads/common/agentic-ai/ai-review/run_ai_review.sh`** in an **inline** DAG step.
 - GKE **Workload Identity** bound for the workflow Kubernetes service account (charts do not mount a GCP JSON key)
 
 ## Platform env (gitops ConfigMap)
@@ -67,7 +67,7 @@ For local clusters without that ConfigMap, set **`cloudEnvConfigMapName: ""`** (
 
 ## Pipeline repo (git workspace, non-local)
 
-On **GKE** (no **`localRepoHostPath`** / **`localRepoPvcName`**), init/clean/build/storage/gemini-review use **Argo `git` artifacts** so **`/workspace`** is populated from Git. Repo URL and revision are **deploy-time values** (**`spec.pipelineRepoUrl`** and **`spec.pipelineRepoRevision`** in `values.yaml`), not submit-time parameters (they are hidden from the Argo Submit UI and the webhook Sensor payload).
+On **GKE** (no **`localRepoHostPath`** / **`localRepoPvcName`**), init/clean/build/storage/ai-review use **Argo `git` artifacts** so **`/workspace`** is populated from Git. Repo URL and revision are **deploy-time values** (**`spec.pipelineRepoUrl`** and **`spec.pipelineRepoRevision`** in `values.yaml`), not submit-time parameters (they are hidden from the Argo Submit UI and the webhook Sensor payload).
 
 **Platform GitOps** deploys this chart (and **aaos-builder-runtime-image**) as **Helm sources** on **`workloads-android`** (`gitops/modules/workloads-android` via Module Manager), setting **`spec.pipelineRepoUrl`** and **`spec.pipelineRepoRevision`** from **`config.workloads.android.url`** and **`config.workloads.android.branch`** (passed through **`MODULE_CONFIG`**). Enable module **`workloads-android`** in Module Manager so that Application exists.
 
@@ -83,7 +83,7 @@ helm template aaos-builder workloads/android/pipelines/builds/aaos_builder/helm 
 **Private HTTPS repos:** Argo **`git` artifacts** use HTTPS username/password on the template. GitOps (**`gitops/templates/argo-workflows-init.yaml`**) wires credentials from GSM:
 
 - **`scm.authMethod: userpass`** — GSM backs **`workflow-pipeline-git-creds`** (see **`{{ namespacePrefix }}scm-password-b64`**). For a **remote** pipeline repo, the DAG runs **ClusterWorkflowTemplate** **`prepare-pipeline-git-creds`**, which copies **`workflow.parameters.pipelineStaticGitSecretName`** (default **`workflow-pipeline-git-creds`**, or **`spec.pipelineRepoSecret`** from **`workloads-android`**) into **`{{workflow.uid}}-pipeline-git-creds`** so git artifacts use the same per-run Secret shape as **app**.
-- **`scm.authMethod: app`** — ExternalSecret **`workflow-github-app`** (keys **`github-app-id-b64`**, **`github-app-private-key-pkcs8-b64`**, **`github-app-installation-id-b64`**) and **`prepare-pipeline-git-creds`**, which delegates to **`prepare-github-app-git-creds`** to mint a short-lived installation token into **`{{workflow.uid}}-pipeline-git-creds`**. With a **remote** repo, **`refresh-pipeline-git-creds-after-build`** runs the same umbrella after **`build`** so **`storage`** and **`gemini-review`** clones use a fresh token.
+- **`scm.authMethod: app`** — ExternalSecret **`workflow-github-app`** (keys **`github-app-id-b64`**, **`github-app-private-key-pkcs8-b64`**, **`github-app-installation-id-b64`**) and **`prepare-pipeline-git-creds`**, which delegates to **`prepare-github-app-git-creds`** to mint a short-lived installation token into **`{{workflow.uid}}-pipeline-git-creds`**. With a **remote** repo, **`refresh-pipeline-git-creds-after-build`** runs the same umbrella after **`build`** so **`storage`** and **`ai-review`** clones use a fresh token.
 
 **Local development** (`values-local.yaml` with **hostPath** or **PVC**): **git** artifacts are **omitted**; the pipeline tree is expected from the **mounted** path (`localRepoMountPath`). **`spec.pipelineRepoUrl`** / **`spec.pipelineRepoRevision`** are not used for those steps.
 
@@ -160,7 +160,7 @@ argo submit --from workflowtemplate/aaos-builder -n <namespace>
 
 ## Archived step logs (`main.log`) in GCS
 
-When the cluster’s Argo Workflows controller is configured with **`artifactRepository.archiveLogs: true`** and a **GCS artifact repository** (Horizon SDV: **`gitops/templates/argo-workflows.yaml`**, bucket pattern **`<project-id>-argo-workflows`**), archived workflow logs—including **`main.log`** per step—are stored in that bucket under **per-workflow prefixes** (for example `aaos-builder-<id>/...` for nested steps such as **gemini-review**).
+When the cluster’s Argo Workflows controller is configured with **`artifactRepository.archiveLogs: true`** and a **GCS artifact repository** (Horizon SDV: **`gitops/templates/argo-workflows.yaml`**, bucket pattern **`<project-id>-argo-workflows`**), archived workflow logs—including **`main.log`** per step—are stored in that bucket under **per-workflow prefixes** (for example `aaos-builder-<id>/...` for nested steps such as **ai-review**).
 
 The WorkflowTemplate also sets **`spec.archiveLogs: true`** so each submitted workflow explicitly opts in to log archival (same behavior as relying on the controller default alone).
 
@@ -321,8 +321,7 @@ use the local repo mount. Remote git artifact checkouts do not share a PVC, so
 - `spec.forceImageBuild`: `true` to always rebuild the builder image
 - `spec.parallelSyncJobs`: Repo sync parallelism
 - `spec.postRepoCommand`: Commands after repo sync and before the build (`POST_REPO_COMMAND`). Single command line. Leave empty unless extra commands are needed. `aaos_environment.sh` raises pogreb `MaxValueLength` when `AAOS_REVISION` contains `android-17`. The ABFS values file leaves this empty.
-- `spec.enableGeminiAiAssistant`: `"true"` / `"false"` — enables **gemini-review** on build failure (WorkflowTemplate default parameter)
-- `spec.geminiSkillsYaml`: path to `skills.yaml` (`GEMINI_SKILLS_YAML`). Required and read only when `spec.aiReviewRuntime` is `gemini-cli`. Omit it when the runtime is `agy`.
+- `spec.enableAiReview`: `"true"` / `"false"` — enables **ai-review** on build failure (WorkflowTemplate default parameter)
 - `spec.manifestUrl`: Manifest URL for repo init
 - `spec.pipelineRepoUrl`: Pipeline repo URL
 - `spec.pipelineRepoRevision`: Pipeline repo revision
@@ -355,7 +354,7 @@ If the main container restarted, inspect the previous run: `kubectl logs -n <nam
 **Pod status / exit reason**
 
 - `kubectl describe pod -n <namespace> <pod-name>` — **State**, **Exit Code**, **Reason** (e.g. `Error`, `OOMKilled`), **Events**, and **Restart Count**
-- Match **`<pod-name>`** to the failing step (e.g. `…-build-…`, `…-storage-…`, `…-gemini-review-…`). The **build** task’s pod reflects a real compile failure; use its logs first when the build breaks.
+- Match **`<pod-name>`** to the failing step (e.g. `…-build-…`, `…-storage-…`, `…-ai-review-…`). The **build** task’s pod reflects a real compile failure; use its logs first when the build breaks.
 
 **How this interacts with `podGC` (`podGcStrategy`)**
 
@@ -366,14 +365,12 @@ This chart sets **`podGcStrategy`** on the WorkflowTemplate (default in `values.
 
 **Summary:** For errors, use **`argo logs`** / **`kubectl logs`** and **`kubectl describe pod`** while pods exist; expect **successful** step pods to vanish early under **`OnPodSuccess`**; use **workflow YAML**, **archive**, or central logging if pods or the Workflow CR are already gone.
 
-## AI review (Gemini)
+## AI review (Antigravity)
 
-When a build fails and `spec.enableGeminiAiAssistant` is enabled, the workflow runs an **inline** **`gemini-review`** container template (`templates/workflow/_gemini-review.tpl`). It mounts the same workflow volumes as **build**, sets **`GEMINI_*`** / **`CLOUD_*`** from **`spec`**, and executes **`workloads/common/agentic-ai/gemini/run_ai_review.sh`**. **AAOS-only** staging (**`/aaos-cache/aaos_builds`**, hook profile **`aaos`**, hooks under **`aaos_builder/hooks/`**) is encoded in that template; other pipelines reuse **`run_ai_review.sh`** with different **`GEMINI_ANALYSIS_PATH`** / **`GEMINI_HOOK_*`** env only.
+When a build fails and `spec.enableAiReview` is enabled, the workflow runs an **inline** **`ai-review`** container template (`templates/workflow/_ai-review.tpl`). It mounts the same workflow volumes as **build**, sets **`GEMINI_*`** / **`CLOUD_*`** from **`spec`**, and executes **`workloads/common/agentic-ai/ai-review/run_ai_review.sh`** (Antigravity). **AAOS-only** log staging is under **`/aaos-cache/aaos_builds/.ai-review/<workflow.name>`** (keeps AGY off shared **`out_sdv-*`** trees); ABFS uses **`<abfs-root>/.ai-review/<workflow.name>`**. **`GEMINI_ARTIFACT_WRITE_ROOT`** stays **`/aaos-cache/aaos_builds`** for storage uploads. Cache disks are reused by later jobs, so the first step of each run removes the build records and review output of earlier runs (`claim_run_directory` in `aaos_environment.sh`), and the pre-hook rejects records whose **`AAOS_RUN_ID`** names another run. Hook profile **`aaos`**, hooks under **`aaos_builder/hooks/`**. Other pipelines reuse **`run_ai_review.sh`** with different **`GEMINI_ANALYSIS_PATH`** / **`GEMINI_HOOK_*`** env only.
 
-- **`spec.aiReviewRuntime`** — `agy` (chart default) or `gemini-cli`. The review template falls back to `agy` when this value is empty.
-- **`spec.geminiAiExecutionTimeoutMinutes`** — Review timeout in minutes. Chart default `60`. Used by both runtimes.
-- **`spec.geminiPromptFile`** / **`spec.geminiPromptFile2`** / **`spec.geminiPromptFile3`** — Sequenced prompts. The pod receives them either way. **`gemini-cli`** is the only runtime that reads them. Antigravity ignores them and uses `workloads/common/agentic-ai/antigravity/skills/`.
-- **`spec.geminiSkillsYaml`** — Path to `skills.yaml`. Set this only when the runtime is **`gemini-cli`**. The review template then requires it and passes **`GEMINI_SKILLS_YAML`**. With the default runtime **`agy`**, the variable is not set and the value may be empty.
+- **`spec.aiExecutionTimeoutMinutes`** — Review timeout in minutes. Chart default `60`.
+- **`spec.geminiModel`** — Optional `GEMINI_MODEL` (empty: SDK default).
 
 ## Test / Verify
 

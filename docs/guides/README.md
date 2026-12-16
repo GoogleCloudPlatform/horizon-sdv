@@ -41,6 +41,7 @@ Use these when you upgrade to the first release that includes the feature, toget
 | Feature | Guide |
 |---------|-------|
 | Role-based access control (RBAC): roles, role checks and default users per role | [rbac_upgrade_guide.md](rbac_upgrade_guide.md) |
+| Pipeline AI Review: Antigravity-only; rename enable/timeout parameters; remove Gemini CLI dual-runtime | [ai_review_upgrade_guide.md](ai_review_upgrade_guide.md) |
 
 <a id="component-migrations"></a>
 
