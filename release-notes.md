@@ -22,6 +22,45 @@ limitations under the License. -->
 <table width="100%">
 <tbody>
 <tr>
+<td valign="top" width="14%"><p><strong>Platform</strong></p></td>
+<td valign="top" width="86%"><p><strong>Horizon SDV</strong></p></td>
+</tr>
+<tr>
+<td valign="top" width="14%"><p><strong>Version</strong></p></td>
+<td valign="top" width="86%"><p><strong>Release 5.1.0</strong></p></td>
+</tr>
+<tr>
+<td valign="top" width="14%"><p><strong>Date</strong></p></td>
+<td valign="top" width="86%"><p><strong>TBD</strong></p></td>
+</tr>
+</tbody>
+</table>
+
+<h2>Improved Features</h2>
+
+<table width="100%">
+<tbody>
+<tr>
+<th valign="top" width="12%"><p><strong>ID</strong></p></th>
+<th valign="top" width="24%"><p><strong>Feature</strong></p></th>
+<th valign="top" width="64%"><p><strong>Description</strong></p></th>
+</tr>
+
+<tr>
+<td valign="top" width="12%"><p>TAA-2240</p></td>
+<td valign="top" width="24%"><p><strong>Android Build File System (ABFS) improvements and bug fixes</strong></p></td>
+<td valign="top" width="64%">
+<p>The AAOS Builder image now includes Git LFS. The Developer Portal shows when uploaders finish seeding the selected Android revision. Operators can skip seeding Gerrit changes for predefined revisions.</p>
+<p>ABFS client authentication is enabled by default. New build cache claims request 375 GiB instead of 750 GiB. See <a href="https://github.com/GoogleCloudPlatform/horizon-sdv/pull/218">PR #218</a> for upgrade instructions.</p>
+</td>
+</tr>
+</tbody>
+</table>
+
+<hr>
+<table width="100%">
+<tbody>
+<tr>
 <td valign="top" width="14%"><p><strong>Platform</strong></p>
 </td>
 
