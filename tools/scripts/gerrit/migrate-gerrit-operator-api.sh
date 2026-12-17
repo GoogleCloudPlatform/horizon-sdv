@@ -31,6 +31,11 @@ OPERATOR_REPO="https://github.com/GerritCodeReview/k8s-gerrit.git"
 KUBECTL_VERSION="v1.37.3"
 HELM_VERSION="v3.19.2"
 PRIMARY_CRD="customresourcedefinition.apiextensions.k8s.io/gerritclusters.gerritoperator.google.com"
+# Resources the gerrit-operator ClusterRole lets it create, besides its own CRDs.
+OPERATOR_OWNED_RESOURCES=(
+  statefulsets.apps deployments.apps cronjobs.batch jobs.batch
+  services configmaps secrets persistentvolumeclaims
+)
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -822,6 +827,47 @@ walk_storage() {
   done
 }
 
+# The operator writes ownerReferences when it creates an object and does not
+# update their apiVersion later. Once the walk stops serving that version, the
+# garbage collector cannot resolve the owner and never deletes the dependant:
+# deleting a GerritCluster then leaves Gerrit, its StatefulSet and gerrit-0
+# running, and the gerrit-shared-git claim cannot be released.
+repoint_owner_references() {
+  local resource crd rows obj ns name refs ref api uid patch i
+  local -a resources=("${OPERATOR_OWNED_RESOURCES[@]}") list
+  for crd in "${CRDS[@]}"; do
+    resources+=("${crd#*/}")
+  done
+  for resource in "${resources[@]}"; do
+    if ! rows="$(kubectl_retry get "$resource" -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{range .metadata.ownerReferences[*]}{.apiVersion}{"|"}{.uid}{","}{end}{"\n"}{end}')"; then
+      log_err "Could not list ${resource} to check Gerrit owner references."
+      return 1
+    fi
+    while read -r obj refs; do
+      [[ "${refs:-}" == *gerritoperator.google.com/* ]] || continue
+      ns="${obj%/*}"
+      name="${obj#*/}"
+      patch=""
+      i=0
+      IFS=',' read -ra list <<<"${refs%,}"
+      for ref in "${list[@]}"; do
+        api="${ref%|*}"
+        uid="${ref##*|}"
+        if [[ "$api" == gerritoperator.google.com/* && "$api" != "gerritoperator.google.com/${TARGET_VERSION}" ]]; then
+          # Test the uid rather than the old apiVersion, so a retry after a lost
+          # response still applies.
+          patch+="${patch:+,}{\"op\":\"test\",\"path\":\"/metadata/ownerReferences/${i}/uid\",\"value\":\"${uid}\"}"
+          patch+=",{\"op\":\"replace\",\"path\":\"/metadata/ownerReferences/${i}/apiVersion\",\"value\":\"gerritoperator.google.com/${TARGET_VERSION}\"}"
+        fi
+        i=$((i + 1))
+      done
+      [[ -n "$patch" ]] || continue
+      log_info "Pointing the owner references of ${resource} ${ns}/${name} at ${TARGET_VERSION}."
+      kubectl_retry patch "$resource" "$name" -n "$ns" --type=json -p "[${patch}]" >/dev/null || return 1
+    done <<<"$rows"
+  done
+}
+
 mark_indexes_not_ready() {
   local ns pods
   pods="$(gerrit_pods_on_311)" || return 1
@@ -868,6 +914,8 @@ main() {
 
   if already_current && ! needs_index_mark; then
     log_info "Gerrit operator API is already ${TARGET_VERSION}. Skipping migration."
+    # Clusters migrated before this step existed still carry old owner references.
+    repoint_owner_references
     collect_marked_apps
     DONE=true
     exit 0
@@ -880,6 +928,7 @@ main() {
   if ! already_current; then
     walk_storage
   fi
+  repoint_owner_references
   if needs_index_mark; then
     mark_indexes_not_ready
   fi
