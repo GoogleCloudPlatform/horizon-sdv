@@ -95,7 +95,7 @@ images:
   # HORIZON_VERSION_GERRIT_MCP_SERVER
   gerrit-mcp-server-app: "1.0.2"
   # HORIZON_VERSION_GERRIT_POST
-  gerrit-post: "1.0.4"
+  gerrit-post: "1.0.5"
   # HORIZON_VERSION_GERRIT_PLUGIN_MIRROR
   gerrit-plugin-mirror: "1.0.0"
   # HORIZON_VERSION_GRAFANA_POST
