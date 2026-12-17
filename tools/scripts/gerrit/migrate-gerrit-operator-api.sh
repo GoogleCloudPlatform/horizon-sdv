@@ -311,8 +311,8 @@ already_current() {
   return 0
 }
 
-# Applications are annotated before auto-sync is removed, so a run that stops
-# part-way leaves a marker the next run uses to restore auto-sync at the end.
+# Applications are annotated in the same patch that removes auto-sync, so a run
+# that stops part-way leaves a marker the next run uses to restore auto-sync.
 pause_gerrit_apps() {
   : >"$PAUSED_FILE"
   local ns name state auto marked apps
@@ -338,10 +338,9 @@ pause_gerrit_apps() {
     marked="${state##*|}"
     if [[ -n "$auto" ]]; then
       log_info "Pausing auto-sync on ${ns}/${name}."
+      # One merge patch, so it can be retried after a lost response.
       kubectl_retry patch application "$name" -n "$ns" --type=merge \
-        -p "{\"metadata\":{\"annotations\":{\"${PAUSE_ANNOTATION}\":\"true\"}}}" >/dev/null || return 1
-      kubectl_retry patch application "$name" -n "$ns" --type=json \
-        -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]' >/dev/null || return 1
+        -p "{\"metadata\":{\"annotations\":{\"${PAUSE_ANNOTATION}\":\"true\"}},\"spec\":{\"syncPolicy\":{\"automated\":null}}}" >/dev/null || return 1
     elif [[ "$marked" == "true" ]]; then
       log_info "Auto-sync on ${ns}/${name} is still paused from an earlier run."
     else
