@@ -183,7 +183,7 @@ Skip this section when `components.horizoncore` changed: the new tag rolls the p
 2. `MTKConnectInstance` `default` in `<PREFIX>mtk-connect` is `Ready`.
 3. `https://<SUB_DOMAIN>.<HORIZON_DOMAIN>/mtk-connect` loads, existing users can sign in, and the agents and testbenches from before the upgrade are listed.
 4. The two PVCs are bound to the PersistentVolumes you recorded in [Prerequisites](#prerequisites).
-5. The Developer Portal landing page shows the MTK Connect card, and the `module-manager` pod runs the image `module-manager-app:0.3.10`.
+5. The Developer Portal landing page shows the MTK Connect card, and the `module-manager` pod runs the image `module-manager-app:0.3.11`.
 6. An Android CVD Launcher run with MTK Connect creates a testbench, the devices are reachable in MTK Connect, and the testbench is gone when the run ends.
 
 ```bash

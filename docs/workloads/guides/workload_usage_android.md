@@ -242,7 +242,7 @@ The full list of Android targets supported on this platform for building Android
 -   Pixel Devices:
     -   `aosp_tangorpro_car-ap1a-userdebug` (`android-14.0.0_r30`)
     -   `aosp_tangorpro_car-bp1a-userdebug` (`android-15.0.0_r36` )
-    -   Tangor Pro is not supported for Android 16 (bp3a) or 17 (cp2a); the Jenkins stage is skipped.
+    -   Tangor Pro is not supported for Android 16 (bp3a) or 17 (cp2a); AAOS Builder fails during initialization.
 -   Raspberry Pi:
     -   `aosp_rpi4_car-ap1a-userdebug` (`android-14.0.0_r30`)
     -   `aosp_rpi5_car-ap1a-userdebug` (`android-14.0.0_r30`)

@@ -510,7 +510,7 @@ Perform the following actions for each branch that is required for building:
   - Repeat job N times (max 20 due to kubernetes cap):
     - N is the number of persistent volumes you want warmed - set it to max allowed number of parallel builds plus 25%
     - Repeat the jobs immediately to ensure they run in parallel; the _Replay_ option can be used to do this (select from a previous run's options list)
-    - In order to reduce lab build times, this will create N x 2TB pd-balanced persistent volumes pre-warmed with the required builds
+    - In order to reduce lab build times, this will create N x 1000Gi pd-balanced persistent volumes pre-warmed with the required builds
 
 <hr width="50%"></details>
 
