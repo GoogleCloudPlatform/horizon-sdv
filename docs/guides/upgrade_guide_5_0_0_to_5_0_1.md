@@ -12,9 +12,9 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License. -->
 
-# Upgrade Guide: 5.0.0 to 5.0.1
+# Upgrade Guide: 5.0.0 to 5.1.0
 
-This guide explains how to upgrade an existing Horizon SDV 5.0.0 environment to 5.0.1, which moves MTK Connect out of the platform chart and into the `mtk-connect` module, and how to keep the MTK Connect data.
+This guide explains how to upgrade an existing Horizon SDV 5.0.0 environment to 5.1.0, which moves MTK Connect out of the platform chart and into the `mtk-connect` module, and how to keep the MTK Connect data.
 
 This is a brownfield cutover. It is not a greenfield install ([deployment_guide.md](../deployment_guide.md)). The steps come from the change itself (`gitops/templates/mtk-connect-migration.yaml` and `gitops/modules/mtk-connect-module`). A run on an existing environment is still to be done: record its result here before the release.
 

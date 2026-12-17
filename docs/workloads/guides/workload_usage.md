@@ -178,7 +178,7 @@ The prompt files themselves are **not** exposed as Jenkins parameters in any of 
 > - push a deliberately broken [Android Gerrit change](workload_usage_android.md#gerrit) and [build](workload_usage_android.md#gerrit-build) that change (ensuring that the AI Review feature is turned on).
 
 > [!TIP]
-> - the [Additional Modifications](android_labs.md#android-modifications) section of the lab_exercises.md document includes example modifications that you can choose to deliberately break to try to provoke a build failure
+> - the [Additional Modifications](android_labs.md#android-modifications) section of the android_labs.md document includes example modifications that you can choose to deliberately break to try to provoke a build failure
 
 - Navigate to the desired pipeline job
 - Select `Build with Parameters`.
@@ -311,7 +311,7 @@ Documented examples are provided in the following directories:
 - `workloads/android/pipelines/`
 - Respective areas, environment, build and test directories
 
-The exceptions are the `Docker Image Template` and `CF Instance Template jobs`, which must be run through Jenkins. However, running scripts directly can facilitate development and testing, allowing you to:
+The exceptions are the `Docker Image Template` and `CF Instance Template jobs`, which can be run through Jenkins or Argo Workflows. However, running scripts directly can facilitate development and testing, allowing you to:
 - Iterate faster on changes
 - Test and validate scripts independently
 - Simplify debugging and troubleshooting

@@ -311,7 +311,7 @@ git push -o skip-validation horizon horizon/android-17.0.0_r1
   - Copy the `Clone with commit-msg hook`
   - Paste the copied command to clone the repo, e.g.:
     <pre>
-    git clone "https://example.horizon-sdv.com/gerrit/android/platform/manifest" && (cd "manifest" && mkdir -p `git rev-parse --git-dir`/hooks/ && curl -Lo `git rev-parse --git-dir`/hooks/commit-msg https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x `git rev-parse --git- dir`/hooks/commit-msg)
+    git clone "https://example.horizon-sdv.com/gerrit/android/platform/manifest" && (cd "manifest" && mkdir -p `git rev-parse --git-dir`/hooks/ && curl -Lo `git rev-parse --git-dir`/hooks/commit-msg https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x `git rev-parse --git-dir`/hooks/commit-msg)
     </pre>
   <hr width="25%">
 

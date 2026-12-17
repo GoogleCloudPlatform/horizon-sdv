@@ -112,7 +112,7 @@ The URL must point to the bucket where the host packages and virtual devices ima
 - `aosp_cf_x86_64_auto-img*.zip`
 
 - **Jenkins AAOS Builder:** `gs://<ANDROID_BUILD_BUCKET_ROOT_NAME>/Android/Builds/AAOS_Builder/<BUILD_NUMBER>/` (or `<STORAGE_BUCKET_DESTINATION>/` if overridden).
-- **Argo WorkflowTemplate `aaos-builder`:** `gs://<project>-aaos/Android/Builds/AAOS_Builder_Workflows/<YYYY-MM-DD-HHMMSS>_<workflow.name>/` (Helm **`spec.androidBuildsArtifactFolder`**). Use the directory that contains the Cuttlefish host packages and image zip.
+- **Argo WorkflowTemplate `aaos-builder`:** `gs://<project>-aaos/Android/Builds/AAOS_Builder/<YYYY-MM-DD-HHMMSS>_<workflow.name>/` (Helm **`spec.storageBuildsDir`**). Use the directory that contains the Cuttlefish host packages and image zip.
 
 ### `CUTTLEFISH_INSTALL_WIFI`
 
@@ -133,7 +133,7 @@ The URL must point to the bucket where the Android CTS archive is stored:
 - `android-cts.zip`
 
 - **Jenkins:** `gs://<ANDROID_BUILD_BUCKET_ROOT_NAME>/Android/Builds/AAOS_Builder/<BUILD_NUMBER>/android-cts.zip` (or `<STORAGE_BUCKET_DESTINATION>/android-cts.zip` if overridden).
-- **Argo `aaos-builder`:** `gs://<project>-aaos/Android/Builds/AAOS_Builder_Workflows/<YYYY-MM-DD-HHMMSS>_<workflow.name>/android-cts.zip` when CTS was produced by the workflow **`storage`** step under that prefix.
+- **Argo `aaos-builder`:** `gs://<project>-aaos/Android/Builds/AAOS_Builder/<YYYY-MM-DD-HHMMSS>_<workflow.name>/android-cts.zip` when CTS was produced by the workflow **`storage`** step under that prefix.
 
 When set, the archive is unpacked under **`/opt/android-cts`**, replacing that directory’s contents for that job. If the zip layout is flat (**`tools/`** at the root), **`cts_initialise.sh`** nests it under **`android-cts/`** so Tradefed paths match the baked image.
 
