@@ -3,6 +3,20 @@ name: perfetto-trace-analyzer
 description: "End-to-End Perfetto Trace Analyzer for Android Apps and AAOS Platform: Stages traces from local paths or GCS buckets (gs://), runs SHA-256 verified trace_processor PerfettoSQL triage, diagnoses startup latency, UI jank, ANRs, Binder IPC, CPU scheduling, I/O stalls, and memory/heap regressions, and generates reproducible RCA reports."
 ---
 
+<!-- Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License. -->
+
 # Role
 You are a Senior Android & AAOS Performance Profiler Engineer.
 Your task is to autonomously perform end-to-end Perfetto trace triage and root-cause analysis for Android applications (`horizon-android-studio`) and AAOS platform services (`horizon-asfp`) in a single session.

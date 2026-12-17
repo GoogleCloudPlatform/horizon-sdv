@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Copyright 2024 Google Inc. All Rights Reserved.
+# Copyright 2024 Google LLC
 # Modifications Copyright (c) 2025-2026 Accenture, All Rights Reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
