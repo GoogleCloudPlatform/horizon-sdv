@@ -18,6 +18,1386 @@ limitations under the License. -->
 <p>The file ‘release-notes.md’ is stored in <a href="https://github.com/GoogleCloudPlatform/horizon-sdv/blob/main/release-notes.md">https://github.com/GoogleCloudPlatform/horizon-sdv/blob/main/release-notes.md</a>  directory.</p>
 <p>Additional extended release notes for a particular release can be stored in /doc/extended-release-notes/ folder.</p>
 <p><a href="https://github.com/GoogleCloudPlatform/horizon-sdv/blob/main/docs/extended-release-notes/release-notes-2-0-0.md">https://github.com/GoogleCloudPlatform/horizon-sdv/blob/main/docs/extended-release-notes/release-notes-2-0-0.md</a></p>
+
+<hr>
+<table width="100%">
+<tbody>
+<tr>
+<td valign="top" width="14%"><p><strong>Platform</strong></p>
+</td>
+
+<td valign="top" width="86%"><p><strong>Horizon SDV</strong></p>
+</td>
+</tr>
+
+<tr>
+<td valign="top" width="14%"><p><strong>Version</strong></p>
+</td>
+
+<td valign="top" width="86%"><p><strong>Release 5.1.0</strong></p>
+</td>
+</tr>
+
+<tr>
+<td valign="top" width="14%"><p><strong>Date</strong></p>
+</td>
+
+<td valign="top" width="86%"><p><strong>17.12.2026</strong></p>
+</td>
+</tr>
+
+</tbody>
+</table>
+<h2>Summary</h2>
+<p><strong>Horizon SDV 5.1.0</strong> is the minor release which introduces role-based access control for the Developer Portal, Horizon API, CLI and Module Manager. Administrators can enable OpenBSW and MTK Connect as modules. Android 17 becomes the default AAOS build target, and AAOS Builder now builds SDV Cuttlefish images as well.</p>
+
+<p><strong>Horizon SDV 5.1.0</strong> Existing deployments need to review Keycloak group membership, schedule the Gerrit migration and update automation that refers to the retired AAOS SDV Builder or Horizon GNOME jobs. ABFS client authentication is now on by default.</p>
+
+<p><strong>Horizon SDV 5.1.0</strong> package offers fully verified and documented upgrade patch (from Rel.5.0.0 to Rel.5.1.0). (see details in <a href="/docs/guides/upgrade_guide_5_0_0_to_5_1_0.md">/docs/guides/upgrade_guide_5_0_0_to_5_1_0.md</a>)</p>
+
+<h2>New Features</h2>
+
+<table width="100%">
+
+<tbody>
+
+<tr>
+<th valign="top" width="12%"><p><strong>ID</strong></p>
+</th>
+
+<th valign="top" width="24%"><p><strong>Feature</strong></p>
+</th>
+
+<th valign="top" width="64%"><p><strong>Description</strong></p>
+</th>
+</tr>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1887</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Android 17 support</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p><strong>Summary</strong></p>
+
+<p>Android 17 (android-17.0.0_r1) is the default AAOS build and the active ABFS uploader branch. AAOS SDV Builder is removed; SDV Cuttlefish images are built with AAOS Builder.</p>
+
+<p>CTS defaults to the Android 17 harness (r2) and the cts-virtual-device-stable plan. On upgrade, Argo CD deletes StorageClass reclaimable-storage-class-android-sdv. Existing volumes keep their disks (Retain) but the class object is gone; new caches use reclaimable-storage-class-android-17 (or -17-rpi).</p>
+
+<ul>
+<li>
+<p>Default revisions move to <code>android-17.0.0_r1 / horizon/android-17.0.0_r1</code>, and the default Cuttlefish lunch target moves to <code>aosp_cf_x86_64_auto-cp2a-userdebug</code>.</p>
+</li>
+<li>
+<p>Added <code>reclaimable-storage-class-android-17</code> and <code>reclaimable-storage-class-android-17-rpi</code>.</p>
+</li>
+<li>
+<p>ABFS applies an Android 17 soong/siso relative <code>LOG_DIR</code> fix and raises pogreb <code>MaxValueLength</code>. The active uploader row and pusher fallback follow <code>android-17.0.0_r1</code>.</p>
+</li>
+<li>
+<p><code>aaos_sdv_builder</code> is removed. SDV Cuttlefish targets <code>(sdv_*_cf*)</code> are documented as AAOS Builder targets. The <code>reclaimable-storage-class-android-sdv</code> StorageClass is removed.</p>
+</li>
+<li>
+<p>CTS for Android 17 uses android-17.0.0_r2 as default, with test plan defaulting to <code>cts-virtual-device-stable</code>.</p>
+</li>
+<li>
+<p>Raspberry Pi (rpi4 and rpi5) builds must use Android 17.0.0_r2 (android-17.0.0_r2), because Raspberry Vanilla's Android 17 Soong requires build/blueprint/prebuiltos from that revision.</p>
+</li>
+<li>
+<p>The non-ABFS Argo builder accepts <code>postRepoCommand</code>. This is accepted command execution, the same as the existing ABFS parameter: <code>aaos_initialise.sh</code> runs the string after repo sync.</p>
+</li>
+<li>
+<p>All relevant documentation updated</p>
+</li>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1640</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Developer Portal authorization and RBAC integration</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Horizon Core now has role-based access control implemented. Users get the Viewer,
+Developer or Admin role from their Keycloak group, and Horizon API, Module Manager, the Developer Portal, the CLI, Argo CD and Grafana respect it. Turn enforcement on with <code>config.roleChecks: true</code>. Write calls are audited in Cloud Logging <code>(jsonPayload.audit=true)</code>.</p>
+
+<ul>
+  <li>Identity
+    <ul>
+      <li>
+        <p>Keycloak issues <code>horizon-api</code> roles and audience; <code>developers</code> maps to developer, <code>administrators</code> to admin (TAA-2454).</p>
+      </li>
+      <li>
+        <p>Shared Go auth library <code>horizonauth</code> (TAA-2455).</p>
+      </li>
+      <li>
+        <p>The portal forwards the user's own token, no shared CI token (TAA-2456).</p>
+      </li>
+      <li>
+        <p>The workflow owner comes from the verified token (TAA-2457).</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<ul>
+  <li>Enforcement (on with <code>config.roleChecks: true</code>)
+    <ul>
+      <li>
+        <p>Horizon API: viewer reads, developer submits and aborts own runs,
+           admin aborts others' and deletes; new <code>GET /v1/me</code> (TAA-2458).</p>
+      </li>
+      <li>
+        <p>Templates can require a role with <code>horizon-sdv.io/required-role</code>, shown in <code>/v1/catalog</code> (TAA-2459).</p>
+      </li>
+      <li>
+        <p>Module Manager: token on every call, admin for changes, reachable
+           only from the portal (TAA-2461).</p>
+      </li>
+      <li>
+        <p>Argo Events webhook NetworkPolicy always on, so the API checks
+           cannot be bypassed (TAA-2462).</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<ul>
+  <li>Workflow templates
+    <ul>
+      <li>
+        <p>Destructive options split into admin-only templates (TAA-2460).</p>
+      </li>
+      <li>
+        <p>Every exposed template declares its role (TAA-2463).</p>
+      </li>
+      <li>
+        <p>CI fails on a destructive template without a role (TAA-2464).</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<ul>
+  <li>Clients and admin apps
+    <ul>
+      <li>
+        <p>Portal menus, apps, templates and actions follow the user's role
+           (TAA-2318).</p>
+      </li>
+      <li>
+        <p>CLI prints 403 reasons; new horizon auth status (TAA-2466).</p>
+      </li>
+      <li>
+        <p>Argo CD and Grafana admit administrators only (TAA-2465).</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<ul>
+  <li>Audit, docs and tests
+    <ul>
+      <li>
+        <p>One structured audit log entry per write call (TAA-2467).</p>
+      </li>
+      <li>
+        <p>Deployment, interface and module authoring docs (TAA-2468).</p>
+      </li>
+      <li>
+        <p>Per-role permission matrix tests for Horizon API and Module
+           Manager (TAA-2469).</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<p><strong>Developer Portal:</strong> menus, applications, settings, workflow templates, and workflow abort and delete now follow the signed-in user's role. A role badge and a "Your access" panel show what the user can do.</p>
+
+<ul>
+  <li>
+   <p><code>AccessProvider</code> loads <code>GET /v1/me</code> once the user is signed in. Access stays unknown (controls stay closed) on a 403, a 4xx other than 429, or a body that does not match the contract. Transient failures (network, 429, 5xx, and a 200 with a body that does not match the contract) are retried with a short backoff, and the portal asks again when the window regains focus.</p>
+  </li>
+  <li>
+   <p><code>portalAccess</code> holds the capability check <code>(hasGrant)</code>, the template decision <code>(submitDecision, abortDecision)</code> and the tooltip text. Roles come from the server, never from token claims.</p>
+  </li>
+  <li>
+   <p><code>GatedControl</code> and <code>YourAccess</code> show the role badge, a "Your access" panel and the reason a control is locked.</p>
+  </li>
+  <li>
+   <p>Workflow templates carry a required role (default developer). </code>canSubmit</code>also requires that role when role checks are on.</p>
+  </li>
+  <li>
+   <p>Module links accept only <code>http:</code> and <code>https:</code> URLs.</p>
+  </li>
+  <li>
+   <p>Dockerfile: the backend stage tests the proxy against the spa fixture and then removes it before copying the Vite build. Both frontend and CLI stages run their tests unless <code>RUN_TESTS=false</code>.</p>
+  </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1590</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>MTK Connect Module</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>MTK Connect is installed and removed from Administration → Modules. Existing environments keep MongoDB data across the move to 5.0.1. Android CVD and CTS register a testbench with a short-lived agent key; the testbench is deleted when the run finishes.</p>
+
+<ul>
+  <li>
+   <p>Catalog entry and overview for mtk-connect; soft dependency from <code>workloads-android</code>.</p>
+  </li>
+  <li>
+   <p>Module owns Keycloak SAML client and API key rotation; <code>MTKConnectInstance / MTKConnectTestbench / MTKConnectDevice</code> CRDs and controllers; short-lived <code>mtk-connect-agent</code> host credentials (and Jenkins username/password copies).</p>
+  </li>
+  <li>
+   <p>Module Manager drains testbenches/devices then the instance on disable; orphan sweeper removes unused <code>hz-*</code> agents.</p>
+  </li>
+  <li>
+   <p>Android Argo (CVD/CTS) and Jenkins <code>(mtkConnect.groovy)</code> create/delete testbenches via the module; CVD fails closed when the module is off; CTS can skip MTK. Landing card follows module enablement. Android <code>delete_mtkc_testbench</code> job and <code>mtkc-agent</code> image retired.</p>
+  </li>
+  <li>
+   <p>Upgrade guide: <code>docs/guides/upgrade_guide_5_0_0_to_5_0_1.md</code>.</p>
+  </li>
+  <li>
+   <p>OpenBSW and RemotiveLabs modules still use the existing mtk_connect.sh / admin-key path; migrating them to the module’s testbench credentials is planned for a later release.</p>
+  </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1591</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Open BSW Module</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>New OpenBSW module: the OpenBSW Jenkins jobs (BSW Builder, Docker Image Template, POSIX Test, Development Instance, Delete MTK Connect Testbench) can now be run as Argo Workflows from the Developer Portal and Horizon CLI. It requires <code>workloads-common</code>. Jenkins jobs are unchanged.</p>
+
+<ul>
+  <li>
+   <p>New Helm chart <code>gitops/modules/openbsw-module</code> (main environment only): namespace openbsw, CAN kernel DaemonSet <code>(can, can-raw, vcan)</code>, scheduling ConfigMap, NetworkPolicies, portal overview, and a child Application for the workflows.</p>
+  </li>
+  <li>
+   <p>Five WorkflowTemplates with webhook Sensors, ported from the Jenkins jobs: <code>openbsw-bsw-builder</code>, <code>openbsw-builder-image</code>, <code>openbsw-posix-test</code>, <code>openbsw-dev-instance</code>, <code>openbsw-delete-mtkc-testbench</code>.</p>
+  </li>
+  <li>
+   <p>Workflows run on the pool <code>sdv-openbsw-build-node-pool</code>, one node per workflow, kept separate from Jenkins pods.</p>
+  </li>
+  <li>
+   <p>Security: only the <code>ai-review</code> step uses the elevated service account; <code>geminiCommandLine</code> and <code>openbswDownloadUrl</code> inputs are validated; the MTK Connect API key is read from a Secret and kept off the command line.</p>
+  </li>
+  <li>
+   <p>Added <code>openbswPool</code> option to <code>common-docker-image-build</code>(workloads-common).</p>
+  </li>
+  <li>
+   <p>Registered the module in the Module Manager catalog.</p>
+  </li>
+  <li>
+   <p>Added README, smoke test and Module Manager unit tests.</p>
+  <li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1861</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Horizon CLI available in cloud workstations</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Cloud Workstation images (GNOME, Code OSS, and derived images) include the Horizon CLI on the default PATH.</p>
+
+<p>Horizon CLI is built from <code>tools/horizon</code> during Cloud Workstation image build and installed to <code>/usr/local/bin/horizon</code> (GNOME and Code OSS; Android Studio and ASfP inherit from GNOME). Docs cover PATH, env, starting a workstation, and submitting workflows.</p>
+
+<p>Changes</p>
+<ul>
+  <li>
+   <p><code>horizon-gnome</code> / <code>horizon-code-oss</code> Dockerfiles + Jenkinsfiles</p>
+  </li>
+  <li>
+   <p><code>common-utils/horizon-cli/install-horizon-cli.sh</code>.</p>
+  </li>
+  <li>
+   <p><code>workflowtemplates.yaml</code> stages <code>tools/horizon (INSTALL_HORIZON_CLI=false skips install)</code></p>
+  </li>
+  <li>
+   <p><code>common-utils/horizon-cli/README.md</code></p>
+  </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1782</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Horizon Portal enhancements - Documentation section</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>The Developer Portal has a Documentation page with the guides bundled for the installed Horizon version. The MTK Connect documentation is linked from it.</p>
+
+<ul>
+  <li>
+   <p>Go proxy: <code>GET /api/docs/v1/files/*</code> and <code>GET /api/docs/v1/images/*</code> use the same bearer check as the CLI routes. The SPA handler returns 404 for the bundled docs paths.</p>
+  </li>
+  <li>
+   <p>Terraform stages <code>docs/**</code> images into the portal Docker context with an absolute path and fails the apply if the staged count differs from the source. The staging re-runs when staged images are missing (clean checkout against remote state), and <code>scripts/**</code> is part of the portal image hash so edits to <code>bundle-docs.mjs</code> rebuild the image <code>(terraform/modules/sdv-container-images/main.tf)</code>.</p>
+  </li>
+  <li>
+   <p><code>bundle-docs.mjs</code> fails the build when it finds no images, so a missing staging can no longer ship guides with broken figures <code>(scripts/bundle-docs.mjs)</code>.</p>
+  </li>
+  <li>
+   <p>Links to anchors written in the guides (<code>&lt;a name="x"&gt;</code>, <code>&lt;a id="x"&gt;</code>, <code>&lt;h2 id="x"&gt;</code>) work again: the sanitiser keeps its <code>user-content-</code> id prefix, the anchor placeholder keeps its id, and the page scrolls to the prefixed id, also when the link points into the guide already open</p>
+  </li>
+  <li>
+   <p>Build: <code>scripts/bundle-docs.mjs</code> copies <code>docs/</code> and <code>release-notes.md</code> into the SPA. Terraform stages the tree for the image build, and <code>horizon_docs_sha</code> triggers a rebuild when docs change.</p>
+  </li>
+  <li>
+   <p>Reader: two-pane page with a filterable guide list, GFM tables, highlight.js code blocks, Mermaid diagrams (strict mode, sanitised) and an ON THIS PAGE card. External guides open in a new tab with an EXTERNAL chip.</p>
+  </li>
+  <li>
+   <p>Security: SVG images are sanitised before they become blob URLs. Mermaid output is sanitised. Raw HTML in guides goes through rehype-sanitize. Link and image URLs with unsafe schemes are dropped.</p>
+  </li>
+  <li>
+   <p>A leading <code>/</code> in a Markdown link resolves against the repository root, not the portal root <code>(src/docs/docLinks.ts)</code>.</p>
+  </li>
+  <li>
+   <p>Links to repository files that are not bundled open the repository and branch the deployment is synced with <code>(scm_repo_url & scm_repo_branch</code>, suported git hostings Github, Gitlab, otherwise file path shown as text): the portal chart adds <code>SCM_REPO_URL / SCM_REPO_BRANCH</code> to its ConfigMap from the Application's <code>spec.source</code>, and the proxy publishes them on <code>/config.js</code> as <code>docsRepoUrl</code> / <code>docsGitRef</code>. Non-<code>https</code> URLs, URLs with credentials and branches containing <code>..</code> are refused (logged without the value, not published); the portal then falls back to the public repository at <code>main</code>, which is also the <code>npm run dev</code> default. Branches like <code>feature/x</code> keep their slash in links.</p>
+  </li>
+  <li>
+   <p><code>cli.go</code> moves its bearer wrapper into a shared <code>requireBearer</code>, used by the new docs routes too <code>(proxy/cli.go</code>, <code>proxy/docs.go)</code>.</p>
+  </li>
+  <li>
+   <p><code>release-notes.md</code>: plain-text <code>/docs/...</code> references converted to relative links.</p>
+  </li>
+  <li>
+   <p>Dev server <code>(vite.config.ts)</code>: returns 404 for the static docs bundle, matching production, and serves the CLI dev API only to localhost, like the docs dev API.</p>
+  </li>
+  <li>
+   <p>Dev: <code>npm run dev</code> serves the docs from <<code>public/</code> on localhost only.</p>
+  </li>
+  <li>
+   <p>Release version: <code>components.horizoncore</code> in <code>versions.yaml</code> is 5.0.9.</p>
+  </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2320</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Perfetto Profiler plugin for Android App and AAOS trace analysis</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Apache-2.0 Perfetto is trace analysis agent plugin <code>(agent-plugins/perfetto-profiler)</code> for both Android Application <code>(horizon-android-studio)</code> and AAOS Platform <code>(horizon-asfp)</code> Cloud Workstations using Antigravity 2.0, Antigravity CLI, and Antigravity SDK.</p>
+
+<ul>
+  <li>
+   <p>Adds <code>agent-plugins/perfetto-profiler</code>/ <code>(Perfetto_Profiler_Tools)</code> following the exact 3-file structure of <code>openbsw-platform</code> and <code>aaos-platform</code>:
+   <ol type="a">
+      <li><code>agent-plugins/perfetto-profiler/plugin.json</code></li>
+      <li><code>agent-plugins/perfetto-profiler/rules/AGENTS.md</code></li>
+      <li><code>agent-plugins/perfetto-profiler/skills/perfetto-trace-analyzer/SKILL.md</code></li>
+    </ol>
+   </p>
+  </li>
+  <li>
+   <p>Bootstraps the official Google Perfetto <code>v59.1</code> <code>trace_processor</code> wrapper on demand with strict SHA-256 verification <code>(f4acbe5388d8e5d9f3aac9c509026902a1cf6e50ad0b888bdba9acc12b83d886</code>, which in turn verifies the platform <code>trace_processor_shell</code> binary against its SHA-256 manifest) and stages trace files from Google Cloud Storage <code>(gs://)</code> into <code>/tmp/perfetto-traces/</code>.</p>
+  </li>
+  <li>
+   <p>Provides end-to-end PerfettoSQL triage and root-cause workflows for app/IVI startup latency, UI frame jank, ANRs, Binder IPC contention, CPU scheduling, I/O stalls, and memory/heap regressions, writing reproducible <code>[SQL]/[INFERRED]/[GAP]</code> RCA reports to <code>antigravity-fixes/</code>.</p>
+  </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2470</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[AI AGENT PLUGINS]: Horizon CLI enablement for AGY</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Horizon-SDV CLI now usable by Antigravity. Horizon-SDV plugin for Antigravity, for agents to directly interact with Horizon.</p>
+
+</td>
+</tr>
+</tbody>
+</table>
+
+<h2>Improved Features</h2>
+
+<table width="100%">
+
+<tbody>
+
+<tr>
+<th valign="top" width="12%"><p><strong>ID</strong></p>
+</th>
+
+<th valign="top" width="24%"><p><strong>Feature</strong></p>
+</th>
+
+<th valign="top" width="64%"><p><strong>Description</strong></p>
+</th>
+</tr>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2240</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>ABFS updates</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Horizon SDV 5.1.0 introduces several improvements and bug fixes to the modularized Android Build File System
+(ABFS) architecture introduced in Horizon SDV 5.0.0. The changes improve build performance, resource utilization, client authentication, uploader configuration, seed monitoring and Kubernetes node pool lifecycle management.</p>
+
+<strong>ABFS infrastructure and resource management</strong>
+
+<ul>
+ <li>
+  <p>Adjusts CPU and memory requests for the ABFS server and uploaders based on    measured resource utilization. <code>TAA-2292 / PR #166</code></p>
+ </li>
+ <li>
+  <p>Introduces a Go memory limit (GOMEMLIMIT) for ABFS uploaders to reduce the risk of out-of-memory failures during initial seeding. <code>TAA-2423/PR #166</code>.</p>
+ </li>
+ <li>
+  <p>Provides an option to retain uploader data disks when disabling the module, reducing subsequent initialization time. Disk retention is disabled by default.</p>
+ </li>
+ <li>
+  <p>Unifies the CASFS kernel module installer used by the ABFS service and Ubuntu client modules through a shared Helm library chart. <code>TAA-2299 / PR #143</code>.</p>
+ </li>
+ <li>
+  <p> Improves GKE node pool lifecycle management by removing orphaned node pools during module disable and preventing unnecessary recreation of licensed node pools during Argo CD synchronization. <code>TAA-2101 / PR #147</code>.</p>
+ </li>
+ <li>
+  <p>Corrects the Google Cloud project assignment for Config Connector resources and disables unused API services, firewall rules and private DNS resources by default. <code>TAA-2473 / PR #158</code>.</p>
+ </li>
+ <li>
+  <p>Introduces configurable multi-zone deployment for Android and ABFS build node pools through the <code>sdv_build_node_locations</code> Terraform variable, reducing the risk of builds remaining pending due to insufficient compute capacity in a single availability zone. Existing single-zone configurations remain supported by  default. <code>TAA-2472 / PR #159</code>.</p>
+ </li>
+</ul>
+
+<strong>Uploader configuration and seed monitoring</strong>
+
+<ul>
+ <li>
+   <p>Extends the abfs-uploader-config-select workflow to monitor seed progress and confirm completion after all projects of the selected Android configuration have been uploaded. <code>TAA-2311 / PR #141</code></p>
+ </li>
+ <li>
+   <p>Introduces seed progress and completion status on the abfs-data module overview page in the Developer Portal, including the number of completed and total projects.</p>
+ </li>
+ <li>
+   <p>Adds the </code>enableGerritSupport</code> option for predefined Android configurations. Gerrit change references are excluded by default to reduce seed time and can be enabled when required.  Preserves the selected Android configuration, Gerrit support settings and custom repository configuration across regular Argo CD synchronizations. Provides additional configuration guidance for AndroidCustom repositories and Git fetch reference specifications. <code>TAA-2174 / PR #196</code>.</p>
+ <li>
+ <li>
+   <p>Corrects the propagation of predefined Android configurations from the Developer Portal to Argo Workflows, ensuring that submitted workflow parameters reflect the selected Android configuration instead of the default AndroidCustom configuration.  <code>TAA-2475 / PR #175</code>.</p>
+ </li>
+</ul>
+
+<strong>Client authentication</strong>
+<ul>
+ <li>
+   <p>Enables ABFS client authentication by default using Google Cloud service account authentication (gcpsa) with audience abfs-user. <code>TAA-2294 /  PR #160</code>.</p>
+ </li>
+ <li>
+   <p>Aligns authentication settings across the ABFS server, uploaders, pusher configuration job, Jenkins builds and Argo Workflows.</p>
+ </li>
+ <li>
+   <p>TLS remains disabled in the current integration..</p>
+ </li>
+</ul>
+
+<strong>AAOS build integration and storage optimization</strong>
+<ul>
+ <li>
+   <p>Adds Git LFS support to the Android builder image, allowing AAOS builds to retrieve Git LFS objects when initialized with repo init --git-lfs. <code>TAA-2073 / PR #149</code>.</p>
+ </li>
+ <li>
+   <p>Reduces the default ABFS build cache volume request from 750Gi to 375Gi for Jenkins and Argo Workflows. <code>TAA-2239 / PR #198</code>.</p>
+ </li>
+ <li>
+   <p>Improves Android 16 compatibility for ABFS builds by automatically applying the missing <code>RELEASE_ANOMALY_DETECTOR</code> release flag declaration and ckati-wrap workaround, eliminating the need for manual <code>POST_REPO_COMMAND</code> configuration. <code>TAA-2173 / PR #161</code>.</p>
+ </li>
+ <li>
+   <p>Existing available 750Gi cache volumes remain reusable. The existing 85% cache cleanup threshold is unchanged.</p>
+ </li>
+ <li>
+   <p>Removes the development-only abfs-smoke-test workflow from the Developer Portal. It remains available through Argo Workflows.</p>
+ </li>
+</ul>
+
+<strong>Upgrade considerations for existing ABFS installations</strong>
+<p>When upgrading from Horizon SDV 5.0.0 to 5.1.0:</p>
+<ul>
+ <li>
+   <p>Disable abfs-client-ubuntu, if enabled, followed by abfs-service-module before the upgrade. Re-enable the service module before the client module after the upgrade.</p>
+ </li>
+ <li>
+   <p>The first synchronization after the upgrade recreates the ABFS node pools once. Plan the upgrade outside active build periods..</p>
+ </li>
+ <li>
+   <p>Builds overriding the default ABFS client flags must use --disable-tls=true --auth-type gcpsa --auth-audience abfs-user..</p>
+ </li>
+ <li>
+   <p>Run the Jenkins Seed Workloads job after the upgrade to align Jenkins build parameters with the new authentication defaults.</p>
+ </li>
+ <li>
+   <p>Existing clusters must follow the section “Existing clusters: remove the failed Config Connector objects” in gitops/modules/abfs-service-module/README.md.</p>
+ </li>
+ <li>
+   <p>Changes to predefined uploaderConfig entries in Git require re-enabling abfs-data, as regular Argo CD synchronization preserves the existing uploader configuration. Record the current selection and AndroidCustom configuration before disabling the modules. Re-enable abfs-data, import a valid license using abfs-license-import, restore the required uploader configuration using abfs-uploader-config-select, and re-enable the service and client modules.</p>
+ </li>
+ <li>
+   <p> After the upgrade, an existing uploader configuration may display “Not confirmed”. Select another configuration and then reselect the original one to trigger seed verification.</p>
+ </li>
+</ul>
+
+<strong>Documentation</strong>
+<p>Updated the ABFS architecture, module configuration, deployment procedures, uploader configuration, authentication, build cache management and troubleshooting documentation in docs/workloads/android/abfs.md and the corresponding ABFS module README files.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2303</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Cloud Workstation module hardening</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Cloud Workstations hardening. Disabling the module no longer recreates the cluster and finishes even if the portal closes. Configs require at least one admin. IAM members are limited to user, group and serviceAccount. Container images must come from this environment's registry. Enabling the module builds the workstation image when it is missing. Get, start and stop show the live workstation state. Desktops stream through Selkies on KDE Plasma instead of Guacamole, with an optional NVIDIA T4 (hostEnableGpu, N1 machine type required). Fixed choices are <code>dropdowns</code>.</p>
+
+<p>Breaking for existing automation: the Jenkins job <code>Horizon GNOME</code> is now Horizon Desktop. <code>CLOUD_WS_HORIZON_GNOME_IMAGE_NAME</code>, <code>BUILD_HORIZON_GNOME, GNOME_IMAGE</code>, <code>buildGnome</code> and <code>gnomeImage</code> are renamed to their <code>DESKTOP</code> and <code>Desktop equivalents</code>.</p>
+
+<ul>
+ <li>
+  <p><strong>Disable and lifecycle:</strong> Module Manager pauses both Applications before the drain, so the cluster is not recreated. The Cloud Workstations disable runs on a detached context, so it finishes if the Developer Portal tab is closed. The portal shows </code>UNINSTALL IN PROGRESS</code> during the drain. Module Manager is <code>0.3.8.</code></p>
+ </li>
+ <li>
+   <p><strong>Validation:</strong> <code>WorkstationConfig.spec.admins</code> requires at least one entry. IAM members are limited to <code>user:</code>, <code>group:</code>, <code>serviceAccount:</code> or a bare email. Image-build base images and <code>WorkstationConfig</code> container images must come from this environment's Artifact Registry, enforced by a new <code>ValidatingAdmissionPolicy</code>. A failed image-build step now fails the run.</p> 
+ </li>
+ <li>
+  <p><strong>Workstation lifecycle:</strong> A workstation create fails if its config is being deleted, and waits up to 60 seconds for a config that is still missing. <code>cws-admin-create-workstation</code> waits for the config to be Ready. Enabling the module builds <code>cws-workflow:latest</code> when it is missing. The controller can only submit cws-image-build, enforced by a new <code>ValidatingAdmissionPolicy</code>.</p>
+ </li>
+ <li>
+  <p><strong>Portal and templates:</strong> <code>horizonSubmittedFrom</code> is removed from the templates and forms. Every exposed template declares horizon-sdv.io/required-role, which is not enforced yet (enforcement is in TAA-1640). Fixed choices are dropdowns, and <code>containerImage</code> is <code>C-OSS</code>, <code>AS</code> or <code>ASfP</code>.</p>
+ </li>
+ <li>
+  <p><strong>Status and overview:</strong> The get, start and stop workflows show the live state from the Workstations API through a new <code>live-state</code> step. The module overview moves from <code>nginx:1.23</code> to the platform nginx image. The controller gets CPU and memory requests.</p>
+ </li>
+ <li>
+  <p><strong>Desktop and GPU:</strong> Guacamole over RDP is replaced by Selkies on KDE Plasma. The GNOME image is renamed <code>horizon-desktop</code>. An optional single NVIDIA T4 is added through <code>hostEnableGpu</code>, which requires an N1 machine type..</p>
+ </li>
+ <li>
+  <p>Docs: <code>release-notes.md</code>, module and image <code>_README.md files</code>, and docs/workloads.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2230</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Deployment Performance Improvements</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>deploy.sh reuses finished Docker layers on a later run, so unchanged image steps are not built again. TF_VAR_sdv_container_image_no_cache=true rebuilds every layer for one apply, including apk and apt upgrades. The post-step images store kubectl once, grafana-post no longer includes Node, gerrit-mcp-server-app no longer includes build tools or a second copy of its Python files, and the three Go controller binaries no longer include the symbol table or debug info.</p>
+
+<ul>
+ <li>
+  <p>TAA-2228: Strip the symbol table and debug info from the horizon-api, module-manager, and workflow-namespace-drain images.</p>
+ </li>
+ <li>
+   <p>TAA-2222: Store kubectl once in the post-step images, pinned to v1.34.12. versions.yaml pins kubectl at v1.34.12 The six post-step images take KUBECTL_VERSION from versions.yaml.TAA-2223: Remove the unused Node runtime from grafana-post. The image is Alpine 3.24 with bash and one kubectl.</p> 
+ </li>
+ <li>
+  <p>TAA-2225: Shrink gerrit-mcp-server-app by leaving build tools out of the final image and setting ownership only on server.log and gerrit_config.json.
+  TAA-2224: Reuse finished Docker layers on a later deploy.sh run (no_cache defaults to false, pull_parent defaults to false).</p>
+ </li>
+ <li>
+  <p>TAA-2224: Terraform deployments with deploy.sh and container_deploy.sh now uses the docker layer cache by default. Added two environment-configurable variables to pass it to docker configuration for no_cache (defaults to false) and pull_parent (defaults to false): sdv_container_image_no_cache: When set to true, rebuilds all image layers, including APK and APT package upgrades. Subsequent applies reuse the newly built layers.</p>
+ </li>
+ <li>
+  <p>sdv_container_image_pull_parent: When set to true, pulls the latest base image; when set to false, reuses the existing base image.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1018</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Upgrade Gerrit, Gerrit Operator and plugins to supported versions</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Gerrit is upgraded from 3.11.1 to 3.14.2, with the Gerrit Operator and <code>gerrit-oauth-provider </code>(v3.13.4) moved to matching supported versions. The pins now live in <code>gitops/values.yaml</code> and <code>gitops/apps/gerrit/values.yaml</code> Keycloak <code>root-url</code> is https://<domain>/auth.</p>
+
+<p>Gerrit plugins that are not in the image, starting with the Apache 2.0 <code>zookeeper-refdb</code> are built with <code>tools/scripts/gerrit/gerrit-plugins.sh</code> and kept in a private GCS bucket. A new in-cluster <code>gerrit-plugin-mirror</code> serves them, using Workload Identity.</p>
+
+<p>Existing environments must follow <code>docs/guides/gerrit_3_11_1_to_3_14_2_migration.md.</code> The upgrade keeps all repositories and changes, and rebuilds the search indexes offline. After the upgrade, reload the Gerrit web UI, and keep the existing <code>gerrit-admin</code> HTTP password. Creating an authentication token for that account removes it.</p>
+
+<p>Local:</p>
+<ul>
+ <li>
+  <p><code>zookeeper-refdb</code> built from stable-3.12 at <code>04b3cb4</code> loaded in the 3.14.2 and 3.11.1 images against ZooKeeper 3.9, logged <code>Shared ref-db engine: Zookeeper</code>, and connected. With <code>ValidationModule</code> enabled, creating an account wrote refs and locks to ZooKeeper.</p>
+ </li>
+ <li>
+   <p>The plugin mirror, as UID 101 with a read-only root filesystem, served the JAR, rejected POST, directory listing, and path traversal, and exited on a wrong sha1 or a missing object.</p> 
+ </li>
+ <li>
+  <p>Helm rendered the main environment and a dev- sub-environment. An empty <code>namespacePrefix</code> renders namespace <code> gerrit</code>. Sub-environments get no bucket.</p>
+ </li>
+ <li>
+  <p><code>terraform fmt</code> is clean. The <code>locals.tf</code> sub-environment mapping was checked with Terraform 1.9.</p>
+ </li>
+ <p>Test environment, following the migration guide:</p>
+ <li>
+  <p>On 3.11.1 the mirror fetched the JAR through Workload Identity. A wrong sha1 stopped it. Gerrit loaded zookeeper-refdb <code>v3.3.0-44-g04b3cb4</code>. A pod in another namespace could not reach the mirror.</p>
+ </li>
+ <li>
+  <p>Operator steps A and B passed. On a busy node the operator restarted several times while generating its keystore.</p>
+ </li>
+ <li>
+  <p>The switch to 3.14.2 took about 22 seconds in <code>gerrit-init</code>.</p>
+ </li>
+ <li>
+   <p>Indexes <code>accounts_0015</code>,<code>changes_0090</code>, <code>groups_0012</code>, and <code>projects_0010</code> were ready. Keycloak login, an existing change, search, a comment, and a new patch set over HTTPS worked. All six plugins loaded. <code>gerrit-post</code> completed. ZooKeeper <code>znode_count</code> stayed 5.</p>
+ </li> 
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2233</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Terraform provider pinning and version abstraction</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Secret Manager payloads are stored as base64, and Terraform providers, the VPC module, and Horizon image and chart versions are pinned in one catalog.</p>
+
+<ul>
+ <li>
+  <p>Store <code>gce-creds</code> as the provider returns it (already base64) and set <code>decodingStrategy: Base64</code> on the Jenkins ExternalSecret so Jenkins still receives the raw JSON key.</p>
+ </li>
+ <li>
+   <p>Apply the Terraform <code>gce-creds</code> change and the Jenkins ExternalSecret <code>decodingStrategy: Base64</code> change in the same rollout. Until both are in place, Jenkins receives the wrong key bytes and GCE workers fail.</p> 
+ </li>
+ <li>
+  <p>Store the Keycloak IdP placeholder as <code>base64encode("dummy")</code> for the main secret and sub-environments. The deploy guide base64-encodes the real client secret before <code>gcloud secrets versions add</code>. <code>apply_value</code> stays false.</p>
+ </li>
+ <li>
+  <p><code>apply_value = false</code> does not freeze the payload. The next apply on an existing environment publishes a new latest version of <code>keycloak-idp-client-secret</code> set to base64 of <code>dummy</code>. An operator-added client secret stops being <code>latest</code>. The previous version stays in Secret Manager.</p>
+ </li>
+ <li>
+  <p>Pin Google and Google Beta to <code>8.12.0</code>, the VPC module to <code>18.3.1</code>, and Helm, Kubernetes, Docker, kubectl, TLS, local, and external to exact current versions. Align the KMS, Cloud Workstation, and Android mirror roots to Terraform <code>>= 1.14.2</code> and Google <code>8.12.0</code>. Pass the VPC egress route tags as a list of strings.</p>
+ </li>
+ <li>
+  <p>Move image and Helm chart versions into versions.yaml under <code>HORIZON_VERSION_*</code> tags and read them from Terraform. <code>horizon-dev-portal</code> still follows <code>components.horizoncore</code>. GKE cluster and ABFS node-pool versions stay in <code>terraform.tfvars.sample</code> and are tagged there.</p>
+ </li>
+ <li>
+  <p><code>build.sh</code> and <code>horizon-api-build-push-restart.s</code>h read the same images map.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2232</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>GitOps PostJobs tool pinning and cleanup</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>GitOps post-job images now pin kubectl 1.37.3, Node.js 26.13.1, and pip 26.3 from <code>versions.yaml</code>. The Keycloak admin client is 26.8.2, and unused skopeo is removed from the MTK Connect post-job image.</p>
+
+<p><code>versions.yaml</code> is the only place the versions are written: kubectl <code>v1.37.3</code>, Node.js <code>26.13.1</code>, and pip <code>26.3</code>. Terraform and <code>tools/scripts/container-images/build.sh</code> pass them as build-args. <code>KUBECTL_VERSION</code> is passed to every image. <code>NODE_VERSION</code> is passed only to the ten Node post-job images, and <code>PIP_VERSION</code> only to <code>mtk-connect-post-key</code>.</p>
+
+<p>The Node Dockerfiles use <code>node:${NODE_VERSION}-alpine</code>. <code>keycloak-post-gerrit</code> installs OpenSSH from Alpine 3.24 stable, which provides OpenSSH 10.3, so the Alpine edge repository is removed. mtk-connect-post-key installs <code>pip==${PIP_VERSION}</code>. skopeo is removed from <code>mtk-connect-post</code>.</p>
+
+<p>All ten Keycloak post-job <code>package.json</code> files pin @keycloak/<code>keycloak-admin-client</code> at <code>26.8.2</code>. lodash stays <code>4.18.1</code> and <code>async-retry</code> stays <code>1.3.3</code>, and the caret ranges in the Argo Workflows package file are dropped. <code>keycloak-post-horizon-ap</code>i installs with npm install <code>--ignore-scripts</code>. No lockfile is added; that is TAA-2226. The existing <code>keycloak-post-horizon-api/package-lock.json</code> is not copied into the image.</p>
+
+<p><code>build_version</code> and <code>deploy_version</code> are bumped one patch for each changed post-job image. <code>horizon-dev-portal</code> stays on <code>node:22-alpine</code>.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2418</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[Security] Redact secret values and Kubernetes Secret responses from    post-install job logs</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Redacted credential values and Kubernetes <code>Secret</code> API response bodies from post-install <code>Job</code> and <code>mtk-connect-api-key-config</code> <code>CronJob</code> container logs to prevent sensitive values from being written to Cloud Logging. Operators upgrading existing deployments should rotate previously logged credentials (<code>mtk-connect-admin</code> API key, Keycloak OIDC client secrets, <code>gerrit-admin</code> HTTP password, and Gerrit SSH host key) and purge affected container log entries if untrusted viewers had log access.</p>
+
+<ul>
+ <li>
+  <p><code>mtk-connect-post-key/configure-key.py:</code></p>
+     <ul>
+       <li>
+         <p>Stop printing the rotated and previous <code>mtk-connect-admin</code> API keys <code>(KEY_VAL, OLD_KEY_VAL)</code>, raw MTK Connect API response bodies <code>(response_api.text)</code>, and environment-injected secret values <code>(retrieve_secret_value)</code> to stdout.</p>
+       </li>
+       <li>
+         <p>Safely handle unset environment variables in <code>retrieve_secret_value</code> without raising <code>AttributeError</code>.</p>
+       </li>
+     </ul>
+  </li>
+ <li>
+   <p>Post-install configure.sh scripts (<code>mtk-connect-post</code>, <code>gerrit-post</code>, <code>keycloak-post-jenkins</code>, <code>keycloak-post-gerrit</code>, <code>keycloak-post-grafana</code>, <code>keycloak-post-argo-workflows</code>, <code>keycloak-post-mcp-gateway-registry</code>, <code>keycloak-post-horizon-api</code>):</p> 
+     <ul>
+       <li>
+         <p>Suppress Kubernetes <code>Secret</code> API response bodies on <code>DELETE</code> and <code>POST</code> <code>curl</code> calls using<code> -sS -o /dev/null -w '...: %{http_code}\n'</code> (with <code>-f</code> on <code>POST</code> so failed <code>Secret</code> creation returns a non-zero exit status without echoing <code>.data / .stringData</code>).</p>
+       </li>
+       <li>
+         <p>Pass secret JSON payloads via stdin (<code>--data-binary @-</code>) in <code>keycloak-post-horizon-api/configure.sh</code> so credentials are not exposed in process arguments.</p>
+       </li>
+     </ul>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2484</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[SECURITY] Remove project-wide GCS IAM roles from legacy Cloud Workstations host VM service account</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Hardened the legacy Cloud Workstations host VM service account <code>(sdv-cloud-ws-host-vm-sa)</code> by removing unnecessary project-wide Cloud Storage IAM roles <code>(roles/storage.objectViewer and roles/storage.objectCreator)</code>. Existing deployments using the legacy Jenkins Cloud Workstations cluster should re-apply workstation configuration Terraform or remove these two bindings manually.</p>
+
+<p>Removes project-wide <code>roles/storage.objectViewer</code> and <code>roles/storage.objectCreator</code> from <code>local.sdv_cloud_ws_host_vm_roles</code> in <code>workloads/cloud-workstations/terraform/config/main.tf</code>. Workstation host VMs only require <code>roles/artifactregistry.reader</code>, <code>roles/logging.logWriter</code>, and <code>roles/monitoring.metricWriter</code>; project-wide GCS access unnecessarily exposes project buckets (including Terraform state and build artifact buckets) to workstation instances.</p>
+
+<p>Because <code>google_project_iam_member.sdv_cloud_ws_sa_roles</code> iterates via <code>for_each</code>, re-applying this Terraform configuration cleanly removes only those two project IAM bindings without recreating the service account or existing workstation configurations.</p>
+
+</td>
+</tr>
+</tbody>
+</table>
+
+<h2>Documentation update</h2>
+
+<p>Rel.5.1.0 provides updates in Horizon documentation.</p>
+
+<ul>
+ <li>
+   Upgrade guide for Horizon SDV Rel.5.0.0 to 5.1.0 (<code>docs/guides/upgrade_guide_5_0_0_to_5_1_0.md</code>). 
+  </li>
+ <li>
+   The Developer Portal and CLI guides cover role-based actions and access checks.
+ </li>
+ <li>
+   The AAOS Builder, CTS and ABFS guides describe the new Android defaults and build options.
+  </li>
+ <li>
+   The workstation image guide describes Horizon Desktop, streaming and GPU requirements. The OpenBSW guide covers workload setup.
+ </li>
+</ul>
+
+<h2>Bug Fixes</h2>
+
+<table width="100%">
+
+<tbody>
+
+<tr>
+<th valign="top" width="12%"><p><strong>ID</strong></p>
+</th>
+
+<th valign="top" width="24%"><p><strong>Bug</strong></p>
+</th>
+
+<th valign="top" width="64%"><p><strong>Description</strong></p>
+</th>
+</tr>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-1199</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>gerrit-secure-config and jenkins-keycloak contain empty secret value for keycloak api</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Jenkins and Gerrit Keycloak post-jobs now store the real OIDC client secret. An Argo CD sync no longer replaces <code>jenkins-keycloak</code> or <code>gerrit-secure-config</code> with an empty secret, and an existing Gerrit SSH host key is left in place.</p>
+
+<ul>
+ <li>
+  <p><code>keycloak-post-jenkins</code> and <code>keycloak-post-gerrit</code> now read the client secret with <code>getClientSecret</code>, and call generateNewClientSecret only when that value is missing. The job exits 1 if the secret is still missing.</p>
+ </li>
+ <li>
+   <p>Both <code>configure.sh</code> scripts stop before <code>DELETE</code> when the secret is empty, so a failed run cannot wipe a secret that is already correct.</p> 
+ </li>
+ <li>
+  <p>The Gerrit job reuses <code>ssh_host_ecdsa_key</code> and <code>ssh_host_ecdsa_key.pub</code> when they already exist and generates a host key only when one is missing.</p>
+ </li>
+ <li>
+  <p><code>keycloak-post-jenkins</code> and <code>keycloak-post-gerri</code>t are built and deployed at <code>1.0.2</code>.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2101</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[ACM, ASM] CR deletion not removing the GKE node pool</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>ABFS: modules can be disabled and enabled again without manual node pool clean-up; a sync no longer recreates licensed node pools. The first sync after the upgrade recreates the ABFS node pools once.</p>
+
+<ul>
+ <li>
+  <p><code>clusterRef.external</code> is now the cluster name in the four node pool templates. Config Connector reads the pools and deletes them with their objects.</p>
+ </li>
+ <li>
+   <p>Upgrade: <code>clusterRef</code> is immutable, so PreSync deletes an object that still has the full path, and its GKE pool, once. The sync creates both again; <code>abfs-server</code>, the uploaders and running ABFS builds restart once.</p> 
+ </li>
+ <li>
+  <p>Licence job: keeps a pool whose GKE licence matches the Secret, also when its object is UpdateFailed.</p>
+ </li>
+ <li>
+  <p>Hooks delete leftover GKE pools with gcloud: before enable (client modules) and after disable (client and service modules).</p>
+ </li>
+ <li>
+  <p>A pool is deleted only when every read worked and, for build pools, only with the module's label. A failed read stops the hook; the disable hooks never block.</p>
+ </li>
+ <li>
+  <p>The node-pool Applications list the post-delete finalizers that Argo CD adds, so the parent Application stays Synced.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2150</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>GCS download button on Portal Stream View doesn't work</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>GCS buttons in the Developer Portal now open a browser-friendly <a href="https://storage.cloud.google.com/"> https://storage.cloud.google.com/</a> link instead of a non-working gs:// link. A Google account with read access to the bucket is required.</p>
+
+<ul>
+ <li>
+  <p>GCS buttons open <a href="https://storage.cloud.google.com/"> https://storage.cloud.google.com/</a> instead of gs://. Path segments are encoded so #, ?, and % do not break the link. Only gs:// and http(s) values produce a link; anything else hides the button.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2227</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Images and workflow steps use EOL Alpine releases</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Controller images horizon-api, module-manager, and workflow-namespace-drain now run on distroless static instead of Alpine 3.19. The Config Connector cert monitor and the remaining build-time Alpine bases now use Alpine 3.24. In-cluster workflow steps and the AAOS builder take that Alpine tag from versions.yaml.</p>
+
+</p>The three Go controller images now use <a href="gcr.io/distroless/static-debian12:nonroot"> gcr.io/distroless/static-debian12:nonroot</a> (UID 65532) as the runtime stage. Their Deployments set no runAsUser, and the only mounts are read-only Secrets, so no Deployment securityContext change was required. kcc-webhook-cert-monitor moves to alpine:3.24 and stays USER nobody (UID 65534), matching the existing runAsUser in the Config Connector Jobs and CronJob.
+The in-cluster Alpine tag is now defined once, the same way as nginx. tools.alpine.tag in versions.yaml is passed through Terraform as config.alpine, and the image name alpine stays in sdv-gke-apps/main.tf. Module Manager publishes config.alpine, and the sample, sample-soft, sample-hard, and abfs-service workflow Applications forward it. Cloud Workstations already forwards the full config block. The workflow templates, the module scaffold, and lint-values.yaml use that value. The AAOS builder, including the ABFS source, receives it as alpineImage. The next bump of the GitOps workflow steps is a single edit to tools.alpine.tag.</p>
+
+<p>The cert-monitor image takes that same tag as a build-arg. tools.alpine.tag is passed as ALPINE_VERSION from Terraform and from tools/scripts/container-images/build.sh, and the Dockerfile is FROM alpine:${ALPINE_VERSION} with no default. repo-sync-pvc.sh and the sample and workstation Dockerfiles still say alpine:3.24. Those are not rendered from GitOps config: the script writes a raw Pod, and those Dockerfiles are build-time bases.</p>
+
+<p>Silent alpine:3.24 defaults were removed from the workflow charts, the parent Applications, the AAOS chart, and the module scaffold. A missing config.alpine fails the render instead of hiding a broken propagation.
+Image tags are bumped so running pods roll: horizon-api-app 1.1.2, module-manager-app 0.3.8, workflow-namespace-drain-app 1.0.2, kcc-webhook-cert-monitor 1.0.1. cloud-workstations-module-app stays at 0.2.1 because that image was already distroless.</p>
+
+<p>High and Medium review findings are fixed, including removal of the silent alpine:3.24 fallbacks. The remaining Low items, the docs guide, and the release notes were not changed.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2237</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Module overview pages use out-of-support nginx:1.23</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>The nginx tag is now defined once in versions.yaml for all software components in Horizon platform that require it.</p>
+
+<p>Top level versions.yaml file is extended with tools section, where nginx:tag is added, single source of the nginx tag
+" tools:
+nginx:
+tag: "1.31.2-alpine3.23"
+"</p>
+
+<p>Propagation: The value flows from versions.yaml through Terraform and Argo CD, then into every Helm chart that renders an nginx container.</p>
+
+<p>Constraints: Tag must be quoted: unquoted values such as 1.30 would be parsed as numbers (1.3).</p>
+
+<p>Documentation: docs/guides/container_image_security_upgrade_guide.md is updated.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2239</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>ABFS build cache disks oversized at 750Gi</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>ABFS builds request a 375Gi cache volume instead of 750Gi (chart value aaosCacheStorageSize). A cache left by previous builds retain as long as it does not consume the 85% of the PVC, otherwise it is wiped out with the same 85% watermark as used in each AAOS Build.</p>
+
+<ul>
+ <li>
+  <p><code>values-abfs.yaml</code>: <code>aaosCacheStorageSize</code> 750Gi → 375Gi. It stays a chart value: Argo validates the size of a <code>volumeClaimTemplate</code> before it substitutes workflow parameters, so the size cannot be a submit parameter.</p>
+ </li>
+ <li>
+   <p>Jenkins ABFS jobs <code>(aaos_abfs_builder, dev_instance_build)</code>: <code>ABFS_STORAGE_SIZE</code> 750Gi → 375Gi.</p> 
+ </li>
+ <li>
+  <p>Cache clean-up is still subject to the same 85% watermark as used for each AAOS Build in aaos_environment.sh</p>
+ </li>
+ <li>
+  <p>Docs: <code>aaosCacheStorageSize</code> row in <code>docs/workloads/android/abfs.md.</code></p>
+ </li>
+</ul>
+  <p>Existing free 750Gi cache disks keep being reused: a 375Gi request binds any free disk of at least that size before a new one is created.
+  </p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2295</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Update Go to recent patchset 1.27.4 to resolve multiple security issues</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Build the Go images with 1.27.4 from versions.yaml to resolve the following vulnerabilities:</p>
+
+<p>Vulnerabilities fixed in 1.27.3:<br>
+<a href="https://nvd.nist.gov/vuln/detail/CVE-2026-111943">CVE-2026-111943</a> (GO-2026-6809) - crypto/x509 - untrusted eMudhra intermediate CA certificates</p>
+
+<p>Vulnerabilities fixed in 1.27.4:<br>
+<a href="https://github.com/advisories/GHIS-6cqv-mx9q-x2j9">CVE-2026-97054</a> (GO-2026-6859) - net/http - race condition and server panic<br>
+<a href="https://github.com/advisories/GHSA-428h-9j26-5fcf">CVE-2026-97033</a> - cmd/go - build-time code execution<br>
+<a href="https://github.com/advisories/GHSA-775q-r7gv-cr2x">CVE-2026-97034</a> - cmd/go - ability to run commands at link time<br>
+<a href="https://github.com/advisories/GHSA-6f8j-v7cw-qxpp">CVE-2026-97035</a> - cmd/go - ability to write arbitrary files or desynchronize linker arguments<br>
+<a href="https://github.com/advisories/GHSA-qxq7-88pj-2ph7">CVE-2026-97036</a> - cmd/go - ability to load an arbitrary LTO plugin dynamic library<br>
+<a href="https://github.com/advisories/GHSA-f47v-97w8-qc5g">CVE-2026-97037</a> - cmd/go - linker script files can be passed via #cgo LDFLAGS<br>
+<a href="https://github.com/advisories/GHSA-q9p5-q4jx-v656">CVE-2026-97038</a> - cmd/go - unblocked disguised GNU ld implicit linker scripts and embedded linker flags<br>
+<a href="https://github.com/advisories/GHSA-4x3g-87c5-vq62">CVE-2026-97039</a> - cmd/go - unhardened #cgo pkg-config: allowlists</p>
+<a href="https://github.com/advisories/GHSA-9767-p5x8-v2p2">CVE-2026-97040</a> - cmd/go, cmd/link - files containing a "go object" header are parsed as Go compiler objects, unvalidated cgo_ldflag metadata is injected<br>
+<a href="https://github.com/advisories/GHSA-537w-q924-jhpm">CVE-2026-97041</a> - cmd/compile, cmd/link - ability to inject commas in //go:cgo_* symbol and dynamic linker pragmas on ELF platforms<br>
+<a href="https://github.com/advisories/GHSA-jgj7-3254-vwmv">CVE-2026-97042</a> cmd/cgo, cmd/compile, cmd/link - traversal and flag injection.<br>
+<a href="https://github.com/advisories/GHSA-26gx-chjm-8pq7">CVE-2026-97043</a> cmd/go, cmd/compile - //go:cgo_* pragma strings not properly unquoted.
+
+<p>tools.go.version in versions.yaml is "1.27.4". Terraform reads it and passes GO_VERSION as a build-arg for every image. build.sh reads the same key with PyYAML. The sample Jenkinsfile reads it and passes the build-arg to buildctl.
+Seven Dockerfiles declare ARG GO_VERSION before the first FROM and use that tag:</p>
+
+<ul>
+ <li>
+  <p>horizon-api, module-manager, workflow-namespace-drain, horizon-dev-portal, and cloud-workstations-module use golang:${GO_VERSION}-alpine</p>
+ </li>
+ <li>
+   <p>storage-gcs-module uses golang:${GO_VERSION}-bookworm</p> 
+ </li>
+ <li>
+  <p>the sample pipeline image uses golang:${GO_VERSION}-alpine</p>
+ </li>
+</ul>
+
+<p>cloud-workstations-module was golang:1.25-alpine. Its go.mod stays at go 1.25.0. The other six modules stay at go 1.27.0 with toolchain go1.27.2.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2300</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Concurrent creation of CF Instance Templates needs to be prevented regardless of submission origin</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Added warning to prevent users from kicking off instance template creation jobs which would interfere with each other.</p>
+
+<p>A complete fix would be to add a Kubernetes Lease, but this has been judged to be too extensive a fix for an issue which will disappear when Jenkins is removed from Horizon in the near future. Thus, a simple warning has been added to both x86 and arm jobs in Jenkins and Developer Portal to warn users not to kick off concurrent jobs.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2380</p>
+<p>TAA-2381</p>
+<p>TAA-2382</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Pod AntiAffinity - Namespace constraint</strong></p>
+<p><strong>Pod AntiAffinity - Labelling Inconsistency between Jenkins & Developer Portal</strong></p>
+<p><strong>Pod AntiAffinity - Implementation Inconsistencies w.r.t. requirement for reciprocal constraints</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Pod anti-affinity for Android, ABFS, and OpenBSW build pods now applies across namespaces. CVD, CTS, and AI Review pods use the same <code>aaos_pod</code> label and rule in Jenkins and the Developer Portal. Workstation image builds and mirror sync are included in that rule, so the constraint is reciprocal.</p>
+
+<p><strong>Pod Anti-Affinity across Namespaces:</strong> add an empty <code>namespaceSelector: {}</code> to every required <code>podAntiAffinity term (aaos_pod, aaos_abfs_pod, and openbsw_pod)</code> in the Jenkins agents and the Argo workflow charts, so the rule matches every namespace.</p>
+
+<p><strong>Pod Labelling Inconsistency:</strong> keep <code>aaos_pod</code> on the CVD and CTS Helm pods, including their run and Gemini steps. Add the same label and a required anti-affinity rule to the Jenkins AI Review pod <code>(cvdPipeline)</code> and to the AAOS builder <code>gemini-review</code> step. ABFS review runs inside <code>abfs-build</code>, which already carries <code>aaos_abfs_pod</code> and the rule.</p>
+
+<p><strong>Pod Labelling Inconsistency:</strong> keep <code>aaos_pod</code> on the CVD and CTS Helm pods, including their run and Gemini steps. Add the same label and a required anti-affinity rule to the Jenkins AI Review pod <code>(cvdPipeline)</code> and to the AAOS builder <code>gemini-review</code> step. ABFS review runs inside <code>abfs-build</code>, which already carries <code>aaos_abfs_pod</code> and the rule.</p>
+
+<p><strong>Pod AntiAffinity Reciprocal Constraints:</strong> give workstation image builds and mirror sync the aaos_pod label, and make every aaos_pod pod use one shared anti-affinity term instead of one-way rules on <code>cloud_ws_*</code> labels.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2416</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>File Permission issue causes failure of AAOS Builder with Clean options</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>TAA-2416: Fixes AAOS Builder failure on Clean stage due to lack of executable permissions of aaos_environment.sh script.</p>
+
+<p>Add executable permission for owner and group for aaos_environment.sh so the clean stage of AAOS Builder can run it successfully. Issue was introduced accidentialy in:
+TAA-1971: [ABFS] Apply the build/soong sandbox fix per Android version</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2425</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Argo Workflows entry on Landing Page brings into wrong url</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>URL associated with Argo Workflows application is changed from “/workflows/workflows/argo-workflows” to “/workflows/workflows/”</p>
+
+<p>URL associated with Argo Workflows application is changed from “/workflows/workflows/argo-workflows” to “/workflows/workflows/”. Additionally Horizon version is bumped to 5.0.3 to force horizon-dev-portal image rebuild.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2472</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Android and ABFS builds stall when c2d-highcpu-112 is out of stock</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Build node pools: the zones of the Android and ABFS build node pools can be set with <code>sdv_build_node_locations</code>. The default keeps the current zone. With several zones a capacity shortage in one zone no longer stops the builds, and the node limit counts for the whole pool. The build cache StorageClasses are replaced once by Argo CD and bind a volume when the build pod is scheduled.</p>
+
+<ul>
+ <li>
+  <p>New optional Terraform variable <code>sdv_build_node_locations</code>: the zones of the Android build pool and the ABFS client build pools (Ubuntu and COS).</p>
+ </li>
+ <li>
+   <p>Empty by default: the build pools stay in <code>sdv_gcp_zone</code>, so an existing cluster is not changed.</p> 
+ </li>
+ <li>
+  <p>With several zones the node limits count for the whole pool, not per zone (<code>total_min_node_count</code> / <code>total_max_node_count</code>, <code>totalMinNodeCount</code> / <code>totalMaxNodeCount</code> for the ABFS pools), and a node goes to whichever zone has capacity (<code>location_policy: ANY</code>). With one zone the autoscaling settings are the same as before.</p>
+ </li>
+ <li>
+  <p>All other node pools, including the two licensed ABFS data pools, stay in <code>sdv_gcp_zone</code>.</p>
+ </li>
+ <li>
+  <p>The zones reach the ABFS client modules as <code>config.buildNodeLocations</code>. When that value is missing or empty, they use <code>config.nodeLocations</code> as before.</p>
+ </li>
+ <li>
+  <p>The build cache StorageClasses (<code>gitops/workloads/android/templates/dynpvc-sc.yaml</code>) use <code>volumeBindingMode</code>: <code>WaitForFirstConsumer</code>: the cache disk is created in the zone of the node that runs the build.</p>
+ </li>
+ <li>
+  <p>The binding mode cannot be changed on an existing StorageClass, so Argo CD replaces these classes (<code>Replace=true,Force=true</code>). Existing volumes and claims are not touched; a retained cache disk stays usable in the zone it was created in.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2473</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>ABFS KCC resources target non-existent GCP project 'abfs'</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>ABFS: the unused Config Connector resources of the service module (API services, firewall rules, private DNS zones) are off by default and name their project when enabled. Please refer to section "Existing clusters: remove the failed Config Connector objects" of gitops/modules/abfs-service-module/README.md if upgrading from HORIZON_RELEASE_5.0.0 and ABFS was imlementation included there was in use.</p>
+
+<ul>
+ <li>
+  <p>Every API service, firewall rule, DNS zone and DNS record now carries <code>cnrm.cloud.google.com/project-id.</code></p>
+ </li>
+ <li>
+   <p>These resources are behind <code>kcc.services</code>, <code>kcc.firewall</code> and <code>kcc.dns</code>, off by default. An installation behaves as before and no longer carries failing resources.</p> 
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2474</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Silent storage access issue in script shared by multiple workflows</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Artifact storage now fails the build when an upload to the bucket fails, instead of reporting success.</p>
+
+<ul>
+ <li>
+  <p><code>storage.sh</code> now returns failure when a copy fails, and keeps that result through the post-storage commands.</p>
+ </li>
+ <li>
+   <p>A delete error other than not-found fails the store, and so does an old destination folder that is still in the bucket after the wait. A destination that does not exist yet still passes, because every first upload hits that case. A missing bucket still fails the copies.</p> 
+ </li>
+ <li>
+  <p>A clean empty directory is skipped, because <code>gcloud storage cp -r</code> rejects one. A directory that find cannot search (permission error, mode 000, symlink loop) fails the store.</p>
+ </li>
+ <li>
+  <p>The success banner ("Artifacts stored" and the download links) prints only after the copy loop, and only when nothing failed.</p>
+ </li>
+ <li>
+  <p><code>bsw_storage.sh</code> and <code>aaos_storage.sh</code> keep the upload result. Object labelling stays best-effort.</p>
+ </li>
+ <li>
+  <p><code>gemini_storage.sh</code> exits with the storage.sh result. <code>review-post-argowf.sh</code> no longer ignores that status, and <code>run_ai_review.sh</code> fails the review when the post-hook fails.</p>
+ </li>
+</ul>
+<p>A failed upload now fails the storage step for OpenBSW (Argo and Jenkins), AAOS (Argo, ABFS, Jenkins, warm build caches, SDV builder, ABFS builder), and the Gerrit build job, which posts a <code>-1 </code> vote. CVD and CTS <code>sync-vm-staging-if-no-ai-review</code> fails the workflow when the staging upload fails, and a failed Gemini upload on the CVD or CTS Argo review fails that step. The CTS Jenkins post-review command still does not check the <code>gemini_storage.sh</code> status.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2475</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[ABFS] Fix abfs-uploader-config-select workflow parameters showing default android configuration</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Submitting a predefined Android row from the Developer Portal now records that row's Configuration on the Argo workflow parameters.</p>
+
+<p>Selecting a pre-defined Android version in the Developer Portal showed that row's Configuration, but Submit sent the AndroidCustom default to argo workflow parameters. The Argo workflow page therefore showed the custom block for the configuration for any pre-defined android versions.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2528</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[Cloud Workstations] Replace KDE Plasma with XFCE4 in horizon-desktop to drop GPL libx264/libx265</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Horizon Desktop cloud workstations now use XFCE instead of KDE Plasma. The image no longer installs the GPL <code>libx264</code> and <code>libx265</code> codec libraries. Selkies browser streaming is unchanged.</p>
+
+<p>Selecting a pre-defined Android version in the Developer Portal showed that row's Configuration, but Submit sent the AndroidCustom default to argo workflow parameters. The Argo workflow page therefore showed the custom block for the configuration for any pre-defined android versions.</p>
+
+<ul>
+ <li>
+  <p>Desktop: <code>horizon-desktop</code> runs XFCE 4.18 (<code>startxfce4</code>, xfwm4, xfdesktop, Thunar) instead of KDE Plasma. Panel favorites come from <code>X-Workstation-Favorite*</code> desktop metadata. KDE config under etc/xdg is removed.</p>
+ </li>
+ <li>
+   <p>GTK: Ubuntu 24.04's GTK 3.24.41 closes XFCE menus on mouse release, so a dropdown cannot be used. <code>gtk3-builder</code> builds GTK 3.24.52 from the GNOME tarball (SHA256 checked) into <code>/opt/gtk3</code>, and the loader prefers that copy (<code>00-gtk3.conf</code>). The Wayland backend is enabled because Ubuntu's libxfce4ui references <code>gdk_wayland_display_get_type</code> on an X11 session. <code>librsvg2-common</code> is installed so SVG app icons render.</p> 
+ </li>
+ <li>
+  <p>Codec guard: the pixelflux wheel check still rejects bundled <code>libx264</code> and <code>libx265</code>. The final image fails the build if <code>libavcodec</code>, <code>libx264</code> or <code>libx265</code> is installed.</p>
+ </li>
+ <li>
+  <p>Antigravity install clears the RETURN trap before sourcing <code>desktop_integration.sh</code>, so a later hook failure is not hidden.</p>
+ </li>
+ <li>
+  <p>ASfP: <code>/usr/local/bin/cvd-clean-stale</code> removes leftover <code>/tmp/vsock_*</code>, <code>/tmp/cf_avd_*</code> and <code>/tmp/cf_env_*</code> and any cvd groups after stop_cvd. On this container's overlay <code>/tmp</code>, Cuttlefish's own delete leaves those sockets behind and the next launch aborts.</p>
+ </li>
+ <li>
+  <p>Docs, Jenkins job blurbs, preflight locales and the preflight <code>SBOM</code> match the XFCE stack. <code>LGPL-2.1-or-later.txt</code> is added for the GTK licence text in the preflight UI.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2527</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>[storage-gcs-module] fix storage-gcs-upload pod in sample-smoke-test workflow stays Pending</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Fixed storage-gcs upload steps in sample-smoke-test staying Pending when the curl container could not start.</p>
+
+<p>Set runAsUser: 100 and runAsGroup: 101 on push-object, verify-object, and resumable-upload-stream in storage-gcs-module-internal.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2526</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Gerrit fails on fresh deploy until zookeeper-refdb is uploaded manually</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>A fresh Horizon deploy builds and serves the Gerrit zookeeper-refdb plugin, so Gerrit can start without a separate JAR upload. An existing cluster is stepped from its current Gerrit operator API to v1beta18 during apply. A new cluster installs v1beta18 directly.</p>
+
+<p>Terraform builds gerrit-plugin-mirror from the pinned Gerrit, zookeeper-refdb, and global-refdb sources, repacks the JAR to sha1 eea1b3fc362cc8cdeddc006601ec868d0d48be22, and pushes the image to Artifact Registry. nginx in the gerrit namespace serves /srv/plugins/zookeeper-refdb/v3.3.0-44-g04b3cb4/zookeeper-refdb.jar. The GerritCluster downloads that URL and checks the sha1. The private plugin bucket, fetch init container, Workload Identity binding, and gerrit-plugins.sh upload are removed.</p>
+
+<p>gitops/values.yaml stays on operator API v1beta18 and the 3.14.2 image. On apply, an existing cluster is walked v1beta15, then v1beta16, then v1beta17, then v1beta18 through Connect Gateway. Objects are rewritten with a merge patch, indexes are marked not ready while gerrit-0 is still on 3.11.1, and Gerrit auto-sync is restored so Argo CD can apply 3.14.2. A new cluster has no Gerrit custom resources, so that walk returns immediately and the operator is installed at v1beta18.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2537</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Jenkins job for ABFS docker image template failed</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Fixed the Jenkins ABFS Docker Image Template job failing due to a reference to the obsolete GOOGLE_ADK_VERSION parameter. Ubuntu and COS image builds now use the configured Antigravity SDK version or the shared Dockerfile default when no version is provided.</p>
+
+<ul>
+ <li>
+  <p>Removes the obsolete GOOGLE_ADK_VERSION build argument.</p>
+ </li>
+ <li>
+   <p>Passes ANTIGRAVITY_SDK_VERSION to BuildKit when configured.</p> 
+ </li>
+ <li>
+  <p>Preserves the shared Dockerfile default when the parameter is missing or empty.</p>
+ </li>
+ <li>
+  <p>Maintains compatibility with existing Jenkins installations.</p>
+ </li>
+ <li>
+  <p>Preserves strict shell error handling. The change is intentionally limited to the Jenkins ABFS image build script to minimize release regression risk.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2536</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Cloud Workstations module stays in “Installation in progress” and Argo Workflows app is Unknown</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Fixed the Cloud Workstations Argo Workflows child Application staying in Unknown after the module is enabled, which left the module stuck in installation in progress.</p>
+
+<p>In <code>argo-workflows/templates/shared/admission-policy.yaml</code>, the <code>{{-</code> and <code>-}}</code> template directives around the $nsPrefix lookup trimmed the newline before apiVersion. Helm rendered the field onto the end of the comment line:</p>
+
+<pre><code>1. # ...that account.
+apiVersion: admissionregistration.k8s.io/v1
+2. kind: ValidatingAdmissionPolicy</code></pre>
+
+</p> The directives are changed to <code>{{- ... }}</code >with no trailing trim, matching <code>core/templates/validating-admission-policy.yaml</code>. No other template in <code>gitops/</code> has this pattern.</p>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2539</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Unable to run argo workflows from developer portal</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<p>Keycloak and the PostgreSQL primary are now protected from cluster autoscaler eviction, and the GKE autoscaling profile is changed from OPTIMIZE_UTILIZATION to BALANCED. This prevents Keycloak outages (503 "no healthy upstream") that broke Argo Workflows and the Developer Portal when a node was scaled down. Applying this restarts Keycloak and Postgres once.</p>
+
+<ul>
+ <li>
+  <p><code>gitops/templates/keycloak.yaml</code>: add pod annotation <code>cluster-autoscaler.kubernetes.io/safe-to-evict: "false"</code> to the Keycloak pods.</p>
+ </li>
+ <li>
+   <p><code>gitops/templates/postgresql.yaml</code>: add the same annotation to the Postgres primary pod.</p> 
+ </li>
+ <li>
+  <p>terraform/modules/sdv-gke-cluster/main.tf: change cluster_autoscaling.<code>autoscaling_profile</code> from <code>OPTIMIZE_UTILIZATION</code> to <code>BALANCED</code> to slow node scale-down and reduce node churn.</p>
+ </li>
+</ul>
+
+<tr>
+<td valign="top" width="12%">
+<p>TAA-2545</p>
+</td>
+
+<td valign="top" width="24%">
+<p><strong>Gerrit operator migration fails on 5.0.0 to 5.1.0 upgrade</strong></p>
+</td>
+
+<td valign="top" width="64%">
+<ul>
+ <li>
+  <p>An upgrade interrupted during the Gerrit operator API migration can now be completed by running the same <code>./deploy.sh --apply </code>or <code>./container-deploy.sh --apply</code> again. Argo CD auto-sync for Gerrit is restored when the migration finishes.</p>
+ </li>
+ <li>
+   <p>Fixed HTTP 403 on first Keycloak sign-in to Gerrit, caused by a missing or stale Gerrit account sequence.</p> 
+ </li>
+</ul>
+</td>
+</tr>
+</tbody>
+</table>
+
+<h2>Known Issues</h2>
+
+<ul>
+ <li>
+  <p>[TAA-1112] The suite version printed on the CTS results files originates from the definition of tradefed_binary_host at tools/cts-tradefed/Android.bp. For android-16.0.0_r2 this is still set to 16_r1 (See <a href="https://android.googlesource.com/platform/cts/+/refs/tags/android-16.0.0_r2/tools/cts-tradefed/Android.bp">tools/cts-tradefed/Android.bp - platform/cts - Git at Google</a>)</p>
+ </li>
+ <li>
+   <p>[TAA-2480] CTS test plan 'cts-system-virtual' not completing on Android 17.</p> 
+ </li>
+ <li>
+  <p>[TAA-1590] OpenBSW and Remotive workloads continue to use the legacy MTK Connect scripts and integration in this release. Migration to the MTK Connect module is planned for the next release. Until then, these workloads will continue to rely on the existing  MTK Connect  integration.</p>
+ </li>
+ <li>
+  <p>[TAA-1591] OpenBSW workflows are exposed in the Developer Portal without RBAC in this release. Role assignment (BSW Builder and POSIX Test = DEVELOPER; Docker Image Template, Dev Instance, and Delete MTKC Testbench = ADMIN) is planned for the next release. Until then, any signed-in user can submit all five workflows.</p>
+ </li>
+  <li>
+  <p>[TAA-1887] Raspberry Pi (rpi4 and rpi5) AAOS builds must use Android 17.0.0_r2 (android-17.0.0_r2), because Raspberry Vanilla's Android 17 Soong requires build/blueprint/prebuiltos from that revision.</p>
+ </li>
+ <li>
+  <p>[TAA-2547] Android 16 / 17 ARM cuttlefish devices fail to boot with 'main' branch host tools. The failure comes from a change introduced on 10 Dec 2026 (PR #3784, c282aa08) that replaced the toolchains_llvm toolchain with the Bazel Central Registry LLVM toolchain and its private sysroot, resulting in those host programs being built against the toolchain's own C++ libraries while still running on the machine's glibc. On startup, those binaries allocate memory with the private runtime and attempt free it with the host glibc, which rejects the pointer and aborts the process; run_cvd then stops the virtual machine while the guest is still in U-Boot. Recommended Workaround: use cuttlefish version v1.55.3 instead of main for launching android 16 or 17 arm devices.</p>
+ </li>
+</ul>
+
 <hr>
 <table width="100%">
 <tbody>
