@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# SPDX-License-Identifier: Apache-2.0
-
 # Built with images/ as the context, so paths are relative to it.
 # CLI sources are staged into ./cli (terraform local_file, or copy tools/horizon/*.{go,mod,sum}).
 ARG GO_VERSION
