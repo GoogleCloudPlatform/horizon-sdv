@@ -588,7 +588,7 @@ Developer or Admin role from their Keycloak group, and Horizon API, Module Manag
 </td>
 
 <td valign="top" width="64%">
-<p>Cloud Workstations hardening. Disabling the module no longer recreates the cluster and finishes even if the portal closes. Configs require at least one admin. IAM members are limited to user, group and serviceAccount. Container images must come from this environment's registry. Enabling the module builds the workstation image when it is missing. Get, start and stop show the live workstation state. Desktops stream through Selkies on KDE Plasma instead of Guacamole, with an optional NVIDIA T4 (hostEnableGpu, N1 machine type required). Fixed choices are <code>dropdowns</code>.</p>
+<p>Cloud Workstations hardening. Disabling the module no longer recreates the cluster and finishes even if the portal closes. Configs require at least one admin. IAM members are limited to user, group and serviceAccount. Container images must come from this environment's registry. Enabling the module builds the workstation image when it is missing. Get, start and stop show the live workstation state. Desktops stream through Selkies on XFCE 4 instead of Guacamole, with an optional NVIDIA T4 (hostEnableGpu, N1 machine type required). Fixed choices are <code>dropdowns</code>.</p>
 
 <p>Breaking for existing automation: the Jenkins job <code>Horizon GNOME</code> is now Horizon Desktop. <code>CLOUD_WS_HORIZON_GNOME_IMAGE_NAME</code>, <code>BUILD_HORIZON_GNOME, GNOME_IMAGE</code>, <code>buildGnome</code> and <code>gnomeImage</code> are renamed to their <code>DESKTOP</code> and <code>Desktop equivalents</code>.</p>
 
@@ -609,7 +609,7 @@ Developer or Admin role from their Keycloak group, and Horizon API, Module Manag
   <p><strong>Status and overview:</strong> The get, start and stop workflows show the live state from the Workstations API through a new <code>live-state</code> step. The module overview moves from <code>nginx:1.23</code> to the platform nginx image. The controller gets CPU and memory requests.</p>
  </li>
  <li>
-  <p><strong>Desktop and GPU:</strong> Guacamole over RDP is replaced by Selkies on KDE Plasma. The GNOME image is renamed <code>horizon-desktop</code>. An optional single NVIDIA T4 is added through <code>hostEnableGpu</code>, which requires an N1 machine type..</p>
+  <p><strong>Desktop and GPU:</strong> Guacamole over RDP is replaced by Selkies on XFCE 4. The GNOME image is renamed <code>horizon-desktop</code>. An optional single NVIDIA T4 is added through <code>hostEnableGpu</code>, which requires an N1 machine type..</p>
  </li>
  <li>
   <p>Docs: <code>release-notes.md</code>, module and image <code>_README.md files</code>, and docs/workloads.</p>
