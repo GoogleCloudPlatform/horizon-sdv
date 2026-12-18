@@ -12,9 +12,9 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License. -->
 
-# Upgrade Guide: 5.0.0 to 5.1.0
+# Upgrade Guide: 5.0.0 to 5.0.1
 
-This guide explains how to upgrade an existing Horizon SDV 5.0.0 environment to 5.1.0, which moves MTK Connect out of the platform chart and into the `mtk-connect` module, and how to keep the MTK Connect data.
+This guide explains how to upgrade an existing Horizon SDV 5.0.0 environment to 5.0.1, which moves MTK Connect out of the platform chart and into the `mtk-connect` module, and how to keep the MTK Connect data.
 
 This is a brownfield cutover. It is not a greenfield install ([deployment_guide.md](../deployment_guide.md)). The steps come from the change itself (`gitops/templates/mtk-connect-migration.yaml` and `gitops/modules/mtk-connect-module`). A run on an existing environment is still to be done: record its result here before the release.
 
@@ -183,7 +183,7 @@ Skip this section when `components.horizoncore` changed: the new tag rolls the p
 2. `MTKConnectInstance` `default` in `<PREFIX>mtk-connect` is `Ready`.
 3. `https://<SUB_DOMAIN>.<HORIZON_DOMAIN>/mtk-connect` loads, existing users can sign in, and the agents and testbenches from before the upgrade are listed.
 4. The two PVCs are bound to the PersistentVolumes you recorded in [Prerequisites](#prerequisites).
-5. The Developer Portal landing page shows the MTK Connect card, and the `module-manager` pod runs the image `module-manager-app:0.3.11`.
+5. The Developer Portal landing page shows the MTK Connect card, and the `module-manager` pod runs the image `module-manager-app:0.3.10`.
 6. An Android CVD Launcher run with MTK Connect creates a testbench, the devices are reachable in MTK Connect, and the testbench is gone when the run ends.
 
 ```bash
