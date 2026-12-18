@@ -307,7 +307,7 @@ Developer or Admin role from their Keycloak group, and Horizon API, Module Manag
   </li>
   <li>
    <p>Added README, smoke test and Module Manager unit tests.</p>
-  <li>
+  </li>
 </ul>
 
 <tr>
@@ -511,7 +511,7 @@ Developer or Admin role from their Keycloak group, and Horizon API, Module Manag
  </li>
  <li>
    <p>Adds the </code>enableGerritSupport</code> option for predefined Android configurations. Gerrit change references are excluded by default to reduce seed time and can be enabled when required.  Preserves the selected Android configuration, Gerrit support settings and custom repository configuration across regular Argo CD synchronizations. Provides additional configuration guidance for AndroidCustom repositories and Git fetch reference specifications. <code>TAA-2174 / PR #196</code>.</p>
- <li>
+ </li>
  <li>
    <p>Corrects the propagation of predefined Android configurations from the Developer Portal to Argo Workflows, ensuring that submitted workflow parameters reflect the selected Android configuration instead of the default AndroidCustom configuration.  <code>TAA-2475 / PR #175</code>.</p>
  </li>
@@ -932,7 +932,7 @@ Developer or Admin role from their Keycloak group, and Horizon API, Module Manag
 <td valign="top" width="64%">
 <p>Controller images horizon-api, module-manager, and workflow-namespace-drain now run on distroless static instead of Alpine 3.19. The Config Connector cert monitor and the remaining build-time Alpine bases now use Alpine 3.24. In-cluster workflow steps and the AAOS builder take that Alpine tag from versions.yaml.</p>
 
-</p>The three Go controller images now use <a href="gcr.io/distroless/static-debian12:nonroot"> gcr.io/distroless/static-debian12:nonroot</a> (UID 65532) as the runtime stage. Their Deployments set no runAsUser, and the only mounts are read-only Secrets, so no Deployment securityContext change was required. kcc-webhook-cert-monitor moves to alpine:3.24 and stays USER nobody (UID 65534), matching the existing runAsUser in the Config Connector Jobs and CronJob.
+</p>The three Go controller images now use <a href="https://gcr.io/distroless/static-debian12:nonroot">gcr.io/distroless/static-debian12:nonroot</a> (UID 65532) as the runtime stage. Their Deployments set no runAsUser, and the only mounts are read-only Secrets, so no Deployment securityContext change was required. kcc-webhook-cert-monitor moves to alpine:3.24 and stays USER nobody (UID 65534), matching the existing runAsUser in the Config Connector Jobs and CronJob.
 The in-cluster Alpine tag is now defined once, the same way as nginx. tools.alpine.tag in versions.yaml is passed through Terraform as config.alpine, and the image name alpine stays in sdv-gke-apps/main.tf. Module Manager publishes config.alpine, and the sample, sample-soft, sample-hard, and abfs-service workflow Applications forward it. Cloud Workstations already forwards the full config block. The workflow templates, the module scaffold, and lint-values.yaml use that value. The AAOS builder, including the ABFS source, receives it as alpineImage. The next bump of the GitOps workflow steps is a single edit to tools.alpine.tag.</p>
 
 <p>The cert-monitor image takes that same tag as a build-arg. tools.alpine.tag is passed as ALPINE_VERSION from Terraform and from tools/scripts/container-images/build.sh, and the Dockerfile is FROM alpine:${ALPINE_VERSION} with no default. repo-sync-pvc.sh and the sample and workstation Dockerfiles still say alpine:3.24. Those are not rendered from GitOps config: the script writes a raw Pod, and those Dockerfiles are build-time bases.</p>
@@ -1008,10 +1008,10 @@ tag: "1.31.2-alpine3.23"
 <p>Build the Go images with 1.27.4 from versions.yaml to resolve the following vulnerabilities:</p>
 
 <p>Vulnerabilities fixed in 1.27.3:<br>
-<a href="https://nvd.nist.gov/vuln/detail/CVE-2026-111943">CVE-2026-111943</a> (GO-2026-6809) - crypto/x509 - untrusted eMudhra intermediate CA certificates</p>
+<a href="https://github.com/advisories/GHIS-6cqv-mx9q-x2j9">CVE-2026-111943</a> (GO-2026-6809) - crypto/x509 - untrusted eMudhra intermediate CA certificates</p>
 
 <p>Vulnerabilities fixed in 1.27.4:<br>
-<a href="https://github.com/advisories/GHIS-6cqv-mx9q-x2j9">CVE-2026-97054</a> (GO-2026-6859) - net/http - race condition and server panic<br>
+<a href="https://github.com/advisories/GHSA-rg98-f588-44xg">CVE-2026-97054</a> (GO-2026-6859) - net/http - race condition and server panic<br>
 <a href="https://github.com/advisories/GHSA-428h-9j26-5fcf">CVE-2026-97033</a> - cmd/go - build-time code execution<br>
 <a href="https://github.com/advisories/GHSA-775q-r7gv-cr2x">CVE-2026-97034</a> - cmd/go - ability to run commands at link time<br>
 <a href="https://github.com/advisories/GHSA-6f8j-v7cw-qxpp">CVE-2026-97035</a> - cmd/go - ability to write arbitrary files or desynchronize linker arguments<br>
