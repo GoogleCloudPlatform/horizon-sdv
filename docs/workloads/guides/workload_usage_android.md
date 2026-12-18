@@ -131,7 +131,7 @@ The following devices types are currently supported:
 | Android Studio Virtual Device | `sdk_car_` | `sdk-repo-linux-system-images.zip`<br>`horizon-sdv-aaos-sys-img2-1.xml` | Android SDK AVD targets can be used to spin up virtual devices using the _Android Emulator_ in _Android Studio_.|
 | Cuttlefish Virtual Device | `aosp_cf_` | `cvd-host_package.tar.gz`<br>`aosp_cf_*_auto-img-builder.zip` | [Android Cuttlefish](https://source.android.com/docs/devices/cuttlefish) targets can be used to spin up virtual devices on virtual machine instances using the Cuttlefish host platform. <br>- the artifacts do not need to be downloaded for test pipeline jobs - simply note the google storage location | 
 | AAOS SDV Cuttlefish | `sdv_*_cf` | `cvd-host_package.tar.gz`<br>`sdv_*_cf*-img*.zip`<br>`sdv-cf` | Partner AAOS SDV images for Cuttlefish, built with **AAOS Builder**. Supported and tested lunch targets are listed under [Build Targets](#build-targets). Artifacts do not need to be downloaded for test pipeline jobs; note the Google storage location. |
-| Google Pixel Tablet | `tangorpro_car_` | `*out_sdv-aosp_tangorpro_car-*-userdebug.tgz*` | Android `tagoropro_car` system images can be used to flash [Google Pixel](https://source.android.com/docs/automotive/start/pixelxl) tablet devices. |
+| Google Pixel Tablet | `aosp_tangorpro_car-` | `*out_sdv-aosp_tangorpro_car-*-userdebug.tgz*` | Android `aosp_tangorpro_car` system images can be used to flash [Google Pixel](https://source.android.com/docs/automotive/start/pixelxl) tablet devices. |
 | Raspberry Pi | `aosp_rpi` | `*.img*`<br>e.g. `boot.img`, `system.img`, `vendor.img` | Android `aosp_rpi` system images can be used to flash Raspbery Pi devices. |
 
 See the valid [Build Targets](#build-targets) options (in the _Other Build Topics_ section) for each device type/architecture/android version combination.
@@ -242,7 +242,7 @@ The full list of Android targets supported on this platform for building Android
 -   Pixel Devices:
     -   `aosp_tangorpro_car-ap1a-userdebug` (`android-14.0.0_r30`)
     -   `aosp_tangorpro_car-bp1a-userdebug` (`android-15.0.0_r36` )
-    -   Tangor Pro is not supported for Android 16 (bp3a) or 17 (cp2a); the Jenkins stage is skipped.
+    -   Tangor Pro is not supported for Android 16 (bp3a) or 17 (cp2a); AAOS Builder fails during initialization.
 -   Raspberry Pi:
     -   `aosp_rpi4_car-ap1a-userdebug` (`android-14.0.0_r30`)
     -   `aosp_rpi5_car-ap1a-userdebug` (`android-14.0.0_r30`)

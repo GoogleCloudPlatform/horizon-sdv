@@ -27,7 +27,7 @@ limitations under the License. -->
 
 This pipeline builds the container image used on Kubernetes for building use with Android Build File System(ABFS) targets and miscellaneous environment pipelines.
 
-Enable **Ubuntu** and/or **COS** templates in one run (`ENABLE_UBUNTU_TEMPLATE` / `ENABLE_COS_TEMPLATE`). Jenkins defaults: Ubuntu `latest` (used by AAOS ABFS Builder), COS `cos-latest`. Argo Workflow defaults: Ubuntu `argowf-latest`, COS `argowf-cos-latest`.
+Enable **Ubuntu** and/or **COS** templates in one run (`ENABLE_UBUNTU_TEMPLATE` / `ENABLE_COS_TEMPLATE`). Jenkins defaults: Ubuntu `latest` (used by AAOS Builder ABFS), COS `cos-latest`. Argo Workflow defaults: Ubuntu `argowf-latest`, COS `argowf-cos-latest`.
 
 This need only be run once, or when Dockerfile is updated. There is an option not to push the resulting image to the registry, so that devs can test their changes before committing the image.
 
@@ -82,7 +82,7 @@ Update Seed `ABFS_REPOSITORY` when Google publishes a new ABFS apt channel, then
 ### `ABFS_VERSION`
 
 ABFS client version from Seed (informational on this job). The image enables ABFS apt transport and installs `kmod`;
-`abfs-client` / CASFS packages are installed later by **AAOS ABFS Builder** using Seed `ABFS_VERSION` / `ABFS_CASFS_VERSION`.
+`abfs-client` is installed later by **AAOS Builder ABFS** using Seed `ABFS_VERSION`; the node DaemonSet installs CASFS.
 
 ### `GOOGLE_DISTRIBUTION_REGISTRY`
 

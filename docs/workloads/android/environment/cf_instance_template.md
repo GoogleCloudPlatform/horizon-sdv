@@ -255,7 +255,7 @@ If you use a **private** repository, set **`REPO_USERNAME`** and **`REPO_PASSWOR
 This defines the branch/tag to use from `ANDROID_CUTTLEFISH_REPO_URL`, e.g.
 
 - `main` - the main working branch of `android-cuttlefish`
-- `v1.55.3` - the latest tagged version.
+- `v1.55.3` - a tagged version.
 - `horizon/main` - a private repository fork of `main`
 - `horizon/v1.55.3` - a private fork of tag `v1.55.3`
 

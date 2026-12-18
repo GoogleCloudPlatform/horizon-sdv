@@ -261,7 +261,7 @@ The below listed tools are required to be installed.
 4. [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk)
 5. The script can be run on [Google Cloud Shell](https://docs.cloud.google.com/shell/docs/launching-cloud-shell), Linux or Windows (with [WSL](https://learn.microsoft.com/en-us/windows/wsl/install)).
 
-Container based (Requires Docker to be installed on the host machine) deployment is also provided with above-listed tools pre-installed. 
+Container based (Requires Docker to be installed on the host machine) deployment is also provided with Terraform, the Docker CLI and the Google Cloud CLI pre-installed. 
 
 ### Section #2b - Clone the Repository
 Clone the [horizon-sdv](https://github.com/GoogleCloudPlatform/horizon-sdv) OSS repository. If you do not need to customize the platform, you can clone and deploy directly from the upstream repository.
@@ -825,7 +825,7 @@ With role checks off, every signed-in user can make every call; token audience c
 #### Adding a Role
 1. In `terraform/modules/sdv-container-images/images/keycloak/keycloak-post-horizon-api/keycloak.mjs`, add the client role to `horizonApiClientRoles` and map it to an existing Keycloak group in `clientRoleToGroup`.
 2. Insert the role into `roleOrder`, lowest first, identically in `gitops/apps/horizon-api/values.yaml` and `gitops/apps/module-manager/values.yaml`.
-3. Increase `build_version` and `deploy_version` of `keycloak-post-horizon-api` in `terraform/modules/base/locals.tf` and run the deployment script.
+3. Increase `images.keycloak-post-horizon-api` in `versions.yaml` and run the deployment script.
 
 Templates can then require the role with the `horizon-sdv.io/required-role` annotation, see [Creating Modules](architecture/05_creating-modules.md#2-who-may-submit-an-exposed-template).
 

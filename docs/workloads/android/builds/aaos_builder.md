@@ -107,7 +107,7 @@ Examples:
 -   Pixel Devices:
     -   `aosp_tangorpro_car-ap1a-userdebug` (`android-14.0.0_r30`)
     -   `aosp_tangorpro_car-bp1a-userdebug` (`android-15.0.0_r36` )
-    -   Tangor Pro is not supported for Android 17 (cp2a); the Jenkins stage is skipped.
+    -   Tangor Pro is not supported for Android 17 (cp2a); AAOS Builder fails during initialization.
 -   Raspberry Pi:
     -   `aosp_rpi4_car-ap1a-userdebug` (`android-14.0.0_r30`)
     -   `aosp_rpi5_car-ap1a-userdebug` (`android-14.0.0_r30`)
@@ -277,7 +277,7 @@ This script is responsible for initialising the repos for the given manifest, br
 
 Some targets have their own definitions for `POST_REPO_INITIALISE_COMMAND` and `POST_REPO_COMMAND` but these can be overridden.
 
-Example 1: Initialise the repos for `aosp_cf_x86_64_auto-bp1a-userdebug`
+Example 1: Initialise the repos for `aosp_cf_x86_64_auto-bp3a-userdebug`
 ```
 AAOS_GERRIT_MANIFEST_URL=https://dev.horizon-sdv.com/gerrit/android/platform/manifest \
 AAOS_REVISION=horizon/android-16.0.0_r3 \
@@ -288,8 +288,8 @@ AAOS_LUNCH_TARGET=aosp_cf_x86_64_auto-bp3a-userdebug \
 Example 2: Initialise the repos for `aosp_tangorpro_car-bp1a-userdebug` with Gerrit patch set.
 ```
 AAOS_GERRIT_MANIFEST_URL=https://dev.horizon-sdv.com/gerrit/android/platform/manifest \
-AAOS_REVISION=horizon/android-16.0.0_r3 \
-AAOS_LUNCH_TARGET=aosp_tangorpro_car-bp3a-userdebug \
+AAOS_REVISION=horizon/android-15.0.0_r36 \
+AAOS_LUNCH_TARGET=aosp_tangorpro_car-bp1a-userdebug \
 GERRIT_SERVER_URL=https://dev.horizon-sdv.com/gerrit \
 GERRIT_CHANGE_NUMBER=82 \
 GERRIT_PATCHSET_NUMBER=1 \
@@ -415,7 +415,6 @@ These are as follows:
 -   CTS (full) does not complete in timely manner:
     -   `android-15.0.0_r4`  : 43m29s
     -   `android-15.0.0_r10` : 3h and not completed (stuck in `CtsLibcoreOjTestCases` tests).
-    -   `android-15.0.0_r10` : very new, latest and thus expect bugs.
 
 ### Cuttlefish and CTS
 

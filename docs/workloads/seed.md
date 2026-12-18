@@ -89,7 +89,7 @@ This defines the directory name on the Filestore volume where the Mirror is loca
 -  e.g. If you provided `my-mirror` when creating the mirror, provide the same value here.
 
 ## `ABFS_VERSION`
-Defines the version for use with the ABFS server, uploader and build jobs.
+Defines the version of the ABFS client for Jenkins builds.
 
 ## `ABFS_CASFS_VERSION`
 Defines the ABFS CASFS version for use with the ABFS build jobs.

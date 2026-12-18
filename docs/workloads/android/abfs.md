@@ -86,7 +86,7 @@ abfs-data ──Secret horizon/abfs-license────────────�
 abfs-data ──SA abfs-license (UniqueID = license)─────▶ abfs-service-module (node SA of the data pools, IAM roles)
 abfs-data ──ConfigMap horizon/abfs-uploader-config──▶ abfs-service-module (pusher-config Job, uploader init container)
 abfs-data ──Spanner abfs / GCS <project>-abfs───────▶ abfs-service-module (server connection settings only)
-abfs-service-module ──Service abfs-server.abfs.svc.cluster.local:50051──▶ build pods (abfs-client-ubuntu pool)
+abfs-service-module ──Service abfs-server.abfs.svc.cluster.local:50051──▶ build pods (abfs-build-node-pool-ubuntu pool)
 workloads-android ──WorkflowTemplate aaos-builder-abfs──▶ pod on abfs-build-node-pool-ubuntu (taint/label android-abfs-build)
 ```
 
@@ -172,7 +172,7 @@ Seeding is driven by the uploader table, ConfigMap `horizon/abfs-uploader-config
 | `AndroidLatest` | `android-latest-release` | moving branch |
 | `AndroidCustom` | editable | any manifest `url`, `branch`, `file`, `fetch-ref-spec` |
 
-Manifest URL `https://android.googlesource.com/platform/manifest`, file `default.xml`. The build parameter `UPLOADER_MANIFEST_SERVER` / `abfs.uploaderManifestServer` (`android.googlesource.com`) must stay the host the uploaders seed from.
+Manifest URL `https://android.googlesource.com/platform/manifest`, file `default.xml`. The build parameter `UPLOADER_MANIFEST_SERVER` / `uploaderManifestServer` (`android.googlesource.com`) must stay the host the uploaders seed from.
 
 Predefined rows seed with Gerrit change refs skipped. Their `fetch-ref-spec` is `refs/*:refs/*`, `^refs/changes/*`, `^refs/cache-automerge/*`. A leading `^` excludes that ref. Change refs dominate seed time, so `enableGerritSupport` defaults to `false`. Set it to `true` on the selected predefined row to fetch Gerrit changes and skip only `^refs/changes/*/meta` and `^refs/changes/*/robot-comments` (plus `^refs/cache-automerge/*`). The flag is stored on that row and shown again the next time the form opens. `AndroidCustom` has no flag; its `fetch-ref-spec` is the one in `Configuration`.
 
@@ -216,12 +216,12 @@ Prerequisites: all three ABFS modules enabled, the builder image pushed, and the
 | `androidRevision` | `android-17.0.0_r1` | Tag or branch to mount (`abfs mount -b`). Must be seeded. |
 | `lunchTarget` | `aosp_cf_x86_64_auto-cp2a-userdebug` | Any AOSP target; `sdk_car_*`, `aosp_cf_*`, `aosp_tangorpro_car`. |
 | `postRepoCommand` | empty | Extra commands after mount. The build/soong sandbox fix is applied automatically per revision (table below). |
-| `parallelBuildJobs` | `16` | Lower it if cacheman reports `resource temporarily unavailable`. Clear it to let the build system use as many jobs as it wants (limited by the number of available cores). |
-| `abfs.server` | `abfs-server.abfs.svc.cluster.local:50051` | In-cluster Service of the server. |
-| `abfs.clientFlags` | `--disable-tls=true --auth-type gcpsa --auth-audience abfs-user` | Must match how the server listens: no TLS, client authentication on (`auth.enabled` in `abfs-service-module`, see the module README). With `auth.enabled: false` use `--disable-tls=true --auth-type none`. |
-| `abfs.version` / `abfs.casfsVersion` / `abfs.repository` | `0.1.14` / `0.1.14` / `abfs-apt-alpha-public` | Client package to install. Kernel driver package to install. Apt repository to fetch these packages from. |
-| `abfs.cachedBuild`, `abfs.cleanCache`, `abfs.cachemanTimeout` | `false`, `false`, `180` | Keep the cacheman cache on the per-workflow PVC (size `aaosCacheStorageSize`, class `reclaimable-storage-class-android-abfs`). |
-| `aaosCacheStorageSize` | `375Gi` | Size of the per-workflow cache PVC. ABFS streams the sources, so the cache holds only the build output. A full build uses about 175 GiB, so the default can hold the cache of two full builds. The class keeps its disks (`Retain`) and a new PVC first binds a free disk of this size. With `abfs.cachedBuild`, a reused disk may still hold the cache of previous Android builds. The cache retains as long as it does not reach 85% of the `aaosCacheStorageSize`, otherwise the whole cache from the PVC gets wiped out to prevent failure of current build. Cache removal is the same watermark as applied on each AAOS Build in aaos_environment.sh. To keep more revisions cached, raise `spec.aaosCacheStorageSize` in `values-abfs.yaml`. |
+| `aaosParallelBuildJobs` | `16` | Lower it if cacheman reports `resource temporarily unavailable`. Clear it to let the build system use as many jobs as it wants (limited by the number of available cores). |
+| `abfsServer` | `abfs-server.abfs.svc.cluster.local:50051` | In-cluster Service of the server. |
+| `spec.abfs.clientFlags` (Helm only) | `--disable-tls=true --auth-type gcpsa --auth-audience abfs-user` | Must match how the server listens: no TLS, client authentication on (`auth.enabled` in `abfs-service-module`, see the module README). With `auth.enabled: false` use `--disable-tls=true --auth-type none`. |
+| `abfsVersion` / `abfsCasfsVersion` / `abfsRepository` | `0.1.14` / `0.1.14` / `abfs-apt-alpha-public` | Client package to install. Expected CASFS version on the build node. Apt repository to fetch these packages from. |
+| `abfsCachedBuild`, `abfsCleanCache`, `abfsCachemanTimeout` | `false`, `false`, `180` | Keep the cacheman cache on the per-workflow PVC (size `spec.aaosCacheStorageSize`, class `reclaimable-storage-class-android-abfs`). |
+| `spec.aaosCacheStorageSize` (Helm only) | `375Gi` | Size of the per-workflow cache PVC. ABFS streams the sources, so the cache holds only the build output. A full build uses about 175 GiB, so the default can hold the cache of two full builds. The class keeps its disks (`Retain`) and a new PVC first binds a free disk of this size. With `abfsCachedBuild`, a reused disk may still hold the cache of previous Android builds. The cache retains as long as it does not reach 85% of the `spec.aaosCacheStorageSize`, otherwise the whole cache from the PVC gets wiped out to prevent failure of current build. Cache removal is the same watermark as applied on each AAOS Build in aaos_environment.sh. To keep more revisions cached, raise `spec.aaosCacheStorageSize` in `values-abfs.yaml`. |
 
 Soong runs `soong_build` in an nsjail sandbox where the ABFS mount is read-only and `out` is writable only at `/src/out`; `aaos_environment.sh` fixes `build/soong` per `AAOS_REVISION`:
 
@@ -235,7 +235,7 @@ Soong runs `soong_build` in an nsjail sandbox where the ABFS mount is read-only 
 
 Each workflow runs as one pod on `abfs-build-node-pool-ubuntu` (one pod per node, pool autoscaling 0–20, so up to 20 builds in parallel). Artifacts go to `gs://<project>-aaos/Android/Builds/AAOS_Builder_ABFS/<date>_<workflow>/`; logs are in the portal/Argo UI and archived to the Argo workflows bucket. A build that is fully served from the ninjago cache finishes in 10–15 minutes; a cold arm64 build takes about 3 hours.
 
-**Jenkins**: `Android Workflows → Builds → AAOS Builder ABFS`, same parameters in upper case (`AAOS_REVISION`, `AAOS_LUNCH_TARGET`, `POST_REPO_COMMAND`, `ABFS_*`), defaults from **Seed Workloads**.
+**Jenkins**: `Android Workflows → Builds → AAOS Builder ABFS`, same parameters in upper case (`AAOS_REVISION`, `AAOS_LUNCH_TARGET`, `POST_REPO_COMMAND`, `ABFS_*`), defaults from the job definition and **Seed Workloads** (`ABFS_CACHED_BUILD` defaults to `true` in Jenkins).
 
 Details: [ABFS Builder](builds/aaos_abfs_builder.md).
 
@@ -319,7 +319,7 @@ Every ABFS build writes `abfs_repository_list.txt` (listing of the apt repositor
 
 ## Known issues <a name="knownissues"></a>
 
-- **Resource temporarily unavailable** in ninja right after the modules were (re-)enabled: casfs blob fetches time out while the uploaders re-verify their refs. Resubmit the build with the same parameters, or lower `parallelBuildJobs`.
+- **Resource temporarily unavailable** in ninja right after the modules were (re-)enabled: casfs blob fetches time out while the uploaders re-verify their refs. Resubmit the build with the same parameters, or lower `aaosParallelBuildJobs`.
 - **Builds of unseeded revisions** fail at `abfs mount`. Seed the row first (`abfs-data` → `abfs-uploader-config-select`) and wait until that workflow has Succeeded (overview: `Seed: Finished`).
 - **Soong sandbox fix is selected from `AAOS_REVISION`** (table under [Perform an AAOS build with ABFS](#build)); branch names get none. If a build panics with `read-only file system` under `out/soong`, pass the fix through `postRepoCommand` / `POST_REPO_COMMAND`.
 - **License changes recreate the data node pools** (see [Import the ABFS license](#license)); plan them outside build hours.

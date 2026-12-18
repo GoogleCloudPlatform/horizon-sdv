@@ -135,7 +135,7 @@ This change updates the Android boot animation.
 - Copy the `Clone with commit-msg hook`
 
 - Paste the copied command to clone the repo (Note: use the copied command, not the example given here):
-    <pre>git clone "https://example.horizon-sdv.com/gerrit/android/platform/packages/services/Car" && (cd "Launcher" && mkdir -p git rev-parse --git-dir/hooks/ && curl -Lo git rev-parse --git-dir/hooks/commit-msg https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x git rev-parse --git-dir/hooks/commit-msg)</pre>
+    <pre>git clone "https://example.horizon-sdv.com/gerrit/android/platform/packages/services/Car" && (cd "Car" && mkdir -p "$(git rev-parse --git-dir)/hooks/" && curl -Lo "$(git rev-parse --git-dir)/hooks/commit-msg" https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x "$(git rev-parse --git-dir)/hooks/commit-msg")</pre>
 
 </details>
 
@@ -187,7 +187,7 @@ This change updates the Android boot animation.
 
 <details><summary><b>Push, Build, Test</b></summary>
 
->[!NOTE] This change updates the Android boot animation. Since cuttlefish devices accessed via MTK Connect will only be accessible after the device has booted, it is advisable to use either Android Studio targets (`Android SDK AVD`) or Pixel targets ( `tagoropro_car`) where the boot screen can be viewed.
+>[!NOTE] This change updates the Android boot animation. Since cuttlefish devices accessed via MTK Connect will only be accessible after the device has booted, it is advisable to use either Android Studio targets (`Android SDK AVD`) or Pixel targets ( `aosp_tangorpro_car`) where the boot screen can be viewed.
 
 - Save, commit and push the change for review: [instructions here](workload_usage_android.md#gerrit-change-review)
 - Build with the change - either using an [Explicit Build](workload_usage_android.md#gerrit-build-explicit)(faster) or a [Triggered Build](workload_usage_android.md#gerrit-build-triggered).
@@ -279,7 +279,7 @@ Example: when updates to the HAL have been made: `m android.hardware.automotive.
 - Copy the `Clone with commit-msg hook`
 
 - Paste the copied command to clone the repo (Note: use the copied command, not the example given here):
-    <pre>git clone "https://example.horizon-sdv.com/gerrit/android/platform/hardware/interfaces" && (cd "Launcher" && mkdir -p git rev-parse --git-dir/hooks/ && curl -Lo git rev-parse --git-dir/hooks/commit-msg https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x git rev-parse --git-dir/hooks/commit-msg)</pre>
+    <pre>git clone "https://example.horizon-sdv.com/gerrit/android/platform/hardware/interfaces" && (cd "interfaces" && mkdir -p "$(git rev-parse --git-dir)/hooks/" && curl -Lo "$(git rev-parse --git-dir)/hooks/commit-msg" https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x "$(git rev-parse --git-dir)/hooks/commit-msg")</pre>
 
 </details>
 
