@@ -970,7 +970,7 @@ spec:
 $(if [ -n "${nic_type}" ]; then echo "      nicType: \"${nic_type}\""; fi)
   metadata:
     - key: enable-oslogin
-      value: "true"
+      value: "false"
     - key: jenkins-user
       value: "${DEFAULT_USER}"
     - key: jenkins-authorized-key
