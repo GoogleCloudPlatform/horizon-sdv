@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -51,7 +52,9 @@ func TestPublishAllChannels(t *testing.T) {
 	if _, err := os.Stat(r.SnapshotFile); err != nil {
 		t.Fatal("snapshot missing")
 	}
-	r.Catalog(context.Background(), []byte("horizon-mirrors: {}\n"), Usage{CapacityBytes: 1})
+	r.Catalog(context.Background(), func() ([]byte, Usage, error) {
+		return []byte("horizon-mirrors: {}\n"), Usage{CapacityBytes: 1}, nil
+	})
 	if path != "/internal/v1/catalog" || body["metadataYaml"] != "horizon-mirrors: {}\n" {
 		t.Fatalf("catalog %s %v", path, body)
 	}
@@ -124,4 +127,82 @@ func TestNewHTTPClientNeverFallsBackToSystemRoots(t *testing.T) {
 		t.Fatalf("CA from file not trusted: %v", err)
 	}
 	res.Body.Close()
+}
+
+// TestFinalReportsAreRetried: 5xx and a 409 with Retry-After are repeated after 1, 2 and 4 seconds; a refusal is not.
+func TestFinalReportsAreRetried(t *testing.T) {
+	const transient409 = -http.StatusConflict
+	for name, tc := range map[string]struct {
+		answers []int
+		waits   []time.Duration
+	}{
+		"success":           {[]int{204}, nil},
+		"5xx, then success": {[]int{503, 500, 204}, []time.Duration{time.Second, 2 * time.Second}},
+		"transient 409":     {[]int{transient409, 204}, []time.Duration{time.Second}},
+		"always 5xx":        {[]int{500, 500, 500, 500}, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}},
+		"volume destroyed":  {[]int{409}, nil},
+		"wrong mirror":      {[]int{403}, nil},
+		"unknown run":       {[]int{404}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bodies []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var b struct{ MetadataYaml string }
+				_ = json.NewDecoder(r.Body).Decode(&b)
+				bodies = append(bodies, b.MetadataYaml)
+				code := http.StatusTeapot
+				if len(bodies) <= len(tc.answers) {
+					code = tc.answers[len(bodies)-1]
+				}
+				if code < 0 {
+					w.Header().Set("Retry-After", "1")
+					code = -code
+				}
+				w.WriteHeader(code)
+			}))
+			defer srv.Close()
+			var waits []time.Duration
+			r := &Reporter{ControllerURL: srv.URL, Token: "tok", RunID: "run-1", Mirror: "m", HTTP: srv.Client(),
+				Wait: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }}
+			reads := 0
+			r.Catalog(context.Background(), func() ([]byte, Usage, error) {
+				reads++
+				return []byte{byte('0' + reads)}, Usage{}, nil
+			})
+			if len(bodies) != len(tc.answers) || !slices.Equal(waits, tc.waits) {
+				t.Fatalf("catalog: %d requests, waits %v", len(bodies), waits)
+			}
+			for i, b := range bodies {
+				if b != string(byte('1'+i)) {
+					t.Fatalf("attempt %d sent catalog %q", i+1, b)
+				}
+			}
+			bodies, waits = nil, nil
+			r.Publish(context.Background(), progress.Progress{}, true)
+			if len(bodies) != len(tc.answers) || !slices.Equal(waits, tc.waits) {
+				t.Fatalf("final progress: %d requests, waits %v", len(bodies), waits)
+			}
+			bodies, waits = nil, nil
+			r.Publish(context.Background(), progress.Progress{}, false)
+			if len(bodies) != 1 || len(waits) != 0 {
+				t.Fatalf("progress of the loop: %d requests, waits %v", len(bodies), waits)
+			}
+		})
+	}
+}
+
+func TestRetryEndsWithContext(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	begin := time.Now()
+	(&Reporter{ControllerURL: srv.URL, Token: "tok", RunID: "run-1", HTTP: srv.Client()}).Publish(ctx, progress.Progress{}, true)
+	if d := time.Since(begin); n != 1 || d > 900*time.Millisecond {
+		t.Fatalf("%d requests in %s", n, d)
+	}
 }

@@ -450,17 +450,25 @@ func confirm(cmd *cobra.Command, prompt, want string) (bool, error) {
 }
 
 func importCmd() *cobra.Command {
-	return &cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:   "import [DIRECTORY...]",
-		Short: "Manage catalog-only mirrors (for example created by the Jenkins jobs)",
+		Short: "Manage catalog-only mirrors, by directory or --all",
+		Long: "Manage catalog-only mirrors: created by the Jenkins jobs, or deleted without --purge.\n" +
+			"Nothing is imported when two directories map to the same mirror name; the error then lists them under \"conflicts\".",
+		Example: "  horizon mirror import android-16\n" +
+			"  horizon mirror import --all",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if all == (len(args) > 0) {
+				return fmt.Errorf("give directories or --all, not both")
+			}
 			c, err := client()
 			if err != nil {
 				return err
 			}
-			body := map[string]interface{}{}
-			if len(args) > 0 {
-				body["mirrors"] = args
+			body := map[string]interface{}{"mirrors": args}
+			if all {
+				body = map[string]interface{}{"all": true}
 			}
 			b, err := c.MirrorDo(cmd.Context(), http.MethodPost, "/import", body)
 			if err != nil {
@@ -469,6 +477,8 @@ func importCmd() *cobra.Command {
 			return horizon.CmdMirrorPrint(cmd.OutOrStdout(), b, nil)
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "Import every directory of the catalog, also those whose mirror was deleted")
+	return cmd
 }
 
 func volumeCmd() *cobra.Command {

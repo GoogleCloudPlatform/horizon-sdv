@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -586,7 +587,21 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 		writeK8sErr(w, err)
 		return
 	}
+	dir := m.DirectoryOrName()
+	if !purge {
+		// Before the delete: once the mirror is gone, adoptExisting could take the directory back.
+		if err := controller.MarkUnregistered(ctx, s.live(), s.Client, s.Namespace, dir); err != nil {
+			writeK8sErr(w, err)
+			return
+		}
+	}
 	if err := s.Client.Delete(ctx, m); err != nil && !apierrors.IsNotFound(err) {
+		if !purge {
+			// The mirror stays. An entry left behind has no effect while it exists.
+			if uerr := controller.ClearUnregistered(ctx, s.live(), s.Client, s.Namespace, dir); uerr != nil {
+				log.Printf("storage-mirror: unregistered directory %s not removed after a failed delete: %v", dir, uerr)
+			}
+		}
 		writeK8sErr(w, err)
 		return
 	}
@@ -594,25 +609,43 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]interface{}{"mirror": name, "purge": purge, "deletionPolicy": policy})
 }
 
+// importMirrors takes catalog entries under management: the named directories, or all of them. Two directories that
+// map to one mirror name are refused before anything is imported.
 func (s *Server) importMirrors(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Mirrors []string `json:"mirrors"`
+		All     bool     `json:"all"`
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
+	}
+	// An empty list counts as no list.
+	if req.All == (len(req.Mirrors) > 0) {
+		writeErr(w, http.StatusBadRequest, `pass {"mirrors":["<directory>",...]} or {"all":true}, not both`)
+		return
+	}
+	if req.All {
+		req.Mirrors = nil
 	}
 	snap, err := s.snapshot(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	created, err := controller.Import(r.Context(), s.Client, s.Namespace, snap, req.Mirrors, "api:"+user(r))
+	res, err := controller.Import(r.Context(), s.live(), s.Client, s.Namespace, snap, req.Mirrors, "api:"+user(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"imported": created, "catalogReportedAt": snap.ReportedAt})
+	if len(res.Conflicts) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]interface{}{
+			"detail":    "several directories map to the same mirror name",
+			"conflicts": res.Conflicts, "imported": res.Imported, "skipped": res.Skipped,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"imported": res.Imported, "skipped": res.Skipped, "catalogReportedAt": snap.ReportedAt})
 }
 
 func writeK8sErr(w http.ResponseWriter, err error) {

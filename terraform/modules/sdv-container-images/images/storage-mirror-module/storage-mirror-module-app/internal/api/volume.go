@@ -240,6 +240,14 @@ func (s *Server) allowProvisioning(ctx context.Context) (string, error) {
 	if err := s.deleteCatalog(ctx); err != nil {
 		return "", err
 	}
+	if len(cfg.Status.UnregisteredDirectories) > 0 {
+		// They were directories of the old volume.
+		patch := client.MergeFromWithOptions(cfg.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		cfg.Status.UnregisteredDirectories = nil
+		if err := s.Client.Status().Patch(ctx, cfg, patch); err != nil {
+			return "", err
+		}
+	}
 	patch := client.MergeFromWithOptions(cfg.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	delete(cfg.Annotations, controller.AnnotationVolumeDestroyed)
 	return "", s.Client.Patch(ctx, cfg, patch)
@@ -330,7 +338,13 @@ func (s *Server) postCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	usage, _ := json.Marshal(rep.Usage)
-	if err := catalog.Store(r.Context(), s.Client, s.Namespace, []byte(rep.MetadataYAML), usage, s.now()); err != nil {
+	if err := catalog.Store(r.Context(), s.live(), s.Client, s.Namespace, []byte(rep.MetadataYAML), usage, s.now()); err != nil {
+		if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
+			// Retry-After tells the agent that this 409, unlike the one above, is worth a retry.
+			w.Header().Set("Retry-After", "1")
+			writeErr(w, http.StatusConflict, "the catalog snapshot is being written by another request")
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -94,6 +94,7 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 | Conditions in `/volume` and `/config` hold the public message; the cause is in an Event of the StorageMirrorConfig; Role for Events | no | yes |
 | A create Workflow without a StorageMirror (posted to the webhook) is not adopted | n/a | yes |
 | Purge (delete run, then CR released) and Retain delete | yes | yes |
+| `adoptExisting` after a Retain delete (API and kubectl): the mirror stays deleted until it is imported; import conflicts 409, import without a selection 400 | import only | yes |
 | repo mirror (`repo init --mirror`, prune-refs), git mirror, git-lfs auto detection and fetch | yes | no |
 | git mirror of a private repository through a credentials Secret (`run-git-credentials`) | yes | no |
 | `metadata.yaml` on NFS in the Jenkins format; `flock` on the NFS share | yes | no |

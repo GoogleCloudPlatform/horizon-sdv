@@ -173,7 +173,7 @@ signed-in user may make every call, as on the other Horizon API routes. Each mut
 | `GET /api/v1/syncs/{batchId}` | State of a sync of several mirrors |
 | `GET /api/v1/mirrors/{name}/status`, `/runs` | Live progress, pending request id and run history |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Stop the active run |
-| `POST /api/v1/import` | Create Retain CRs for catalog entries without one |
+| `POST /api/v1/import` | Create Retain CRs for catalog entries without one: `{"mirrors":["<directory>",..]}` or `{"all":true}`; both or neither gets `400`, and an empty list counts as not given |
 | `GET/DELETE /api/v1/volume`, `GET /api/v1/config` | Volume state, two-key destroy, effective config |
 | `POST /api/v1/volume/recreate?confirm=<instance>` | Create a new, empty volume after a destroy |
 
@@ -198,6 +198,15 @@ run within 2 hours counts as failed; one that joined an earlier run gets the res
 an older or unknown batch gives 404. CLI: `horizon mirror sync --all --kind repo`, then `horizon mirror batch BATCH_ID`. JSON examples:
 section 9.1 of the [as-built LLD](../../../docs/design/TAA-1593-storage-mirror-LLD-as-built.md).
 
+**Import.** The answer is `{"imported":["<mirror>"], "skipped":[{"directory","name","reason"}], "catalogReportedAt"}`; `reason` is
+`AlreadyManaged`, `Deleting` (try again), `NotInCatalog`, `NoRepositoryURL` or `Invalid`. An empty body or list gets 400. Mirror names are
+derived from the directory (`My_Mirror` becomes `my-mirror`); when several directories lead to one name, the answer is 409 with
+`"conflicts":[{"crName","directories"}]` and nothing is imported. Only one directory of a conflict can be managed: import it by name. CLI:
+`horizon mirror import DIRECTORY...` or `--all`.
+
+**Cancel.** The pod of a stopped run gets 120 s (`workflows.terminationGracePeriodSeconds`) to stop the fetch or gc, set `status: error` in
+`metadata.yaml` and report. A new sync can be requested at once.
+
 `git gc` after a sync is off by default (`mirror.retention.gc: None`), because an aggressive gc is slow on large mirrors.
 
 Private git upstreams take `"git":{"credentialsSecretName":"storage-mirror-git-<name>"}`: a Secret in the `workflows`
@@ -209,7 +218,7 @@ and agent), so a mirror cannot send other Secrets of that namespace to its upstr
 | Action | Effect |
 |---|---|
 | Disable the module | Controller and templates go. CRDs, mirrors, API Secrets, Filestore instance, PVs, claims and data stay. |
-| Delete a mirror (default) | The CR goes; the directory and its catalog entry stay (shown as unmanaged, can be imported). |
+| Delete a mirror (default) | The CR goes; the directory and its catalog entry stay (shown as unmanaged, can be imported). The directory is listed in `status.unregisteredDirectories` of the `StorageMirrorConfig`, so `mirror.adoptExisting` does not bring the mirror back; an import or a new mirror with the directory takes it off the list. This also holds for `kubectl delete` and removal from Git. The list survives a disable of the module: the ConfigMap `storage-mirror-catalog` has a copy. |
 | Delete with `purge=true&confirm=<name>` | `storage-mirror-delete` removes the directory and the catalog entry, then the CR goes. |
 | Destroy the volume | Needs `mirror.volume.allowDestroy: true` in Git **and** `DELETE /api/v1/volume?confirm=<instance>`. |
 | Recreate the volume | `POST /api/v1/volume/recreate?confirm=<instance>` or `horizon mirror volume recreate --confirm <instance>`: a new, empty volume. Only after a destroy, when the old instance, PVs and claims are gone and no mirror exists. |

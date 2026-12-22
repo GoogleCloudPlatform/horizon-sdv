@@ -66,19 +66,32 @@
     },
     "/v1/storage-mirror/import": {
       "post": {
-        "description": "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{}` or `{\"mirrors\":[...]}`.",
+        "description": "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{\"mirrors\":[\"<directory>\",...]}` or `{\"all\":true}`; both or neither gets 400, and an empty list counts as not given. Returns `{imported:[<mirror name>], skipped:[{directory, name?, reason}], catalogReportedAt}`; `reason` is AlreadyManaged, Deleting (try again), NotInCatalog, NoRepositoryURL or Invalid. 409 `{detail, conflicts:[{crName, directories:[...]}], imported, skipped}` when several directories map to one mirror name: nothing is imported (`imported` is empty), unless the conflict appeared only during the import. Only one directory of a conflict can be managed: import it by name.",
         "operationId": "importMirrors",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "additionalProperties": true,
+                "properties": {
+                  "all": {
+                    "description": "Every directory of the catalog, also those whose mirror was deleted.",
+                    "type": "boolean"
+                  },
+                  "mirrors": {
+                    "description": "Directories of the catalog. An empty list counts as not given.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
                 "type": "object"
               }
             }
           },
-          "description": "",
-          "required": false
+          "description": "Selection: either `mirrors` or `all`, not both",
+          "required": true
         },
         "responses": {
           "200": {
@@ -278,7 +291,7 @@
     },
     "/v1/storage-mirror/mirrors/{name}": {
       "delete": {
-        "description": "Unregisters the mirror and keeps its data. `purge=true\u0026confirm=\u003cname\u003e` deletes the data too.",
+        "description": "Unregisters the mirror and keeps its data. The directory is then listed in `status.unregisteredDirectories` of the config: `mirror.adoptExisting` does not bring it back, an import does. `purge=true\u0026confirm=\u003cname\u003e` deletes the data too.",
         "operationId": "deleteMirror",
         "parameters": [
           {

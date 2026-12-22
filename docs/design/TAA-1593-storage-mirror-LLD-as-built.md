@@ -59,12 +59,12 @@ The module adds, as a Module Manager module named `storage-mirror`:
 - Four WorkflowTemplates, none exposed to the Horizon API catalog, and four Sensors
   (`WF/templates/workflowtemplates.yaml:14-18`, `WF/templates/sensors.yaml:14-108`).
 - Two mirror kinds: `repo` (AOSP `repo init --mirror` / `repo sync`) and `git` (one bare repository), each with
-  optional git-lfs (`AGT/internal/mirror/agent.go:337-385`, `AGT/internal/mirror/agent.go:583-610`).
+  optional git-lfs (`AGT/internal/mirror/agent.go:380-428`, `AGT/internal/mirror/agent.go:631-658`).
 - A Horizon API proxy at `/v1/storage-mirror/*` with seven reads and nine audited mutations. Reads use
   `platform.view` (`viewer`); mutations use `mirrors.admin` (`admin`) (sections 9.2 and 11.5).
 - Horizon CLI command `horizon mirror` (`CLI/cmd/mirror/mirror.go:33-43`).
 - The on-disk layout and catalog of the Jenkins mirror jobs (`/mnt/mirror-filestore-pvc/horizon-mirrors/<dir>`,
-  `metadata.yaml`) (`CH/values.yaml:71-74`, `AGT/internal/catalog/catalog.go:15-37`).
+  `metadata.yaml`) (`CH/values.yaml:71-74`, `AGT/internal/catalog/catalog.go:15-38`).
 
 Outside the module the change set also moves the GCS buckets `{project}-aaos` and `{project}-openbsw` from Terraform to
 Config Connector in `storage-gcs-module` (section 12), lets `aaos-builder` mount the read-only mirror claim
@@ -121,7 +121,7 @@ flowchart LR
 | Controller Deployment `storage-mirror-module` (1 replica), Service, ServiceAccount | `{prefix}horizon` | SA `storage-mirror-module` | `CH/templates/deployment.yaml:15-136` |
 | Overview nginx `mod-storage-mirror-overview` | `storage-mirror-overview` | default SA; `seccompProfile: RuntimeDefault`, no privilege escalation, capabilities `drop: ALL` plus `CHOWN`, `SETGID`, `SETUID`, `NET_BIND_SERVICE` (stock nginx starts as root on port 80) | `CH/templates/module-overview-http.yaml:18-134`, `CH/templates/module-overview-http.yaml:67-84` |
 | Child Application `mod-storage-mirror-argo-workflows` | `argocd` | n/a | `CH/templates/application-argo-workflows.yaml:17-63` |
-| WorkflowTemplates, semaphore ConfigMap, SA `storage-mirror-sync` | `{prefix}workflows` | SA `storage-mirror-sync` | `WF/templates/workflowtemplates.yaml:20-290` |
+| WorkflowTemplates, semaphore ConfigMap, SA `storage-mirror-sync` | `{prefix}workflows` | SA `storage-mirror-sync` | `WF/templates/workflowtemplates.yaml:20-293` |
 | Sensors | `{prefix}argo-events` | SA `sensor-submit-workflow` (baseline) | `WF/templates/sensors.yaml:20-108` |
 | Horizon API proxy | `{prefix}horizon-api` | Keycloak user token, shared Horizon RBAC (`mirrors.admin` for writes) | `HAPI/internal/api/mirrors.go`, `HAPI/internal/api/access.go` |
 
@@ -177,7 +177,7 @@ CEL and OpenAPI rules are applied to a real kube-apiserver 1.35 in **`internal/c
 ### 4.1 StorageMirrorConfig (`smc`)
 
 Namespaced, status subresource, print columns Volume and Capacity. Rule: `self.metadata.name == 'default'`
-(`CTL/api/v1alpha1/types.go:321-335`). The chart renders the single object `default` in `{prefix}horizon` with sync
+(`CTL/api/v1alpha1/types.go:325-339`). The chart renders the single object `default` in `{prefix}horizon` with sync
 wave 2 and no finalizer (`CH/templates/storagemirrorconfig.yaml:15-80`).
 
 `spec.volume` (`CTL/api/v1alpha1/types.go:88-122`):
@@ -199,8 +199,8 @@ The capacity CEL rule is the same rule as `ValidateCapacity` (`CTL/internal/volu
 
 `spec.layout` (`CTL/api/v1alpha1/types.go:124-134`), whole object immutable (`self == oldSelf`): `rootSubdir` (default
 `horizon-mirrors`, pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`, so a single path component). The controller uses it as
-the catalog root key (`CTL/internal/controller/config_controller.go:401-408`); mirror-agent derives the same key as the
-basename of the root directory (`AGT/internal/catalog/catalog.go:56-57`). The pod mount path is not a CRD field; it is
+the catalog root key (`CTL/internal/controller/config_controller.go:400-407`); mirror-agent derives the same key as the
+basename of the root directory (`AGT/internal/catalog/catalog.go:57-58`). The pod mount path is not a CRD field; it is
 the chart value `mirror.layout.mountPath` rendered into the WorkflowTemplates
 (`CH/templates/application-argo-workflows.yaml:48`). **Verified by test** `TestConfigCEL` (`a/b` rejected).
 
@@ -240,18 +240,20 @@ starts nothing.
 claimName=sdv-mirror-filestore-pvc, readOnly}`, `workflows.{namespace=workflows, rwClaimName=storage-mirror-rw,
 roClaimName=storage-mirror-ro}`.
 
-`spec.adoptExisting` (`CTL/api/v1alpha1/types.go:280-282`): import catalog entries without a CR (section 5.7).
+`spec.adoptExisting` (`CTL/api/v1alpha1/types.go:280-282`): import catalog entries without a CR, except the
+unregistered directories (section 5.7).
 
 The Argo semaphore value (`mirror.concurrency.maxParallelSyncs`) is a chart value only and is not part of the CRD
-(`CH/values.yaml:101-103`, `WF/templates/workflowtemplates.yaml:246-257`).
+(`CH/values.yaml:101-103`, `WF/templates/workflowtemplates.yaml:249-260`).
 
-Status (`CTL/api/v1alpha1/types.go:285-319`): `observedGeneration`, `volume.{phase, instanceName, ip, capacityGb,
-actualCapacityGb, usedBytes, availableBytes, usageReportedAt}`, `volumeInitRequestId`, `volumeInitRequestedAt`, `conditions`.
+Status (`CTL/api/v1alpha1/types.go:285-323`): `observedGeneration`, `volume.{phase, instanceName, ip, capacityGb,
+actualCapacityGb, usedBytes, availableBytes, usageReportedAt}`, `volumeInitRequestId`, `volumeInitRequestedAt`,
+`unregisteredDirectories` (section 5.7), `conditions`.
 `capacityGb` is the size set on the FilestoreInstance, `actualCapacityGb` the last size Config Connector has confirmed (section 5.6).
 
 Every condition is set with `SetConfigCondition` and holds the fixed public message of its reason (section 9.1), never an error
 text. Conditions set by the controller (`CTL/internal/controller/config_controller.go:127-269`,
-`CTL/internal/controller/config_controller.go:327-357`):
+`CTL/internal/controller/config_controller.go:327-356`):
 
 | Type | Status / Reason |
 |---|---|
@@ -268,10 +270,10 @@ text. Conditions set by the controller (`CTL/internal/controller/config_controll
 ### 4.2 StorageMirror (`smir`)
 
 Namespaced, status subresource; rule `size(self.metadata.name) <= 63`; print columns Kind, Phase, Progress
-(`.status.currentRun.progress.overallPercent`), Last-Sync (`CTL/api/v1alpha1/types.go:568-584`).
+(`.status.currentRun.progress.overallPercent`), Last-Sync (`CTL/api/v1alpha1/types.go:572-588`).
 
-`spec` (`CTL/api/v1alpha1/types.go:383-416`), with rule `self.kind == 'Repo' ? !has(self.git) : (has(self.git) &&
-!has(self.repo))` (`CTL/api/v1alpha1/types.go:380`):
+`spec` (`CTL/api/v1alpha1/types.go:387-420`), with rule `self.kind == 'Repo' ? !has(self.git) : (has(self.git) &&
+!has(self.repo))` (`CTL/api/v1alpha1/types.go:384`):
 
 | Field | Type | Default | Validation |
 |---|---|---|---|
@@ -289,26 +291,26 @@ Namespaced, status subresource; rule `size(self.metadata.name) <= 63`; print col
 | `syncTimeout` | string | | GNU timeout format, not validated by the CRD |
 | `deletionPolicy` | string | `Retain` | `Retain` or `Delete` |
 
-Sources: `CTL/api/v1alpha1/types.go:346-381` (repo, git, secret ref), `CTL/api/v1alpha1/types.go:383-416` (spec).
-`DirectoryOrName()` returns `spec.directory` or `metadata.name` (`CTL/api/v1alpha1/types.go:599-605`). A `Repo` mirror
+Sources: `CTL/api/v1alpha1/types.go:350-385` (repo, git, secret ref), `CTL/api/v1alpha1/types.go:387-420` (spec).
+`DirectoryOrName()` returns `spec.directory` or `metadata.name` (`CTL/api/v1alpha1/types.go:603-609`). A `Repo` mirror
 without `spec.repo` passes the CRD; the API and the controller then require a manifest URL and ref from the config
 defaults (section 5.3).
 
-`status` (`CTL/api/v1alpha1/types.go:529-566`): `observedGeneration`, `phase`, `catalogStatus`,
+`status` (`CTL/api/v1alpha1/types.go:533-570`): `observedGeneration`, `phase`, `catalogStatus`,
 `lastSuccessfulSyncTime`, `lastHandledSyncRequest`, `pendingRequestId`, `pendingRequestAt`, `dispatch`, `lfsDetected`,
 `currentRun`, `lastRun`, `history[]`, `batches[]`, `batchesDroppedUntil`, `conditions`.
 
-`BatchMember` (`status.batches[]`, `CTL/api/v1alpha1/types.go:511-527`), the part of the mirror in one batch sync (section 5.3):
+`BatchMember` (`status.batches[]`, `CTL/api/v1alpha1/types.go:515-531`), the part of the mirror in one batch sync (section 5.3):
 `batchId`, `requestedAt` and `size` (the same on every mirror of the batch), `requestId`, `workflowName`, `phase`, `message`.
 The API leaves both batch fields out of the mirror views; `GET /syncs/{batchId}` answers for them.
 
-`DispatchStatus` (`status.dispatch`, `CTL/api/v1alpha1/types.go:491-509`), the last attempt to start a run: `requestId`,
+`DispatchStatus` (`status.dispatch`, `CTL/api/v1alpha1/types.go:495-513`), the last attempt to start a run: `requestId`,
 `syncRequest` (the `sync-requested-at` value it serves), `state` (`Sending`, `Sent`, `Failed`), `attemptedAt`, `failures`.
 
-`RunStatus` (`CTL/api/v1alpha1/types.go:465-489`): `workflowName`, `template`, `requestId`, `batchId` (of the batch that started the run), `submittedBy`, `phase`,
+`RunStatus` (`CTL/api/v1alpha1/types.go:469-493`): `workflowName`, `template`, `requestId`, `batchId` (of the batch that started the run), `submittedBy`, `phase`,
 `startedAt`, `finishedAt`, `message`, `progress`.
 
-`Progress` (`CTL/api/v1alpha1/types.go:418-463`): `phase`, `state`, `attempt`, `maxAttempts`, `projectsDone`,
+`Progress` (`CTL/api/v1alpha1/types.go:422-467`): `phase`, `state`, `attempt`, `maxAttempts`, `projectsDone`,
 `projectsTotal`, `currentProject`, `refsUpdated`, `objectsReceived`, `objectsTotal`, `bytesReceived`, `bytesFreed`
 (delete runs), `lfsObjectsDone`, `lfsObjectsTotal`, `phasePercent`, `overallPercent`, `elapsedSeconds`, `etaSeconds`,
 `updatedAt`, `stale`, `message`.
@@ -317,7 +319,7 @@ Phases (`CTL/api/v1alpha1/types.go:43-48`): `Pending`, `Initializing`, `Syncing`
 Conditions: `Ready` (reason = phase), `Stale` (`Fresh`/`NotSyncedRecently`), `Dispatched` (True: `Dispatched`, `Folded`;
 False: `DispatchFailed`, `RunNotStarted`, `Suspended`, `InvalidSpec`; section 5.3), `Deleted` (`DeleteFailed`)
 (`CTL/internal/controller/status.go:89-103`, `CTL/internal/controller/requests.go:410-557`,
-`CTL/internal/controller/mirror_controller.go:257-258`).
+`CTL/internal/controller/mirror_controller.go:268-269`).
 
 Labels and annotations used on CRs, Workflows and Secrets:
 
@@ -329,14 +331,15 @@ Labels and annotations used on CRs, Workflows and Secrets:
 | `storagemirror.horizon-sdv.io/request-id` | Workflows | `CTL/api/v1alpha1/types.go:76` |
 | `storagemirror.horizon-sdv.io/batch-id` | Workflows of create and sync; empty unless a batch started the run | `CTL/api/v1alpha1/types.go:77-78` |
 | `storagemirror.horizon-sdv.io/sync-batch` | StorageMirror annotation (JSON): the batch of one request, and the id of that request | `CTL/internal/controller/batch.go:39-40` |
-| `storagemirror.horizon-sdv.io/kind` | StorageMirror (`repo`/`git`) | `CTL/api/v1alpha1/types.go:79`, `CTL/internal/api/mirrors.go:253` |
+| `storagemirror.horizon-sdv.io/kind` | StorageMirror (`repo`/`git`) | `CTL/api/v1alpha1/types.go:79`, `CTL/internal/api/mirrors.go:254` |
 | `storagemirror.horizon-sdv.io/access` | PVs (`rw`/`ro`) | `CTL/api/v1alpha1/types.go:80`, `CTL/internal/volume/volume.go:258` |
 | `storagemirror.horizon-sdv.io/sync-requested-at`, `sync-request-id`, `sync-requested-by`, `submitted-from` | StorageMirror annotations (sync or create request) | `CTL/api/v1alpha1/types.go:68`, `CTL/internal/controller/mirror_controller.go:45-57` |
 | `storagemirror.horizon-sdv.io/sync-options-for`, `sync-gc`, `sync-timeout` | StorageMirror annotations: the options of one request, and its id | `CTL/internal/controller/options.go:27-34` |
 | `storagemirror.horizon-sdv.io/created-by` | StorageMirror annotation | `CTL/api/v1alpha1/types.go:72` |
 | `storagemirror.horizon-sdv.io/delete-request-id`, `delete-requested-by` | StorageMirror annotations (purge run ID and submitter) | `CTL/api/v1alpha1/types.go:69-71` |
-| `storagemirror.horizon-sdv.io/imported-status`, `imported-by` | imported StorageMirror annotations | `CTL/internal/controller/status.go:27-28`, `CTL/internal/controller/import.go:98` |
+| `storagemirror.horizon-sdv.io/imported-status`, `imported-by` | imported StorageMirror annotations | `CTL/internal/controller/status.go:27-28`, `CTL/internal/controller/import.go:198` |
 | `storagemirror.horizon-sdv.io/volume-destroyed` | StorageMirrorConfig annotation | `CTL/internal/controller/config_controller.go:48-49` |
+| `storagemirror.horizon-sdv.io/unregistered-directories` | ConfigMap `storage-mirror-catalog`, annotation (section 5.7) | `CTL/internal/controller/unregistered.go:30-32` |
 
 ## 5. Controller
 
@@ -413,7 +416,7 @@ the review decision for 2372-5. The controller does not adopt a Workflow without
 Watches StorageMirror, module Workflows in the workflows namespace (mapped to the CR named by the `mirror` label) and
 a channel the REST API uses to wake it (`CTL/internal/controller/mirror_controller.go:133-156`).
 
-Reconcile (`CTL/internal/controller/mirror_controller.go:158-222`):
+Reconcile (`CTL/internal/controller/mirror_controller.go:158-226`):
 
 1. CR not found: nothing happens. Workflows of a mirror without a CR (deleted, or posted straight to the webhook) are not
    adopted; `POST /api/v1/import` brings their catalog entry under management
@@ -567,7 +570,7 @@ run creates the mirror`, `sim: the next sync of that mirror is dispatched`, `sim
 - `Ready` condition is True for `Ready`, or `Syncing` with a previous successful sync.
 
 Status writes skip progress-only changes within 15 s (`statusChanged`,
-`CTL/internal/controller/mirror_controller.go:333-359`): the status without progress and condition times is compared
+`CTL/internal/controller/mirror_controller.go:344-370`): the status without progress and condition times is compared
 with `apiequality.Semantic.DeepEqual`, so nested time pointers compare by value. **Verified by test**
 `TestStatusChangedThrottlesProgressOnly`, `TestRunsDriveStatusAndProgress`,
 `TestSyncRequestDispatchesAndDeduplicates`; kind scenarios `repo mirror reaches Ready`, `sync finishes Ready`,
@@ -634,11 +637,11 @@ unknown time zone or has no next tick. The API applies it to the mirror `schedul
 
 ### 5.5 Finalizer and delete semantics
 
-`reconcileDelete` (`CTL/internal/controller/mirror_controller.go:235-301`):
+`reconcileDelete` (`CTL/internal/controller/mirror_controller.go:239-312`):
 
-- `deletionPolicy` other than `Delete` (Retain): remove the finalizer. No Workflow runs; the data and catalog entry
-  stay.
-- `Delete`: if the `storage-mirror-delete` run with id `delete-request-id` Succeeded, remove the finalizer; if that run
+- `deletionPolicy` other than `Delete` (Retain): add the directory to `status.unregisteredDirectories` (section 5.7), then
+  remove the finalizer. No Workflow runs; the data and catalog entry stay.
+- `Delete`: if the `storage-mirror-delete` run with id `delete-request-id` Succeeded, take the directory off that list and remove the finalizer; if that run
   finished otherwise, set `Deleted=False/DeleteFailed` and look again in 1 minute; while it is active or was sent less than 2
   minutes ago, wait. While a create or sync is active, wait. Otherwise save a new `delete-request-id` annotation, then the
   pending status and phase `Deleting`, and only then dispatch `storage-mirror-delete` with `confirm = directory` and
@@ -646,7 +649,7 @@ unknown time zone or has no next tick. The API applies it to the mirror `schedul
   the same id (back-off as in section 5.3). An open sync request is dropped.
 
 The REST API sets `deletionPolicy` and `delete-requested-by` before deleting: `Retain` without `purge`, `Delete` with
-`purge=true` and `confirm` equal to the name or directory (`CTL/internal/api/mirrors.go:562-595`).
+`purge=true` and `confirm` equal to the name or directory (`CTL/internal/api/mirrors.go:563-610`).
 
 **Verified by test** `TestDeleteRetainReleasesFinalizer`, `TestDeleteIDIsSavedBeforeDispatch`,
 `TestDeleteAfterAFailedCreate`,
@@ -747,29 +750,70 @@ modes.
 
 ### 5.7 Import
 
-`Import` (`CTL/internal/controller/import.go:75-109`) creates a `Retain` StorageMirror for each catalog entry whose
-directory has no CR (optionally limited to given names), skipping `git` entries without `repository_url`. Name:
-`CRName(dir)` (lower case, invalid characters to `-`, at most 63, fallback `mirror`;
-`CTL/internal/controller/import.go:33-44`). Spec from the entry: `type git` → `Git{url=repository_url, branches}`, else
+`Import` (`CTL/internal/controller/import.go:152-165`) creates a `Retain` StorageMirror for the selected catalog entries: the given
+directories, or all. It lists the mirrors live and sorts the selection first (`CTL/internal/controller/import.go:107-150`). Skipped, with a
+reason: `AlreadyManaged`, `Deleting` (the mirror still exists), `NotInCatalog`, `NoRepositoryURL` (`git` entry without
+`repository_url`) and `Invalid` (refused by the CRD). Name: `CRName(dir)` (lower case, invalid characters to `-`, at most 63, fallback
+`mirror`; `CTL/internal/controller/import.go:36-47`). When two selected directories have the same name, or a mirror of another directory
+already has it, nothing is imported and the conflicts are returned. A mirror created between this check and the import can still cause a
+conflict; the import then ends, and `imported` lists what was created before.
+
+Spec from the entry: `type git` → `Git{url=repository_url, branches}`, else
 `Repo{manifest_url, manifest_ref, manifest_file, repo_sync_jobs}` (`repo_sync_jobs` that is not an int32 of at least 1
 becomes 0, the default); annotations `imported-status=<status>`, `created-by`,
-`imported-by=<source>` (`CTL/internal/controller/import.go:46-73`). Called by `POST /api/v1/import` (source
-`api:<user>`) and by the ConfigReconciler when `adoptExisting` is true (source `adoptExisting`,
-`CTL/internal/controller/config_controller.go:348-355`). Imported mirrors are never created automatically (section 5.3).
+`imported-by=<source>` (`CTL/internal/controller/import.go:49-76`). `POST /api/v1/import` calls `Import` (source `api:<user>`). With
+`adoptExisting` the ConfigReconciler calls `Adopt` (source `adoptExisting`, `CTL/internal/controller/import.go:167-191`), which takes every entry
+except the unregistered ones; a name conflict leaves out only the directories concerned and is logged. Imported mirrors are never created
+automatically (section 5.3).
 
 **Verified by test** `TestImportCreatesRetainCRs`, `TestImportedUninitializedWaitsForSync`; kind `import brings it back
 under management`.
+
+*Unregistered directories.* A mirror deleted without purge leaves its catalog entry, and `adoptExisting` would create the mirror
+again. `status.unregisteredDirectories` of the config lists these directories; adoption skips them
+(`CTL/internal/controller/unregistered.go:73-84`, `CTL/internal/controller/unregistered.go:86-91`).
+
+| Entry | When |
+|---|---|
+| added | by `DELETE /api/v1/mirrors/{name}` before the CR is deleted, and by the finalizer before it is released. The finalizer covers deletes with kubectl and removals from Git. Not while the volume is destroyed |
+| removed | when a mirror with the directory gets its finalizer (created by the API, kubectl or Git, or imported), by the import itself, after a successful purge, and all entries by `POST /api/v1/volume/recreate` |
+
+If the list cannot be written, the API answers with an error and deletes nothing; if the delete then fails, the entry is removed again
+(an entry of an existing mirror has no effect). A CR deleted with kubectl before its first reconcile has no finalizer and is not listed.
+Writes use an optimistic lock on a live read and are repeated on a conflict (`CTL/internal/controller/unregistered.go:93-117`). The
+ConfigReconciler replaces the rest of the status and takes the list that it reads right before its write. Adoption reads the mirrors first and the
+list after them, both live, so a delete in between is seen in one of the two. An entry whose directory leaves the catalog in another way stays
+on the list.
+
+*Module disable.* Module Manager deletes the parent Application, which has the Argo CD resources finalizer, and Argo CD then deletes
+`StorageMirrorConfig/default` with its status (section 15.4). So the list has a copy: annotation
+`storagemirror.horizon-sdv.io/unregistered-directories` (a JSON list) on ConfigMap `storage-mirror-catalog`, which the controller creates and a
+disable leaves in place. The copy is written first and it is the one that counts; the ConfigReconciler writes it into the status of the new
+config, and adoption reads it directly (`CTL/internal/controller/unregistered.go:30-71`). A catalog report keeps the annotation. Before the
+first report there is no ConfigMap: the list is then in the status only, and the first reconcile after the report copies it. A volume destroy or
+recreate deletes the ConfigMap with the list. Limit: the list is lost when the ConfigMap and the config are both deleted.
+
+**Verified by test** `TestUnregisteredSurvivesModuleDisable`, `TestDeletedMirrorIsNotAdoptedAgain`, `TestConfigStatusWriteKeepsUnregistered`,
+`TestUnregisteredEditRetriesOnConflict`, `TestUnregisteredEntryIsRemoved`, `TestDeleteWithoutPurgeUnregisters`,
+`TestFailedDeleteLeavesNoEntry`, `TestRecreateClearsUnregistered`, `TestImportConflictsImportNothing`, `TestImportConflictWhileCreating`,
+`TestAdoptLeavesOutConflicts`, `TestImportSkipsMirrorBeingDeleted`, `TestImportContract`, `TestImportAllIgnoresAnEmptyList`; `sim: adoptExisting takes the catalog entries over`
+and the checks after it (`sc_sim_import`).
 
 ### 5.8 Catalog snapshot
 
 The agent is the only writer of `metadata.yaml` (section 6). The controller keeps the last report in ConfigMap
 `storage-mirror-catalog` in its namespace with keys `metadata.yaml`, `usage.json`, `reportedAt` (RFC 3339)
-(`CTL/internal/catalog/catalog.go:34-40`, `CTL/internal/catalog/catalog.go:102-126`), written by
-`POST /internal/v1/catalog` after the YAML parses with the configured root key (`CTL/internal/api/volume.go:307-339`). While the volume is destroyed a
+(`CTL/internal/catalog/catalog.go:36-42`, `CTL/internal/catalog/catalog.go:104-156`), written by
+`POST /internal/v1/catalog` after the YAML parses with the configured root key (`CTL/internal/api/volume.go:315-353`). While the volume is destroyed a
 report gets 409: a run that was still active would restore the catalog of the old volume.
 
+`Store` (`CTL/internal/catalog/catalog.go:107-127`) reads the ConfigMap live and repeats a conflicting write up to 3 times, each time
+after a new read. A snapshot received later than its own stays, and a ConfigMap deleted in the meantime (volume destroy) is not created
+again. If the conflict remains, the answer is 409 with `Retry-After: 1`. The agent repeats a 409 only with that header (section 8.5).
+**Verified by test** `TestStoreRetriesOnConflict`, `TestStoreDoesNotRestoreDeletedCatalog`, `TestCatalogConflictIsMarkedTransient`.
+
 While the ConfigMap does not exist, `VolumeInitialized=False/Pending` and `maybeVolumeInit`
-(`CTL/internal/controller/config_controller.go:359-399`) dispatches `storage-mirror-volume-init` with submitter
+(`CTL/internal/controller/config_controller.go:358-398`) dispatches `storage-mirror-volume-init` with submitter
 `storage-mirror-module` unless a volume-init run is active or the last request is younger than 2 minutes (no Workflow
 with its ID seen) or 15 minutes (Workflow seen) (`CTL/internal/controller/config_controller.go:51-57`). When the
 ConfigMap exists: `VolumeInitialized=True/CatalogReported`; `usage.json` sets `status.volume.usedBytes`,
@@ -791,23 +835,23 @@ Paths (`AGT/internal/mirror/config.go:105-106`, `AGT/internal/mirror/config.go:1
 | `…/horizon-mirrors/.storage-mirror/catalog.lock` | flock file |
 | `…/horizon-mirrors/.storage-mirror/progress/<directory>.json` | last progress snapshot of a run |
 
-Volume-init permissions step (`WF/templates/workflowtemplates.yaml:215-241`), as root in the platform Alpine image
+Volume-init permissions step (`WF/templates/workflowtemplates.yaml:218-244`), as root in the platform Alpine image
 (`config.alpine.image:tag`, passed to the child chart as `alpineImage`, `CH/templates/application-argo-workflows.yaml:42-43`,
-`WF/templates/workflowtemplates.yaml:220`): `chown :1000` and
+`WF/templates/workflowtemplates.yaml:223`): `chown :1000` and
 `chmod g+ws` on the share root, create `.storage-mirror/progress`, `chown -R :1000` the root subdirectory,
 `chmod -R g+ws .storage-mirror`, `chmod g+ws` the root subdirectory.
 
 ### 6.1 metadata.yaml
 
-Format (`AGT/internal/catalog/catalog.go:15-37`, `AGT/internal/catalog/catalog.go:186-206`): one top-level key equal to
+Format (`AGT/internal/catalog/catalog.go:15-38`, `AGT/internal/catalog/catalog.go:187-207`): one top-level key equal to
 the root subdirectory name (`horizon-mirrors`), one mapping per mirror directory, every value a YAML string (`!!str`),
 two-space indent; an empty root is written as `{}`. Unknown keys and key order are preserved (yaml.v3 node tree). Writes
 run under an exclusive `flock` on `catalog.lock` (polled every 0.5 s, 5-minute timeout) and replace the file atomically
-through a temp file, `fsync`, `chmod 0664` and `rename` (`AGT/internal/catalog/catalog.go:218-280`).
+through a temp file, `fsync`, `chmod 0664` and `rename` (`AGT/internal/catalog/catalog.go:219-288`).
 
-Keys written by the agent (`AGT/internal/mirror/agent.go:154-207`, `AGT/internal/mirror/agent.go:216-224`,
-`AGT/internal/mirror/agent.go:251-258`, `AGT/internal/mirror/agent.go:433-438`, `AGT/internal/mirror/agent.go:477-480`,
-`AGT/internal/mirror/agent.go:675-678`):
+Keys written by the agent (`AGT/internal/mirror/agent.go:167-220`, `AGT/internal/mirror/agent.go:229-237`,
+`AGT/internal/mirror/agent.go:268-279`, `AGT/internal/mirror/agent.go:476-481`, `AGT/internal/mirror/agent.go:520-523`,
+`AGT/internal/mirror/agent.go:724-728`):
 
 | Key | Kind | Written | Value |
 |---|---|---|---|
@@ -822,6 +866,7 @@ Keys written by the agent (`AGT/internal/mirror/agent.go:154-207`, `AGT/internal
 | `created_by` | both | entry creation | `SM_SUBMITTED_BY` or `storage-mirror-module` |
 | `managed_by` | both | every run | `storage-mirror-module` |
 | `lfs` | both | every run | `disabled`, `enabled` or `auto` |
+| `last_run_id` | both | every run | Workflow name of the run that wrote the entry last (section 8.2) |
 | `last_sync_attempt_time_rfc3339` | both | each fetch attempt | RFC 3339 UTC |
 | `last_successful_sync_time_rfc3339` | both | on success | RFC 3339 UTC |
 
@@ -846,7 +891,7 @@ From `WF/templates/_helpers.tpl:31-165`:
   in kind `Workflow carries labelsFrom request-id and mirror labels`.
 - `serviceAccountName: storage-mirror-sync`, `podGC` strategy from `podGcStrategy` (default `OnPodCompletion`),
   `ttlStrategy` 86400 s after success and 259200 s after failure (`WF/templates/_helpers.tpl:50-56`,
-  `WF/values.yaml:58-61`).
+  `WF/values.yaml:61-64`).
 - Pod labels `mirror_build_pod=true`, `horizon-sdv.io/storage-mirror-api-client=true`,
   `horizon-sdv.io/storage-mirror-writer=true`; annotation `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`;
   pod `runAsUser/runAsGroup 1000` (`WF/templates/_helpers.tpl:57-67`).
@@ -861,7 +906,7 @@ From `WF/templates/_helpers.tpl:31-165`:
   (read-only), a sibling of the credentials mount, so no Secret mount is nested inside another
   (`WF/templates/_helpers.tpl:157-164`).
 - Android scheduling on the repo and git mirror steps (`run-repo`, `run-git`, `run-git-credentials`;
-  `WF/templates/_helpers.tpl:77-97`, `WF/templates/workflowtemplates.yaml:115-133`): pod label `aaos_pod=true`,
+  `WF/templates/_helpers.tpl:77-97`, `WF/templates/workflowtemplates.yaml:115-136`): pod label `aaos_pod=true`,
   `nodeSelector workloadLabel=android`, toleration `workloadType=android:NoSchedule`, required anti-affinity against
   pods with `aaos_pod` in every namespace (`namespaceSelector: {}`). This is the rule the Jenkins mirror sync and the
   Android build pods use; workstation image builds also carry `aaos_pod`. Git steps need it when they request
@@ -875,10 +920,10 @@ All four templates carry `horizon-sdv.io/expose: "false"`. The supported path is
 
 | Template | Synchronization | Steps | Source |
 |---|---|---|---|
-| `storage-mirror-create` | semaphore `storage-mirror-semaphores/sync`; mutex `storage-mirror-{{directory}}` | `run-repo` if kind ≠ `git`; `run-git` if git and `useGitCredentials` ≠ `true`; `run-git-credentials` if git and `useGitCredentials` = `true` | `WF/templates/workflowtemplates.yaml:20-137` |
+| `storage-mirror-create` | semaphore `storage-mirror-semaphores/sync`; mutex `storage-mirror-{{directory}}` | `run-repo` if kind ≠ `git`; `run-git` if git and `useGitCredentials` ≠ `true`; `run-git-credentials` if git and `useGitCredentials` = `true` | `WF/templates/workflowtemplates.yaml:20-140` |
 | `storage-mirror-sync` | same | same | same |
-| `storage-mirror-delete` | same semaphore and mutex | `main`: agent `delete`, `light` resources, deadline `delete` | `WF/templates/workflowtemplates.yaml:138-180` |
-| `storage-mirror-volume-init` | mutex `storage-mirror-volume` | `permissions` (platform Alpine image, root) then `catalog` (agent `init-volume`) | `WF/templates/workflowtemplates.yaml:181-244` |
+| `storage-mirror-delete` | same semaphore and mutex | `main`: agent `delete`, `light` resources, deadline `delete` | `WF/templates/workflowtemplates.yaml:141-183` |
+| `storage-mirror-volume-init` | mutex `storage-mirror-volume` | `permissions` (platform Alpine image, root) then `catalog` (agent `init-volume`) | `WF/templates/workflowtemplates.yaml:184-247` |
 
 Defaults of the create template (`WF/templates/workflowtemplates.yaml:45-99`): `kind=repo`, manifest URL/ref/file,
 `syncJobs`, `gitBranches`, `lfs` from `defaults`; sync leaves `kind`, manifest fields, `syncJobs`, `gitBranches`, `lfs`
@@ -886,23 +931,28 @@ empty (filled from the catalog by the agent). Both: `pruneRefs` from `retention.
 `defaults.git.excludeRefs`, `gc` from `retention.gc` (lower case), `useGitCredentials=false`
 (`WF/templates/workflowtemplates.yaml:100-102`).
 
+The mirror steps (`run-repo`, `run-git`, `run-git-credentials`) of create and sync have a `podSpecPatch` that sets
+`terminationGracePeriodSeconds` (value of the same name, default 120) and nothing else. Argo merges it into the pod and uses the same
+value between its stop signal and SIGKILL; the kubelet uses it when the pod is deleted. A node drain therefore waits up to 120 s for such a
+pod instead of 30 s. Section 8.2 shows how the agent uses the time.
+
 Deadlines (`WF/values.yaml:54-57`): repo 93600 s, git 28800 s, delete 21600 s. Resources (`WF/values.yaml:44-53`):
 repo 98 CPU / 180000Mi, git 4 CPU / 16Gi, light 1 CPU / 2Gi.
 
 The step choice reads only `useGitCredentials`, which the controller sets (section 5.2); `gitCredentialsSecret` is used
 only as the volume source (`WF/templates/workflowtemplates.yaml:105-114`). `run-git-credentials` adds volume
 `git-credentials` from the Secret named by `gitCredentialsSecret`, mounted at `/etc/storage-mirror/git-credentials`
-(`WF/templates/workflowtemplates.yaml:126-136`). A run posted straight to the webhook can still set both parameters;
+(`WF/templates/workflowtemplates.yaml:128-139`). A run posted straight to the webhook can still set both parameters;
 the admission policy `storage-mirror-sync-secrets` limits the Secret to `storage-mirror-git-*` (section 11.4). **Verified by test**: kind
 `private git mirror reaches Ready (credentials Secret mounted)` against a private Gitea repository
 (`E2E/manifests/seed.sh:85-97`, `E2E/scenarios.sh:215-225`).
 
 Other objects: ConfigMap `storage-mirror-semaphores` with `sync: <maxParallelSyncs>`
-(`WF/templates/workflowtemplates.yaml:246-257`); ServiceAccount `storage-mirror-sync` with
+(`WF/templates/workflowtemplates.yaml:249-260`); ServiceAccount `storage-mirror-sync` with
 `iam.gke.io/gcp-service-account: gke-argo-workflows-sa@<project>.iam…` when `projectID` is set, for the log upload of
 the Argo wait sidecar (section 17)
-(`WF/templates/workflowtemplates.yaml:259-271`); RoleBinding to the platform Role `argo-workflowtaskresults`
-(`WF/templates/workflowtemplates.yaml:273-290`).
+(`WF/templates/workflowtemplates.yaml:262-274`); RoleBinding to the platform Role `argo-workflowtaskresults`
+(`WF/templates/workflowtemplates.yaml:276-293`).
 
 Not in the Horizon API catalog: **verified by test** `TestStorageMirrorTemplatesNotInCatalog`
 (`HAPI/internal/catalog/storage_mirror_expose_test.go:30-80`), which renders the four templates and runs them through
@@ -957,13 +1007,13 @@ start with `https://`. Tests may allow `file://` for both (`allowLocalURLs`, nev
 
 ### 8.2 Create and sync flow
 
-`syncFlow` (`AGT/internal/mirror/agent.go:118-207`), shared by create and sync (sync of a missing mirror creates it;
+`syncFlow` (`AGT/internal/mirror/agent.go:129-220`), shared by create and sync (sync of a missing mirror creates it;
 create of an existing entry continues as sync):
 
 1. Read the catalog; apply defaults; refuse a changed type, manifest URL or repository URL (`immutableMatches`,
-   `AGT/internal/mirror/agent.go:226-238`).
+   `AGT/internal/mirror/agent.go:239-251`).
 2. Start progress reporting every 5 s (section 8.5).
-3. Credentials for git (`AGT/internal/mirror/agent.go:282-334`): the mounted Secret's name
+3. Credentials for git (`AGT/internal/mirror/agent.go:322-377`): the mounted Secret's name
    (`SM_GIT_CREDENTIALS_SECRET`) must start with `storage-mirror-git-`; `username`/`password` must not contain control
    characters (no CR/LF injection of extra credential lines); the URL must parse as `https` with a host and without
    user information. The store line is `https://` + `url.UserPassword(user, pass)` + `@` + host → temporary
@@ -971,33 +1021,64 @@ create of an existing entry continues as sync):
    `GIT_ALLOW_PROTOCOL`: `https` for git mirrors; `https:file` for repo mirrors, because the `repo` launcher fetches its
    git-repo checkout from a local `clone.bundle` (without `file` every `repo init` fails, seen in the kind run), and with
    the test allowance. No other transport (`ssh`, `git`, `ext`, plain `http`) is followed
-   (`AGT/internal/mirror/agent.go:282-289`).
+   (`AGT/internal/mirror/agent.go:322-332`).
 4. Catalog: insert the entry if missing (status `uninitialized`); set `managed_by`, `lfs`.
 5. `mkdir -p` the mirror directory (mode `02775`).
 6. Phase `init`:
-   - repo (`AGT/internal/mirror/agent.go:337-351`): if `.repo/` exists reuse it, else
+   - repo (`AGT/internal/mirror/agent.go:380-394`): if `.repo/` exists reuse it, else
      `repo init -u <url> -b <ref> -m <file> --mirror` (`--git-lfs` when `lfs=enabled`), 1 h timeout.
-   - git (`AGT/internal/mirror/agent.go:357-385`): an existing bare repository must have the same `remote.origin.url`; a
+   - git (`AGT/internal/mirror/agent.go:400-428`): an existing bare repository must have the same `remote.origin.url`; a
      non-empty non-repository directory is an error; branches `*` → `git clone --mirror --progress` (the clone is the
-     first fetch); otherwise `git init --bare`, `remote add origin`. Refspecs (`AGT/internal/mirror/agent.go:389-413`):
+     first fetch); otherwise `git init --bare`, `remote add origin`. Refspecs (`AGT/internal/mirror/agent.go:432-456`):
      `*` → `+refs/*:refs/*` and `remote.origin.mirror=true`; else `+refs/heads/<p>:refs/heads/<p>` per pattern plus
      `+refs/tags/*:refs/tags/*`.
 7. Catalog: repo → `manifest_ref`, `manifest_file`, `repo_sync_jobs`; git → `branches`.
 8. Phase `fetch` with retries (section 8.3).
-9. Phase `prune-refs` (`AGT/internal/mirror/agent.go:540-566`): patterns = `pruneRefs` (+ `excludeRefs` for git); a
+9. Phase `prune-refs` (`AGT/internal/mirror/agent.go:588-614`): patterns = `pruneRefs` (+ `excludeRefs` for git); a
    trailing `/*` becomes a prefix; matching refs are deleted with `git update-ref --stdin` in every project.
 10. Phase `lfs` (section 8.4).
-11. Phase `gc` (`AGT/internal/mirror/agent.go:612-627`): `aggressive` → `git gc --aggressive --prune=all --quiet`,
+11. Phase `gc` (`AGT/internal/mirror/agent.go:660-676`): `aggressive` → `git gc --aggressive --prune=all --quiet`,
     `auto` → `git gc --auto --quiet` in every project; anything else, also an empty value → skip. The module default is
     `None` (`CH/values.yaml:104-110`), as in the Jenkins Sync Mirror job (section 13). **Verified by test** `TestGCRunsOnlyWhenAskedFor`,
     `TestGCDefaultMatchesChart`.
+    git gc keeps a `gc.pid` while it runs and refuses to run next to another one. A gc that was killed leaves the file, and git honours the file of
+    another host name, so of every other pod, for 12 hours. Before a gc the agent removes a `gc.pid` that is there, but only when no other run is
+    active on the mirror (`AGT/internal/mirror/runlock.go:25-91`). The mutex does not tell that, because Argo gives it free while a stopped run still
+    ends. Each run therefore holds a shared flock on `.storage-mirror/run-<directory>.lock` from before its first child process until it ends (the
+    kernel releases it when the agent is killed), and the removal needs the exclusive lock. It waits up to 130 s for it, longer than a stopped pod
+    lives; after that the file stays, and git decides. A gc started by hand or by a Jenkins job on the same directory does not hold the lock and is
+    not seen. **Verified by test** `TestLeftOverGCPid`, `TestRunIsVisibleToOthers`.
 12. Catalog: `status=ready`, both success times.
 
-Projects (`AGT/internal/mirror/agent.go:500-521`): git → the mirror itself; repo → every bare `*.git` directory under
+Projects (`AGT/internal/mirror/agent.go:548-569`): git → the mirror itself; repo → every bare `*.git` directory under
 the mirror except the top-level `.repo/`.
 
-On return (`finish`, `AGT/internal/mirror/agent.go:240-267`): on error, catalog `status=error`; progress state
-`succeeded`, `failed` or `cancelled` (context cancel); catalog reported to the controller; final progress published.
+On return (`finish`, `AGT/internal/mirror/agent.go:255-306`): on error, catalog `status=error`; progress state
+`succeeded`, `failed` or `cancelled` (the signal arrived, whatever error the stopped step returned); catalog reported to the
+controller; final progress published.
+
+*Cancel.* `POST …/sync/cancel` stops the Workflow: Argo sends SIGTERM and, after the grace period of the pod, SIGKILL. With the
+Kubernetes default of 30 s the agent could be killed before it wrote `error`: the fetch alone may take 30 s to stop, and the agent then
+walked the whole mirror for lock files and waited for the catalog lock. Now the pod has 120 s, and the agent uses them in this order:
+
+| Step | At most |
+|---|---|
+| stop the process group of the child: fetch, gc or any other git command (SIGTERM, SIGKILL after 30 s, end of the output; section 8.3) | 41 s |
+| catalog `status=error`, under the lock as every write (`cancelLockWait`) | 45 s |
+| catalog report and final progress, with retries (`reportTime`) | 30 s |
+| remove `*.lock` files; killed at the end of the grace period if it takes longer, the next run then removes them | rest |
+
+The signal also ends the pause between two attempts and every wait for the catalog lock. The status is not written without the lock: that
+could undo a write of another mirror. If the lock is not free in 45 s, the catalog keeps `syncing` until the next sync; the mirror still
+shows phase `Error`, which comes from the Workflow.
+
+Argo releases the mutex of the mirror as soon as the Workflow is stopped, so a new sync can start while the old agent still ends. Each run writes its
+Workflow name to `last_run_id` first. A stopped run leaves the status and the lock files alone when that id belongs to a newer run
+(`AGT/internal/mirror/agent.go:297-301`). The required anti-affinity on `aaos_pod` keeps the new pod off the node of the old one until that pod is gone.
+
+**Verified by test** `TestSignalDuringFetch`, `TestCancelWhileCatalogIsLocked` (lock held by another process), `TestCancelEndsWaits`,
+`TestCancelledRunLeavesNewerRunAlone`, `TestKilledGitCountsAsCancelled`, `TestCancelDuringGC`. The timing with real Argo pods and NFS is **not verified at
+runtime** (kind scenario `cancel`).
 
 **Verified by test** `TestGitMirrorEndToEnd`, `TestGitBranchSubset`, `TestManifestURLIsImmutable`; kind `repo mirror
 tree (.repo and project repositories)`, `prune-refs removed refs/changes/*`, `git mirror is a bare repository with
@@ -1006,35 +1087,40 @@ metadata.yaml`.
 
 ### 8.3 Fetch retries and timeouts
 
-`fetchWithRetries` (`AGT/internal/mirror/agent.go:417-486`):
+`fetchWithRetries` (`AGT/internal/mirror/agent.go:460-531`):
 
 - Jobs = `syncJobs`, at least 1, capped at the CPU count.
 - Up to 3 attempts. Each attempt sets catalog `status=syncing` and `last_sync_attempt_time_rfc3339`.
 - repo: `repo sync -j<jobs> --optimized-fetch --prune --retry-fetches=3 --auto-gc --no-clone-bundle` under a pty.
 - git: `git remote update --prune` under a pty.
-- Cancel → remove `*.lock` files, return. Timeout (`SyncTimeout`) → remove locks, fail without retry.
+- Cancel → return; `finish` removes the `*.lock` files (section 8.2). Timeout (`SyncTimeout`) → remove locks, fail without retry.
 - Git lock error in the output tail → remove locks, retry at once.
 - repo otherwise: after attempt 1 jobs drop to 3 if higher; before the last attempt jobs drop to 1; catalog
   `repo_sync_jobs` updated; wait 60 s.
 
-Runner (`AGT/internal/runner/runner.go:77-183`): child environment from `ChildEnv`, the agent environment without
-`SM_CONTROLLER_*` (controller URL, CA path and token) plus the agent's git settings; `gitQuiet` uses the same
-(`AGT/internal/runner/runner.go:65-75`, `AGT/internal/mirror/agent.go:96-106`). Own process group (or new session with
-pty, 250×50), hard timeout from the context, then SIGTERM to the group, SIGKILL after 30 s grace; output lines split on CR or LF, credentials masked in
-URLs (`AGT/internal/runner/runner.go:60-63`), last 64 KiB kept for error matching.
+Runner (`AGT/internal/runner/runner.go:87-264`): child environment from `ChildEnv`, the agent environment without
+`SM_CONTROLLER_*` (controller URL, CA path and token) plus the agent's git settings (`AGT/internal/runner/runner.go:75-85`). `Run` logs the
+output; `gitQuiet` uses `Output`, which returns stdout (`AGT/internal/mirror/agent.go:114-117`). Every process of the agent starts through these two.
+Each command has its own process group (or a new session with pty, 250×50) and a hard timeout from the context. To stop it: SIGTERM to the
+group, SIGKILL when any process of the group still runs after 30 s, not only its leader; zombies do not count. When the command has exited, the
+rest of the output is read for up to 5 s, so the last lines are not lost and a process outside the group that keeps the output open does not
+block the agent. git runs with `gc.autoDetach=false`: otherwise `gc --auto`, also the one that `git fetch` starts, goes to the background in a
+session of its own, where no stop reaches it. Output lines split on CR or LF, credentials masked in
+URLs (`AGT/internal/runner/runner.go:70-73`), last 64 KiB kept for error matching.
 
-**Verified by test** `TestRepoRetriesFollowJenkinsPolicy`, `TestTimeoutIsNotRetried`, `TestTTYAndTimeout`,
+**Verified by test** `TestRepoRetriesFollowJenkinsPolicy`, `TestTimeoutIsNotRetried`, `TestTTYAndTimeout`, `TestTTYKeepsTheLastOutput`,
+`TestStopEndsTheWholeGroup`, `TestProcessOutsideTheGroupDoesNotBlock`, `TestGCStaysInTheForeground`,
 `TestLinesAndExitCode`, `TestMask`, `TestChildEnvDropsControllerVariables`, `TestChildProcessesAllowOnlyHTTPS` (`https:file`
 for repo, `https` for git; a `git` alias runs `env` under `gitQuiet`); kind `cancel: HTTP 202`, `cancelled run leaves phase Error`, `catalog status error
 after cancel`.
 
 ### 8.4 git-lfs
 
-`lfs` (`AGT/internal/mirror/agent.go:568-610`): `disabled` → skip. `auto` → per project, LFS is used if any `refs/heads`
+`lfs` (`AGT/internal/mirror/agent.go:616-658`): `disabled` → skip. `auto` → per project, LFS is used if any `refs/heads`
 tip has a `.gitattributes` containing `filter=lfs`. When used (or `enabled`), `Reporter.SetLFSDetected` is called and
 `git lfs fetch origin <refs…>` runs in batches of 50 branch refs per project. The image runs
 `git lfs install --system --skip-smudge` (`AGT/Dockerfile:43-48`). For `repo` with `lfs=enabled`, `repo init` also gets
-`--git-lfs` (`AGT/internal/mirror/agent.go:343-346`).
+`--git-lfs` (`AGT/internal/mirror/agent.go:386-389`).
 
 **Verified by test** `TestGitLFSAutoDetectAndFetch` (git-lfs 3.6.1, file remote); kind `git-lfs auto detected`,
 `LFS objects fetched into the mirror` (Gitea over HTTPS).
@@ -1063,9 +1149,9 @@ Parsed lines (`AGT/internal/progress/progress.go:165-234`, ANSI codes stripped):
 ETA = time in phase × remaining / done percentage (`AGT/internal/progress/progress.go:120-132`). Agent-iterated phases
 set project counts (`AGT/internal/progress/progress.go:236-244`).
 
-Reporting (`AGT/internal/report/report.go:99-174`), every 5 s and once at the end. `Publish` is serialised by a mutex
+Reporting (`AGT/internal/report/report.go:106-233`), every 5 s and once at the end. `Publish` is serialised by a mutex
 and `lfsDetected` is an atomic flag, because the reporting loop and the final report run concurrently
-(`AGT/internal/report/report.go:57-79`):
+(`AGT/internal/report/report.go:58-86`):
 
 1. `$ARGO_PROGRESS_FILE` ← `<overallPercent>/100`.
 2. Log line `STORAGE_MIRROR_PROGRESS <json>` at most every 30 s (and the final one).
@@ -1073,20 +1159,25 @@ and `lfsDetected` is an atomic flag, because the reporting loop and the final re
 4. `PUT <controller>/internal/v1/runs/<runId>/progress` with `{mirror, progress, lfsDetected}`, Bearer agent token, TLS
    with the module CA, 10 s timeout; errors are logged only for the final report.
 
+The final progress and the catalog report are repeated after 1, 2 and 4 s when the controller answers 5xx, or 409 with `Retry-After`
+(`AGT/internal/report/report.go:167-184`). Other answers are final: 409 without that header (volume destroyed), 403, 404. A
+connection error is not repeated. The catalog is read again for each attempt. Both reports together get 30 s. The periodic progress is not
+repeated; the next one replaces it. **Verified by test** `TestFinalReportsAreRetried`, `TestRetryEndsWithContext`.
+
 The HTTP client trusts only the CA in `SM_CONTROLLER_CA_FILE`. If that file cannot be read or holds no PEM certificate,
-`NewHTTPClient` fails instead of falling back to the system roots (`AGT/internal/report/report.go:81-97`); the agent
+`NewHTTPClient` fails instead of falling back to the system roots (`AGT/internal/report/report.go:88-104`); the agent
 then logs a warning and clears the controller URL, so the run continues without progress or catalog reports to the
 controller while the other channels (Argo progress file, log line, disk snapshot) still work
 (`AGT/cmd/mirror-agent/main.go:45-58`).
 
 The catalog is reported with `POST /internal/v1/catalog` `{metadataYaml, usage}` where usage is `statfs` of the mount
-(`AGT/internal/report/report.go:38-55`, `AGT/internal/report/report.go:127-136`).
+(`AGT/internal/report/report.go:39-56`, `AGT/internal/report/report.go:140-193`).
 
-Controller side: `putProgress` (`CTL/internal/api/volume.go:276-305`) accepts the report only if the Workflow exists in
+Controller side: `putProgress` (`CTL/internal/api/volume.go:284-313`) accepts the report only if the Workflow exists in
 the workflows namespace with the module label and `mirror` label equal to the reported mirror (else 404/403), stores it
 in memory with the receive time (`CTL/internal/state/state.go:25-64`) and wakes the reconciler. Reports older than 60 s
 are marked `stale` (`CTL/internal/controller/mirror_controller.go:56`, `CTL/internal/controller/status.go:162-170`).
-`GET …/status` overlays the latest in-memory report on `currentRun.progress` (`CTL/internal/api/mirrors.go:503-523`).
+`GET …/status` overlays the latest in-memory report on `currentRun.progress` (`CTL/internal/api/mirrors.go:504-524`).
 
 **Verified by test** `TestRepoFetchLines`, `TestRepoInterleavedSyncLines`, `TestGitLines`, `TestLFSAndCounts`,
 `TestEta`, `TestPublishAllChannels`, `TestConcurrentPublish` (under `-race`), `TestStatFS`,
@@ -1097,12 +1188,12 @@ state running seen with Initializing`.
 
 ### 8.6 Delete and init-volume
 
-`Delete` (`AGT/internal/mirror/agent.go:629-680`): validate directory; `SM_CONFIRM` must equal the directory;
+`Delete` (`AGT/internal/mirror/agent.go:678-730`): validate directory; `SM_CONFIRM` must equal the directory;
 `rm -rf` the mirror directory; space freed is reported in `progress.bytesFreed` every 10 s and once after the removal;
-remove the progress snapshot, delete the catalog entry; report catalog and final progress
-(`AGT/internal/mirror/agent.go:682-693`). A missing directory only removes the catalog entry.
+remove the progress snapshot, delete the catalog entry (also after a stop signal, because the data is gone); report catalog and final progress
+(`AGT/internal/mirror/agent.go:732-743`). A missing directory only removes the catalog entry.
 
-`InitVolume` (`AGT/internal/mirror/agent.go:695-707`): create `.storage-mirror/progress`, create or keep the catalog
+`InitVolume` (`AGT/internal/mirror/agent.go:745-757`): create `.storage-mirror/progress`, create or keep the catalog
 (empty `horizon-mirrors: {}`), report the catalog.
 
 **Verified by test** `TestDeleteNeedsConfirm` (also checks `bytesReceived` stays 0 and the final state); kind
@@ -1125,30 +1216,30 @@ Headers: `X-Horizon-User` (submitter; falls back to the caller name), `X-Horizon
 
 Reads: `GET` routes use `Reader` (cache). The mirror and config reads behind every write, the directory conflict list
 of a create, the Workflow read of a cancel and every read of the volume destroy use `APIReader`
-(`CTL/internal/api/mirrors.go:94-100`, `CTL/internal/api/mirrors.go:189-195`, `CTL/internal/api/mirrors.go:326-335`,
-`CTL/internal/api/mirrors.go:545`, `CTL/internal/api/volume.go:107-136`). **Verified by test**
+(`CTL/internal/api/mirrors.go:95-101`, `CTL/internal/api/mirrors.go:190-196`, `CTL/internal/api/mirrors.go:327-336`,
+`CTL/internal/api/mirrors.go:546`, `CTL/internal/api/volume.go:107-136`). **Verified by test**
 `TestLiveReadsBeforeMutations`.
 
 | Method and path | Behaviour | Success | Errors | Source |
 |---|---|---|---|---|
-| `GET /api/v1/mirrors?kind=&phase=` | CRs plus catalog-only entries (without `phase` filter) as `managed:false`; sorted by name; `catalogReportedAt` | 200 `{items, catalogReportedAt}` | 500 | `CTL/internal/api/mirrors.go:110-152` |
-| `POST /api/v1/mirrors` | `BuildMirror` (below); for `git`, refuses when the Jenkins claim is enabled and not read-only; refuses a directory already in the catalog or used by a CR; `ValidateCreate` on the merged parameters; sets annotations `created-by`, `sync-request-id`, `submitted-from` and those of the run options (below); creates the CR | 201 `{name, requestId, mirror}` | 400 JSON, 404 (no config), 409, 422, 500 | `CTL/internal/api/mirrors.go:290-364` |
-| `GET /api/v1/mirrors/{name}` | CR view with catalog entry, or catalog-only entry | 200 `MirrorView` | 404, 500 | `CTL/internal/api/mirrors.go:165-187` |
-| `PATCH /api/v1/mirrors/{name}` | mutable fields `manifestRef`, `manifestFile`, `syncJobs` (repo, ≥1), `branches` (git), `lfs`, `schedule`, `suspend`, `syncTimeout`; `manifestUrl`, `url`, `kind`, `directory` → 422 | 200 view | 400, 404, 409, 422, 500 | `CTL/internal/api/mirrors.go:366-442` |
-| `DELETE /api/v1/mirrors/{name}?purge=&confirm=` | sets `deletionPolicy` and `delete-requested-by`, deletes the CR | 202 `{mirror, purge, deletionPolicy}` | 400 (purge without matching confirm), 404 | `CTL/internal/api/mirrors.go:562-595` |
-| `POST /api/v1/mirrors/{name}/sync` | Optional body `{gc?, syncTimeout?}` (run options, below). `RequestSync` (section 5.4). Deleting or suspended → 409. A pending request or active run is not doubled: the answer carries its `requestId`, and `runId` for a run; `detail` names the options that were not applied | 202 `{mirror, requestId, runId?, detail?}` | 400 JSON, 404, 409 (also after two conflicting changes in a row), 422, 500 | `CTL/internal/api/mirrors.go:444-501` |
-| `POST /api/v1/mirrors/{name}/sync/cancel` | merge-patch `spec.shutdown: Stop` on the current Workflow (must carry the mirror label) | 202 `{mirror, runId, status:stopping}` | 404, 409 | `CTL/internal/api/mirrors.go:534-560` |
-| `GET /api/v1/mirrors/{name}/status` | phase, catalog status, current/last run (live progress), pending ID (shown from the moment the request is accepted), last success, conditions | 200 | 404 | `CTL/internal/api/mirrors.go:503-523` |
-| `GET /api/v1/mirrors/{name}/runs` | `{mirror, current, items=history}` | 200 | 404 | `CTL/internal/api/mirrors.go:525-532` |
+| `GET /api/v1/mirrors?kind=&phase=` | CRs plus catalog-only entries (without `phase` filter) as `managed:false`; sorted by name; `catalogReportedAt` | 200 `{items, catalogReportedAt}` | 500 | `CTL/internal/api/mirrors.go:111-153` |
+| `POST /api/v1/mirrors` | `BuildMirror` (below); for `git`, refuses when the Jenkins claim is enabled and not read-only; refuses a directory already in the catalog or used by a CR; `ValidateCreate` on the merged parameters; sets annotations `created-by`, `sync-request-id`, `submitted-from` and those of the run options (below); creates the CR | 201 `{name, requestId, mirror}` | 400 JSON, 404 (no config), 409, 422, 500 | `CTL/internal/api/mirrors.go:291-365` |
+| `GET /api/v1/mirrors/{name}` | CR view with catalog entry, or catalog-only entry | 200 `MirrorView` | 404, 500 | `CTL/internal/api/mirrors.go:166-188` |
+| `PATCH /api/v1/mirrors/{name}` | mutable fields `manifestRef`, `manifestFile`, `syncJobs` (repo, ≥1), `branches` (git), `lfs`, `schedule`, `suspend`, `syncTimeout`; `manifestUrl`, `url`, `kind`, `directory` → 422 | 200 view | 400, 404, 409, 422, 500 | `CTL/internal/api/mirrors.go:367-443` |
+| `DELETE /api/v1/mirrors/{name}?purge=&confirm=` | sets `deletionPolicy` and `delete-requested-by`; without purge lists the directory as unregistered (section 5.7); deletes the CR | 202 `{mirror, purge, deletionPolicy}` | 400 (purge without matching confirm), 404 | `CTL/internal/api/mirrors.go:563-610` |
+| `POST /api/v1/mirrors/{name}/sync` | Optional body `{gc?, syncTimeout?}` (run options, below). `RequestSync` (section 5.4). Deleting or suspended → 409. A pending request or active run is not doubled: the answer carries its `requestId`, and `runId` for a run; `detail` names the options that were not applied | 202 `{mirror, requestId, runId?, detail?}` | 400 JSON, 404, 409 (also after two conflicting changes in a row), 422, 500 | `CTL/internal/api/mirrors.go:445-502` |
+| `POST /api/v1/mirrors/{name}/sync/cancel` | merge-patch `spec.shutdown: Stop` on the current Workflow (must carry the mirror label) | 202 `{mirror, runId, status:stopping}` | 404, 409 | `CTL/internal/api/mirrors.go:535-561` |
+| `GET /api/v1/mirrors/{name}/status` | phase, catalog status, current/last run (live progress), pending ID (shown from the moment the request is accepted), last success, conditions | 200 | 404 | `CTL/internal/api/mirrors.go:504-524` |
+| `GET /api/v1/mirrors/{name}/runs` | `{mirror, current, items=history}` | 200 | 404 | `CTL/internal/api/mirrors.go:526-533` |
 | `POST /api/v1/syncs` | `{all, kinds?}` (non-suspended CRs, optionally of some kinds) or `{mirrors}`, with `gc?`, `syncTimeout?` for all of these runs, checked before any request is recorded; per-mirror `SyncResult` as for a single sync (a mirror that cannot be synced gets a `detail` and no `requestId`); below | 202 `{batchId?, items, results}` | 400, 422 (nothing selected, kinds, run options), 500 | `CTL/internal/api/batch.go:82-141` |
 | `GET /api/v1/syncs/{batchId}` | State of a batch, computed from the mirrors; below | 200 `{batchId, requestedAt, aggregate, mirrors}` | 404 (unknown or expired), 500 | `CTL/internal/api/batch.go:143-209` |
-| `POST /api/v1/import` | `{mirrors?}`; `Import` from the snapshot | 200 `{imported, catalogReportedAt}` | 400, 500 | `CTL/internal/api/mirrors.go:597-616` |
+| `POST /api/v1/import` | `{mirrors:[<directory>…]}` or `{all:true}`; `Import` from the snapshot (section 5.7) | 200 `{imported, skipped:[{directory, name?, reason}], catalogReportedAt}` | 400 (no selection, or both; an empty list counts as not given), 409 `{detail, conflicts:[{crName, directories}], imported, skipped}`, 500 | `CTL/internal/api/mirrors.go:614-649` |
 | `GET /api/v1/volume` | instance, tier, zone, capacities, `allowDestroy`, status, conditions; below | 200 | 404 | `CTL/internal/api/volume.go:38-68` |
 | `DELETE /api/v1/volume?confirm=&force=` | below | 202 `{instance, status:destroying}` | 403, 400, 409 | `CTL/internal/api/volume.go:90-174` |
-| `POST /api/v1/volume/recreate?confirm=` | below | 202 `{instance, status:recreating}` | 400, 404, 409, 500 | `CTL/internal/api/volume.go:177-245` |
+| `POST /api/v1/volume/recreate?confirm=` | below | 202 `{instance, status:recreating}` | 400, 404, 409, 500 | `CTL/internal/api/volume.go:177-253` |
 | `GET /api/v1/config` | `{spec, status}` of `StorageMirrorConfig/default`; below | 200 | 404 | `CTL/internal/api/volume.go:70-88` |
-| `PUT /internal/v1/runs/{runId}/progress` | section 8.5 | 204 | 400, 403, 404 | `CTL/internal/api/volume.go:276-305` |
-| `POST /internal/v1/catalog` | section 5.8 | 204 | 400, 409 (volume destroyed), 500 | `CTL/internal/api/volume.go:307-339` |
+| `PUT /internal/v1/runs/{runId}/progress` | section 8.5 | 204 | 400, 403, 404 | `CTL/internal/api/volume.go:284-313` |
+| `POST /internal/v1/catalog` | section 5.8 | 204 | 400, 409 (volume destroyed; with `Retry-After`: write conflict), 500 | `CTL/internal/api/volume.go:315-353` |
 | `GET /health` (`:8080`, plain HTTP, no auth) | `{"status":"ok"}` | 200 | | `CTL/internal/api/server.go:109-116` |
 
 **Batch sync.** Answer to `POST /api/v1/syncs`, one entry per mirror in both lists, in the order of the request (`all`: by name):
@@ -1206,18 +1297,18 @@ no Workflow yet; `currentRun.requestId` = running; `lastRun.requestId` (later `i
 result in `phase`. If the id is in none of them, `conditions[type=Dispatched]` gives the reason (section 5.3).
 
 Kubernetes errors map to 404 (not found), 422 (invalid), 409 (conflict), else 500
-(`CTL/internal/api/mirrors.go:618-629`).
+(`CTL/internal/api/mirrors.go:651-662`).
 
-`BuildMirror` (`CTL/internal/api/mirrors.go:197-255`): name must be a DNS-1123 label (63); `kind` `repo` (default) or
+`BuildMirror` (`CTL/internal/api/mirrors.go:198-256`): name must be a DNS-1123 label (63); `kind` `repo` (default) or
 `git`; `git` needs `git.url` starting with `https://`; a given `repo.manifestUrl` must start with `https://`
-(`CTL/internal/api/mirrors.go:225-227`); repo/git sections must match the kind; `directory` must not
+(`CTL/internal/api/mirrors.go:226-228`); repo/git sections must match the kind; `directory` must not
 contain `/` or `\`, start with `.`, or be `metadata.yaml`; `git.credentialsSecretName`, if given, must be a DNS-1123
 label starting with `storage-mirror-git-`; `lfs` and `deletionPolicy` are case-insensitive enums with
 defaults `Inherit`/`Retain`; `schedule` `inherit`/`none` normalised, any other value must be a cron expression that
-parses and fires (`validateSchedule` → `ValidateSchedule` in UTC, section 5.4; `CTL/internal/api/mirrors.go:250-252`,
-`CTL/internal/api/mirrors.go:279-288`), on create and on PATCH (`CTL/internal/api/mirrors.go:429-434`). Create body fields:
+parses and fires (`validateSchedule` → `ValidateSchedule` in UTC, section 5.4; `CTL/internal/api/mirrors.go:251-253`,
+`CTL/internal/api/mirrors.go:280-289`), on create and on PATCH (`CTL/internal/api/mirrors.go:430-435`). Create body fields:
 `name, kind, directory, repo{manifestUrl, manifestRef, manifestFile, syncJobs}, git{url, branches,
-credentialsSecretName}, lfs, schedule, syncTimeout, deletionPolicy, gc, firstRunSyncTimeout` (`CTL/internal/api/mirrors.go:46-75`).
+credentialsSecretName}, lfs, schedule, syncTimeout, deletionPolicy, gc, firstRunSyncTimeout` (`CTL/internal/api/mirrors.go:47-76`).
 
 Run options (`CTL/internal/api/options.go`) apply to the requested run only; a create applies them to its first run:
 
@@ -1245,7 +1336,7 @@ module-owned claims and PVs, sets the FilestoreInstance `deletion-policy: delete
 StorageMirror as `Retain` (patch `deletionPolicy`, `delete-requested-by`, then delete, so the finalizer goes without a
 delete run) and deletes the catalog ConfigMap, so a recreated volume starts from volume-init.
 
-Volume recreate (`CTL/internal/api/volume.go:177-245`) lets the controller provision again after a destroy. `allowDestroy` is not
+Volume recreate (`CTL/internal/api/volume.go:177-253`) lets the controller provision again after a destroy. `allowDestroy` is not
 needed. The checks, in this order, all with live reads:
 
 1. `confirm=<instance>`, else the same 400 as for the destroy.
@@ -1257,7 +1348,7 @@ needed. The checks, in this order, all with live reads:
 4. No StorageMirror exists, else 409 with their names: status, history, batches and pending requests of a mirror belong to the old
    volume. The destroy releases all mirrors, so this concerns mirrors created after it. Delete them without purge.
 
-Then it deletes the catalog ConfigMap and removes the annotation with an optimistic lock. On a conflict all checks run again (up to 4
+Then it deletes the catalog ConfigMap, empties `status.unregisteredDirectories` and removes the annotation with an optimistic lock. On a conflict all checks run again (up to 4
 times), so a slow call cannot undo a newer destroy. The controller creates the instance, PVs and claims, and volume-init writes a new,
 empty catalog. Follow it with `GET /api/v1/volume`.
 
@@ -1400,10 +1491,10 @@ Keycloak: **not verified at runtime**.
 | `runs NAME` | | GET `/mirrors/NAME/runs` | `CLI/cmd/mirror/mirror.go:363-376` |
 | `cancel NAME` | | POST `/mirrors/NAME/sync/cancel` | `CLI/cmd/mirror/mirror.go:378-395` |
 | `delete NAME` | `--purge`, `--yes` (otherwise the name must be typed) | DELETE `/mirrors/NAME[?purge=true&confirm=NAME]` | `CLI/cmd/mirror/mirror.go:397-450` |
-| `import [DIRECTORY…]` | | POST `/import` | `CLI/cmd/mirror/mirror.go:452-472` |
-| `volume` | | GET `/volume` | `CLI/cmd/mirror/mirror.go:474-485` |
-| `volume recreate` | `--confirm NAME` (required; the Filestore instance name) | POST `/volume/recreate?confirm=NAME` | `CLI/cmd/mirror/mirror.go:487-512` |
-| `config` | | GET `/config` | `CLI/cmd/mirror/mirror.go:514-523` |
+| `import DIRECTORY…` or `--all` | `--all` | POST `/import` | `CLI/cmd/mirror/mirror.go:452-482` |
+| `volume` | | GET `/volume` | `CLI/cmd/mirror/mirror.go:484-495` |
+| `volume recreate` | `--confirm NAME` (required; the Filestore instance name) | POST `/volume/recreate?confirm=NAME` | `CLI/cmd/mirror/mirror.go:497-522` |
+| `config` | | GET `/config` | `CLI/cmd/mirror/mirror.go:524-533` |
 
 Text progress line (`CLI/internal/mirrors.go:161-208`): phase, attempt, projects, objects, refs, a 20-character bar,
 percent, elapsed, ETA, state, `(stale)`, run name, current project and the `horizon workflow logs` hint.
@@ -1422,7 +1513,7 @@ percent, elapsed, ETA, state, `(stale)`, run name, current project and the `hori
 | | Role in `horizon-api`: Secrets create, and get/update on the two API Secret names | `CH/templates/rbac.yaml:124-155` |
 | | Role in `jenkins` (only when the Jenkins consumer is enabled): PVCs get/list/watch/create; delete on the configured claim name only | `CH/templates/rbac.yaml:156-191` |
 | | ClusterRole: PersistentVolumes all verbs | `CH/templates/rbac.yaml:192-219` |
-| SA `workflows/storage-mirror-sync` | RoleBinding to `argo-workflowtaskresults`; Workload Identity annotation to `gke-argo-workflows-sa` | `WF/templates/workflowtemplates.yaml:259-290` |
+| SA `workflows/storage-mirror-sync` | RoleBinding to `argo-workflowtaskresults`; Workload Identity annotation to `gke-argo-workflows-sa` | `WF/templates/workflowtemplates.yaml:262-293` |
 | GSA `gke-argo-workflows-sa` (Terraform `sa9`) | gains the KSA binding `workflows/storage-mirror-sync`, used by the Argo wait sidecar to archive step logs (the agent makes no GCP call); existing roles unchanged; a dedicated GSA is a follow-up (section 17) | `terraform/env/main.tf:394-425` |
 | Config Connector GSA `gke-config-connector-sa` (`sa11`) | baseline `roles/editor`, `roles/iam.serviceAccountTokenCreator`; no change | `terraform/env/main.tf:458-503` |
 
@@ -1507,9 +1598,9 @@ lets reach it (section 11.3); see sections 5.2 and 18 for the outstanding review
 
 The `run-git-credentials` step mounts the Secret named by `gitCredentialsSecret`, and the agent sends its contents to
 the mirror URL host. Only Secrets named `storage-mirror-git-*` can be used, checked three times: `BuildMirror`
-(`CTL/internal/api/mirrors.go:239-241`), the CRD pattern on `credentialsSecretRef.name`
-(`CTL/api/v1alpha1/types.go:363-367`, constant `GitCredentialsSecretPrefix` at `CTL/api/v1alpha1/types.go:85`), and
-the agent before it reads the files (`AGT/internal/mirror/agent.go:294-296`). For runs posted directly to the webhook
+(`CTL/internal/api/mirrors.go:240-242`), the CRD pattern on `credentialsSecretRef.name`
+(`CTL/api/v1alpha1/types.go:367-371`, constant `GitCredentialsSecretPrefix` at `CTL/api/v1alpha1/types.go:85`), and
+the agent before it reads the files (`AGT/internal/mirror/agent.go:337-339`). For runs posted directly to the webhook
 the agent check stops the contents of another Secret from being read, and the admission policy
 `storage-mirror-sync-secrets` stops it from being mounted at all (section 11.4); the step itself is chosen by
 `useGitCredentials`, not by the Secret name (section 7.2). **Verified by test** `TestBuildMirrorValidation`,
@@ -1636,8 +1727,8 @@ values for `helm lint` / `helm template`; a render without values is not expecte
 | `api.tokenSecretName`, `api.tlsSecretName` | `storage-mirror-module-api-token`, `storage-mirror-module-api-tls` | controller env, RBAC resource names, child chart (`CH/values.yaml:142-144`) |
 
 The child chart also has `gcpServiceAccount: gke-argo-workflows-sa` (`WF/values.yaml:27-28`), not set by the parent,
-`podGcStrategy` (default `OnPodCompletion`) and `alpineImage` (default `alpine:3.24`, set by the parent)
-(`WF/values.yaml:58-63`).
+`podGcStrategy` (default `OnPodCompletion`), `terminationGracePeriodSeconds` (default 120, section 7.2) and `alpineImage` (default `alpine:3.24`, set by the parent)
+(`WF/values.yaml:61-66`).
 
 ### 14.3 Horizon API values
 
@@ -1675,7 +1766,7 @@ sequenceDiagram
 
 Wave annotations: `CH/templates/rbac.yaml:28`, `CH/templates/deployment.yaml:24`,
 `CH/templates/storagemirrorconfig.yaml:28`, `WF/templates/workflowtemplates.yaml:33`,
-`WF/templates/workflowtemplates.yaml:255`, `WF/templates/workflowtemplates.yaml:267`, `WF/templates/sensors.yaml:33`.
+`WF/templates/workflowtemplates.yaml:258`, `WF/templates/workflowtemplates.yaml:270`, `WF/templates/sensors.yaml:33`.
 The MODULE_CONFIG hop is exercised by the harness: it renders the root chart, takes the `config` of the rendered
 `module-manager` Application and fails if a key the module needs is empty (`E2E/run.sh:78-91`,
 `E2E/render.py:76-99`). Enable through Module Manager and Argo CD: **not verified at runtime** (the harness applies
@@ -1712,7 +1803,7 @@ sequenceDiagram
 ```
 
 Sync uses the same path after `POST …/sync` records the request (sections 5.3 and 5.4)
-(`CTL/internal/api/mirrors.go:464-501`).
+(`CTL/internal/api/mirrors.go:465-502`).
 
 ### 15.3 Delete
 
@@ -1740,7 +1831,9 @@ sequenceDiagram
 Code facts relevant to disable (behaviour with Module Manager and Argo CD: **not verified at runtime**):
 
 - CRDs carry `Delete=false,Prune=false` (`CH/crds/storagemirrors.yaml:23`, `CH/crds/storagemirrorconfigs.yaml:23`).
-- `StorageMirrorConfig/default` is Argo CD managed and has no finalizer (`CH/templates/storagemirrorconfig.yaml:15-16`).
+- `StorageMirrorConfig/default` is Argo CD managed and has neither a finalizer nor `Delete=false` (`CH/templates/storagemirrorconfig.yaml:15-31`), so
+  a disable deletes it with its status; enable creates it again. ConfigMap `storage-mirror-catalog` stays, with the list of unregistered
+  directories (section 5.7).
 - StorageMirror CRs are created by the API or by import, not by Argo CD; each carries the data finalizer.
 - FilestoreInstance, PVs, PVCs and the API Secrets are created by the controller without ownerReferences (no
   `OwnerReference` in `CTL/internal`), and the FilestoreInstance has `deletion-policy: abandon`
@@ -1754,18 +1847,18 @@ Code facts relevant to disable (behaviour with Module Manager and Argo CD: **not
 
 | Package | Tests |
 |---|---|
-| `CTL/internal/api` | `TestCallerRouting`, `TestCreateSyncDelete`, `TestCreateRepoNeedsManifest`, `TestSyncRefusedWhenSuspended`, `TestLiveReadsBeforeMutations`, `TestBuildMirrorValidation`, `TestProgressRequiresModuleRun`, `TestCatalogReportAndUnmanagedList`, `TestGitMirrorNeedsReadOnlyJenkinsClaim`, `TestVolumeDestroyNeedsBothKeys`, the capacity, condition and recreate tests of `volume_test.go` (section 9.1), `TestParallelSyncPosts`, `TestSyncResponsesAndPendingStatus`, `TestSyncRightAfterCreateJoinsTheCreateRun`, the run option tests of `options_test.go` and the batch tests of `batch_test.go` (section 9.1) |
-| `CTL/internal/catalog` | `TestParseJenkinsCatalog`, `TestParseEmptyAndWrongRoot` |
-| `CTL/internal/controller` | `TestNewMirrorDispatchesCreateOnce`, `TestImportedUninitializedWaitsForSync`, `TestCreateNotDispatchedWithoutManifest`, `TestRunsDriveStatusAndProgress`, `TestSyncRequestDispatchesAndDeduplicates`, `TestDeleteRetainReleasesFinalizer`, `TestDeletePurgeWaitsForDeleteRun`, `TestWorkflowWithoutCRIsNotAdopted`, `TestConfigReconcileCreatesInstanceThenClaims`, `TestDueAt`, `TestValidateSchedule`, `TestConfigReconcileFlagsNeverFiringSchedule`, `TestImportCreatesRetainCRs`, `TestParseArgoProgress`, `TestConfigReconcileTestNFSDriver`, `TestVolumeInitLostDispatchIsResent`, `TestStatusChangedThrottlesProgressOnly`, the condition and Event tests of `conditions_test.go` (sections 5.6 and 9.1), and the request tracking, run option, batch and `scheduleAll` tests of `requests_test.go`, `options_test.go` and `batch_test.go` (sections 5.3 to 5.5) |
+| `CTL/internal/api` | `TestCallerRouting`, `TestCreateSyncDelete`, `TestCreateRepoNeedsManifest`, `TestSyncRefusedWhenSuspended`, `TestLiveReadsBeforeMutations`, `TestBuildMirrorValidation`, `TestProgressRequiresModuleRun`, `TestCatalogReportAndUnmanagedList`, `TestGitMirrorNeedsReadOnlyJenkinsClaim`, `TestVolumeDestroyNeedsBothKeys`, the capacity, condition and recreate tests of `volume_test.go` (section 9.1), `TestParallelSyncPosts`, `TestSyncResponsesAndPendingStatus`, `TestSyncRightAfterCreateJoinsTheCreateRun`, the run option tests of `options_test.go` the batch tests of `batch_test.go` (section 9.1) and the import and delete tests of `import_test.go` (section 5.7) |
+| `CTL/internal/catalog` | `TestParseJenkinsCatalog`, `TestParseEmptyAndWrongRoot`, `TestStoreRetriesOnConflict`, `TestStoreDoesNotRestoreDeletedCatalog` |
+| `CTL/internal/controller` | `TestNewMirrorDispatchesCreateOnce`, `TestImportedUninitializedWaitsForSync`, `TestCreateNotDispatchedWithoutManifest`, `TestRunsDriveStatusAndProgress`, `TestSyncRequestDispatchesAndDeduplicates`, `TestDeleteRetainReleasesFinalizer`, `TestDeletePurgeWaitsForDeleteRun`, `TestWorkflowWithoutCRIsNotAdopted`, `TestConfigReconcileCreatesInstanceThenClaims`, `TestDueAt`, `TestValidateSchedule`, `TestConfigReconcileFlagsNeverFiringSchedule`, `TestImportCreatesRetainCRs`, `TestParseArgoProgress`, `TestConfigReconcileTestNFSDriver`, `TestVolumeInitLostDispatchIsResent`, `TestStatusChangedThrottlesProgressOnly`, the condition and Event tests of `conditions_test.go` (sections 5.6 and 9.1), and the request tracking, run option, batch and `scheduleAll` tests of `requests_test.go`, `options_test.go` and `batch_test.go` (sections 5.3 to 5.5), the import and adoption tests of `unregistered_test.go` (section 5.7) |
 | `CTL/internal/crdtest` (envtest; skipped without `KUBEBUILDER_ASSETS`) | `TestConfigCEL`, `TestMirrorCEL`, `TestWorkflowTemplatesAgainstArgoSchema` (Argo Workflows v3.7.10 full CRDs, strict field validation) |
 | `CTL/internal/dispatch` | `TestParamOrderMatchesChart`, `TestBodyCarriesEveryParameter`, `TestBodyRejectsMultiline`, `TestDispatchPosts`, `TestMirrorRunParamsDefaults`, `TestRunOptionPrecedence`, `TestGCDefaultMatchesChart` |
 | `CTL/internal/secrets` | `TestEnsureCreatesAndReuses`, `TestEnsureKeepsRotationEntries` |
 | `CTL/internal/volume` | `TestFilestoreInstanceAbandonAndShape`, `TestInstanceIPAndReady`, `TestConsumersAndPV`, `TestValidateCapacity`, `TestActualCapacityGb` |
 | `AGT/internal/catalog` | `TestRoundTripKeepsJenkinsFormat`, `TestSetKeepsOrderAndQuotesNumbers`, `TestEmptyRootFromJenkins`, `TestUpdateCreatesAndRewritesAtomically` |
-| `AGT/internal/mirror` | `TestGCRunsOnlyWhenAskedFor`, `TestRepoRetriesFollowJenkinsPolicy`, `TestTimeoutIsNotRetried`, `TestManifestURLIsImmutable`, `TestSyncUsesCatalogParameters`, `TestDeleteNeedsConfirm`, `TestValidateDirectory`, `TestParseTimeout`, `TestGitMirrorEndToEnd`, `TestGitBranchSubset`, `TestGitLFSAutoDetectAndFetch` (skipped without git-lfs), `TestCredentialLine`, `TestSetupCredentialsNeedsPrefixedSecret`, `TestRepoManifestURLMustBeHTTPS`, `TestChildProcessesAllowOnlyHTTPS` |
+| `AGT/internal/mirror` | `TestGCRunsOnlyWhenAskedFor`, `TestRepoRetriesFollowJenkinsPolicy`, `TestTimeoutIsNotRetried`, `TestManifestURLIsImmutable`, `TestSyncUsesCatalogParameters`, `TestDeleteNeedsConfirm`, `TestValidateDirectory`, `TestParseTimeout`, `TestGitMirrorEndToEnd`, `TestGitBranchSubset`, `TestGitLFSAutoDetectAndFetch` (skipped without git-lfs), `TestCredentialLine`, `TestSetupCredentialsNeedsPrefixedSecret`, `TestRepoManifestURLMustBeHTTPS`, `TestChildProcessesAllowOnlyHTTPS`, the cancel tests of `cancel_test.go` (section 8.2) |
 | `AGT/internal/progress` | `TestRepoFetchLines`, `TestRepoInterleavedSyncLines`, `TestGitLines`, `TestLFSAndCounts`, `TestEta` |
-| `AGT/internal/report` | `TestPublishAllChannels`, `TestConcurrentPublish`, `TestStatFS`, `TestNewHTTPClientNeverFallsBackToSystemRoots` |
-| `AGT/internal/runner` | `TestMask`, `TestLinesAndExitCode`, `TestTTYAndTimeout`, `TestChildEnvDropsControllerVariables` |
+| `AGT/internal/report` | `TestPublishAllChannels`, `TestConcurrentPublish`, `TestStatFS`, `TestNewHTTPClientNeverFallsBackToSystemRoots`, `TestFinalReportsAreRetried`, `TestRetryEndsWithContext` |
+| `AGT/internal/runner` | `TestMask`, `TestLinesAndExitCode`, `TestTTYAndTimeout`, `TestTTYKeepsTheLastOutput`, `TestStopEndsTheWholeGroup`, `TestProcessOutsideTheGroupDoesNotBlock`, `TestChildEnvDropsControllerVariables` |
 | `AUTH/` | `TestVerifyRealmRoles` distinguishes Keycloak realm roles from client roles |
 | `HAPI/internal/api` | `TestMirrorRouteAuthorizationAndAudit` and `TestMirrorRoutesWithRoleChecksOff` cover all 16 operations; `TestMirrorVolumeRecreate`, `TestMirrorProxyForwards`, `TestMirrorProxyGates`, `TestMirrorBatchRoute`, `TestMirrorProxyUpstreamUnauthorized`, `TestMirrorProxyHidesUpstreamServerErrors`, `TestOpenAPIDocumentsMirrorPaths`, `TestOpenAPIDocumentsRunOptions`, `TestCLIOpenAPICopyMatchesMirrorPaths`, `TestAaosBuilderMirrorParamsOptional` (needs `helm`; skipped otherwise) |
 | `HAPI/internal/catalog` | `TestStorageMirrorTemplatesNotInCatalog` (needs `helm`; skipped otherwise) |
@@ -1896,13 +1989,13 @@ Established by searching the diff for the corresponding code:
 - No metrics endpoint (`BindAddress: "0"`, `CTL/cmd/manager/main.go:102`).
 - No ownerReferences on FilestoreInstance, PVs, PVCs or Secrets.
 - No automatic token or certificate rotation; rotation is a manual `tokens.json` edit and a controller restart.
-- No CLI command for `DELETE /volume` (`CLI/cmd/mirror/mirror.go:474-512` reads and recreates the volume).
-- No credentials support for `repo` mirrors (credentials are read only for `git`, `AGT/internal/mirror/agent.go:291`).
+- No CLI command for `DELETE /volume` (`CLI/cmd/mirror/mirror.go:484-522` reads and recreates the volume).
+- No credentials support for `repo` mirrors (credentials are read only for `git`, `AGT/internal/mirror/agent.go:334`).
 - No role check in the controller API.
 - **FU-1:** No sender authentication on the shared webhook path. Direct Workflow creation by the controller instead of
   Sensor dispatch is a proposal, not implemented or approved here (sections 5.2 and 18).
 - `workflows/storage-mirror-sync` keeps Workload Identity on the shared `gke-argo-workflows-sa`
-  (`WF/templates/workflowtemplates.yaml:268-271`, `terraform/env/main.tf:413-417`). The agent itself calls no GCP API
+  (`WF/templates/workflowtemplates.yaml:271-274`, `terraform/env/main.tf:413-417`). The agent itself calls no GCP API
   (its only modules are `creack/pty` and `gopkg.in/yaml.v3`, `AGT/go.mod:21-24`), but the Argo wait sidecar of every
   step uploads the step log to the GCS artifact repository with the pod identity (`archiveLogs: true`,
   `gitops/templates/argo-workflows.yaml:39-44`, `gitops/templates/argo-workflows.yaml:129-132`), so the binding cannot

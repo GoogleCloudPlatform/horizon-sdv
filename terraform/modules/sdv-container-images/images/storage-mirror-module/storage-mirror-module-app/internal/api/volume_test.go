@@ -53,7 +53,12 @@ func changeConfig(t *testing.T, c client.Client, change func(*smv1.StorageMirror
 	t.Helper()
 	cfg := getConfig(t, c)
 	change(cfg)
+	st := cfg.Status
 	if err := c.Update(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Status = st
+	if err := c.Status().Update(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
 }

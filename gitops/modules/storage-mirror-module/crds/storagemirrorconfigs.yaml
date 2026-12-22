@@ -421,6 +421,13 @@ spec:
               observedGeneration:
                 format: int64
                 type: integer
+              unregisteredDirectories:
+                description: |-
+                  UnregisteredDirectories were deleted as mirrors without purge. adoptExisting skips them; an import or a new mirror
+                  with the directory removes the entry.
+                items:
+                  type: string
+                type: array
               volume:
                 description: VolumeStatus is the observed volume state.
                 properties:

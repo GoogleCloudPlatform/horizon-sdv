@@ -103,13 +103,18 @@ Enable `storage-mirror` in the Developer Portal to replace the Jenkins `Android/
 required values are in [gitops/modules/storage-mirror-module/README.md](../../gitops/modules/storage-mirror-module/README.md);
 to reuse the Filestore instance of an existing Jenkins mirror, set `mirror.volume.existingInstance` (chart
 `values.yaml`), and either set `mirror.adoptExisting: true` or bring the catalog entries under management with
-`POST /api/v1/import`. Users who manage mirrors need the `admin` client role of `horizon-api` (members of the Keycloak
+`POST /api/v1/import` (`{"all":true}`) or `horizon mirror import --all`. Users who manage mirrors need the `admin` client role of `horizon-api` (members of the Keycloak
 `administrators` group have it); `viewer` can read mirrors.
 
 **If the module is already installed** from an earlier build: the default of `mirror.retention.gc` changed from `Aggressive` to
 `None`. After the upgrade syncs no longer run `git gc`, unless the installation sets the value itself. Nothing else has to be
 done; mirrors and their data are not touched. To keep the former behaviour, set `mirror.retention.gc: Aggressive`. To run it
 only when it is needed, use `horizon mirror sync NAME --gc Aggressive`.
+
+The import needs a selection now. Change scripts that call `POST /v1/storage-mirror/import` with an empty body, `{}` or an empty list
+(400 now) to `{"all":true}`, and `horizon mirror import` without arguments to `horizon mirror import --all`. Update the CLI together with the
+module: an older CLI sends `{}`. With `mirror.adoptExisting: true`, a mirror that is deleted without purge now stays deleted until it is
+imported.
 
 **If the Jenkins Sync Mirror job runs on a cron with `SYNC_ALL_EXISTING_MIRRORS`:** set `mirror.scheduleAll` in the module chart instead.
 It takes a five-field cron in UTC. Replace Jenkins hashed values (`H`) with explicit minutes and hours; they are refused. The README of

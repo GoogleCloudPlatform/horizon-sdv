@@ -19,6 +19,7 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -215,8 +216,9 @@ func (c Catalog) Read() (*Doc, []byte, error) {
 	return d, b, err
 }
 
-// Update runs fn under an exclusive flock and writes the result atomically (temp file and rename).
-func (c Catalog) Update(fn func(*Doc) error) ([]byte, error) {
+// Update runs fn under an exclusive flock and writes the result atomically (temp file and rename). It writes nothing
+// once ctx is done, and does not wait for the lock any longer then.
+func (c Catalog) Update(ctx context.Context, fn func(*Doc) error) ([]byte, error) {
 	if err := os.MkdirAll(filepath.Dir(c.lockPath()), 0o2775); err != nil {
 		return nil, err
 	}
@@ -231,6 +233,9 @@ func (c Catalog) Update(fn func(*Doc) error) ([]byte, error) {
 	}
 	deadline := time.Now().Add(timeout)
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("catalog lock %s: %w", c.lockPath(), err)
+		}
 		err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			break
@@ -238,7 +243,10 @@ func (c Catalog) Update(fn func(*Doc) error) ([]byte, error) {
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("catalog lock %s: %w", c.lockPath(), err)
 		}
-		time.Sleep(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
 	}
 	defer func() { _ = syscall.Flock(int(lf.Fd()), syscall.LOCK_UN) }()
 

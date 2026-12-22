@@ -582,7 +582,7 @@ Backward-compatibility rules for `metadata.yaml`:
 | Event | Effect on data |
 |---|---|
 | Module disable | Controller, templates and Secrets are deleted. CRDs carry `argocd.argoproj.io/sync-options: Delete=false,Prune=false`, so `StorageMirror` CRs, `FilestoreInstance`, PVs and PVCs (none tracked by Argo CD) remain. **No data is touched.** Re-enabling resumes. |
-| `StorageMirror` deleted with `deletionPolicy: Retain` (default) | The finalizer is released at once; the directory and the catalog entry stay untouched. The mirror shows as `unmanaged` and can be re-imported. |
+| `StorageMirror` deleted with `deletionPolicy: Retain` (default) | The finalizer is released at once; the directory and the catalog entry stay untouched. The mirror shows as `unmanaged` and can be re-imported; `adoptExisting` skips it (`status.unregisteredDirectories`, with a copy on the catalog ConfigMap that survives a module disable). |
 | `DELETE .../mirrors/{name}?purge=true&confirm={name}` | Explicit. Sets `deletionPolicy: Delete`, deletes the CR, the finalizer runs `storage-mirror-delete` (`rm -rf <dir>`), removes the catalog entry, then releases the finalizer. Parity with *Delete Mirror*. |
 | Destroying the whole volume | Explicit and two-key: Git sets `StorageMirrorConfig.spec.volume.allowDestroy: true`, **and** an operator calls `DELETE /v1/storage-mirror/volume?confirm=<resourceID>`. Only then does the controller delete the PVCs and PVs, switch the KCC annotation to `deletion-policy: delete` and delete the `FilestoreInstance`. Parity with `DELETE_ENTIRE_MIRROR_SETUP`. `POST /v1/storage-mirror/volume/recreate?confirm=<resourceID>` starts a new, empty volume afterwards. |
 | Controller down while a CR is deleted | The finalizer blocks. Nothing is deleted until the controller is back. |
@@ -804,7 +804,7 @@ the controller falls back to the caller name if the header is absent. `/health` 
 | `GET /api/v1/mirrors/{name}/runs` | Run history | From `status.history` |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Request cancellation | `202` after requesting `Stop` on the Workflow. Agent cleanup requires that the agent has started. |
 | `DELETE /api/v1/mirrors/{name}` | **Delete** | Default unregisters (Retain). `?purge=true&confirm=<name>` deletes the data. `202`. |
-| `POST /api/v1/import` | Import unmanaged catalog entries | Body `{"mirrors": [..]}` or `{}` for all |
+| `POST /api/v1/import` | Import unmanaged catalog entries | Body `{"mirrors": [..]}` or `{"all": true}`, not both; 409 with `conflicts` when directories lead to the same name |
 | `GET /api/v1/volume` | Volume state | instance, tier, requested and actual capacity, used, available, conditions |
 | `DELETE /api/v1/volume?confirm=<resourceID>` | Two-key destroy (section 5.5) | `403` unless `allowDestroy`. `409` while mirrors exist, unless `force=true`. |
 | `POST /api/v1/volume/recreate?confirm=<resourceID>` | New, empty volume after a destroy | `409` while the volume is not destroyed, the old one is still being removed, or mirrors exist. |
@@ -896,7 +896,7 @@ verbs support `--json` (`horizon.IsJSON()`) and the common API flags (`horizon.A
 | `horizon mirror runs <name>` | `GET .../mirrors/{name}/runs` |
 | `horizon mirror cancel <name>` | `POST .../mirrors/{name}/sync/cancel` |
 | `horizon mirror delete <name> [--purge --yes]` | `DELETE .../mirrors/{name}` (`--purge` without `--yes` asks for the name to be typed) |
-| `horizon mirror import [<name>...]` | `POST .../import` |
+| `horizon mirror import <directory>... \| --all` | `POST .../import` |
 | `horizon mirror volume` | `GET .../volume` |
 | `horizon mirror volume recreate --confirm <resourceID>` | `POST .../volume/recreate?confirm=<resourceID>` |
 | `horizon mirror config` | `GET .../config` |

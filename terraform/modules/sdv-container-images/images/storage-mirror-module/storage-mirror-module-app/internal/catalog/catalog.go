@@ -25,6 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -99,16 +101,39 @@ func Load(ctx context.Context, c client.Reader, namespace, rootKey string) (*Sna
 	return s, nil
 }
 
-// Store writes a snapshot reported by the agent.
-func Store(ctx context.Context, c client.Client, namespace string, metadata []byte, usageJSON []byte, now time.Time) error {
-	var cm corev1.ConfigMap
-	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ConfigMapName}, &cm)
+// storeBackoff allows three retries after a conflict.
+var storeBackoff = wait.Backoff{Steps: 4, Duration: 20 * time.Millisecond, Factor: 2, Jitter: 0.1}
+
+// Store writes a snapshot reported by the agent. After a conflict it reads the ConfigMap again from live: a snapshot
+// received later than this one stays, and a ConfigMap that was deleted meanwhile (volume destroy) is not brought back.
+// The conflict is returned when the retries are used up.
+func Store(ctx context.Context, live client.Reader, c client.Client, namespace string, metadata []byte, usageJSON []byte, now time.Time) error {
+	now = now.UTC().Truncate(time.Second)
 	data := map[string]string{
 		KeyMetadata:   string(metadata),
 		KeyUsage:      string(usageJSON),
-		KeyReportedAt: now.UTC().Format(time.RFC3339),
+		KeyReportedAt: now.Format(time.RFC3339),
 	}
+	var lost error
+	return retry.OnError(storeBackoff, func(err error) bool {
+		return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
+	}, func() error {
+		err := store(ctx, live, c, namespace, data, now, lost)
+		if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
+			lost = err
+		}
+		return err
+	})
+}
+
+// store is one attempt of Store; lost is the conflict of the attempt before it.
+func store(ctx context.Context, live client.Reader, c client.Client, namespace string, data map[string]string, now time.Time, lost error) error {
+	var cm corev1.ConfigMap
+	err := live.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ConfigMapName}, &cm)
 	if apierrors.IsNotFound(err) {
+		if lost != nil {
+			return lost
+		}
 		cm = corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: ConfigMapName, Namespace: namespace,
@@ -120,6 +145,11 @@ func Store(ctx context.Context, c client.Client, namespace string, metadata []by
 	}
 	if err != nil {
 		return err
+	}
+	if lost != nil {
+		if t, err := time.Parse(time.RFC3339, cm.Data[KeyReportedAt]); err == nil && t.After(now) {
+			return nil
+		}
 	}
 	cm.Data = data
 	return c.Update(ctx, &cm)

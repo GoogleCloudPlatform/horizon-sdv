@@ -22,6 +22,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -66,11 +67,17 @@ type Reporter struct {
 	SnapshotFile string
 	HTTP         *http.Client
 
+	// Wait pauses between two attempts of a final report; nil waits for real.
+	Wait func(context.Context, time.Duration) error
+
 	lfsDetected atomic.Bool
 	mu          sync.Mutex
 	lastLog     time.Time
 	lastDisk    time.Time
 }
+
+// retryDelays are the pauses between the attempts of a final report.
+var retryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 
 // SetLFSDetected marks the run as having found git-lfs content.
 func (r *Reporter) SetLFSDetected() { r.lfsDetected.Store(true) }
@@ -96,7 +103,7 @@ func NewHTTPClient(caFile string) (*http.Client, error) {
 	return &http.Client{Timeout: 10 * time.Second, Transport: tr}, nil
 }
 
-// Publish sends one progress snapshot. final forces every channel.
+// Publish sends one progress snapshot. final forces every channel and retries the controller.
 func (r *Reporter) Publish(ctx context.Context, p progress.Progress, final bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -119,19 +126,69 @@ func (r *Reporter) Publish(ctx context.Context, p progress.Progress, final bool)
 		return
 	}
 	payload, _ := json.Marshal(map[string]interface{}{"mirror": r.Mirror, "progress": p, "lfsDetected": r.LFSDetected()})
-	if err := r.send(ctx, http.MethodPut, "/internal/v1/runs/"+r.RunID+"/progress", payload); err != nil && final {
+	send := func() error { return r.send(ctx, http.MethodPut, "/internal/v1/runs/"+r.RunID+"/progress", payload) }
+	if !final {
+		// The next snapshot of the loop replaces this one.
+		_ = send()
+		return
+	}
+	if err := r.retry(ctx, send); err != nil {
 		log.Printf("progress report: %v", err)
 	}
 }
 
-// Catalog sends the catalog snapshot and the share usage.
-func (r *Reporter) Catalog(ctx context.Context, metadata []byte, usage Usage) {
+// Catalog sends the catalog snapshot and the share usage. read is called for every attempt, so that a retry does not
+// send a snapshot that another run has replaced.
+func (r *Reporter) Catalog(ctx context.Context, read func() ([]byte, Usage, error)) {
 	if r.ControllerURL == "" || r.Token == "" {
 		return
 	}
-	payload, _ := json.Marshal(map[string]interface{}{"metadataYaml": string(metadata), "usage": usage})
-	if err := r.send(ctx, http.MethodPost, "/internal/v1/catalog", payload); err != nil {
+	if err := r.retry(ctx, func() error {
+		metadata, usage, err := read()
+		if err != nil {
+			return err
+		}
+		payload, _ := json.Marshal(map[string]interface{}{"metadataYaml": string(metadata), "usage": usage})
+		return r.send(ctx, http.MethodPost, "/internal/v1/catalog", payload)
+	}); err != nil {
 		log.Printf("catalog report: %v", err)
+	}
+}
+
+// statusError is an answer of the controller other than success.
+type statusError struct {
+	request   string
+	code      int
+	transient bool
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("%s: HTTP %d", e.request, e.code) }
+
+// retry repeats send while the controller answers with a transient error, until ctx is done.
+func (r *Reporter) retry(ctx context.Context, send func() error) error {
+	pause := r.Wait
+	if pause == nil {
+		pause = wait
+	}
+	for _, d := range retryDelays {
+		err := send()
+		var se *statusError
+		if !errors.As(err, &se) || !se.transient {
+			return err
+		}
+		if pause(ctx, d) != nil {
+			return err
+		}
+	}
+	return send()
+}
+
+func wait(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
 	}
 }
 
@@ -154,7 +211,9 @@ func (r *Reporter) send(ctx context.Context, method, path string, payload []byte
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("%s %s: HTTP %d", method, path, res.StatusCode)
+		// A 409 without Retry-After is a refusal that a retry does not change (volume destroyed).
+		return &statusError{request: method + " " + path, code: res.StatusCode,
+			transient: res.StatusCode >= 500 || res.StatusCode == http.StatusConflict && res.Header.Get("Retry-After") != ""}
 	}
 	return nil
 }

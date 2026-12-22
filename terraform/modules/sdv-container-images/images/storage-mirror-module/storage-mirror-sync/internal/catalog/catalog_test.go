@@ -15,6 +15,7 @@
 package catalog
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,7 +91,7 @@ func TestUpdateCreatesAndRewritesAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Catalog{Root: root}
-	if _, err := c.Update(func(d *Doc) error { d.Set("m", "name", "m", "status", "ready"); return nil }); err != nil {
+	if _, err := c.Update(context.Background(), func(d *Doc) error { d.Set("m", "name", "m", "status", "ready"); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	d, _, err := c.Read()

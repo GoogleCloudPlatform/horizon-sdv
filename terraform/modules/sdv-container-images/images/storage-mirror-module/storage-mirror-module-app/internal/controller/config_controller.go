@@ -350,8 +350,7 @@ func (r *ConfigReconciler) reconcileCatalog(ctx context.Context, cfg *smv1.Stora
 		if err != nil {
 			return err
 		}
-		_, err = Import(ctx, r.Client, r.Namespace, snap, nil, "adoptExisting")
-		return err
+		return Adopt(ctx, r.live(), r.Client, r.Namespace, snap)
 	}
 	return nil
 }
@@ -410,9 +409,19 @@ func RootKey(cfg *smv1.StorageMirrorConfig) string {
 func (r *ConfigReconciler) writeStatus(ctx context.Context, cfg *smv1.StorageMirrorConfig, st smv1.StorageMirrorConfigStatus) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var cur smv1.StorageMirrorConfig
-		if err := r.Get(ctx, client.ObjectKeyFromObject(cfg), &cur); err != nil {
+		if err := r.live().Get(ctx, client.ObjectKeyFromObject(cfg), &cur); err != nil {
 			return client.IgnoreNotFound(err)
 		}
+		// The list has other writers (editUnregistered) and can have changed since the reconcile started. After a module
+		// disable and enable only the ConfigMap has it.
+		u, err := readUnregistered(ctx, r.live(), r.Namespace, &cur)
+		if err != nil {
+			return err
+		}
+		if err := u.save(ctx, r.Client, u.dirs); err != nil {
+			return err
+		}
+		st.UnregisteredDirectories = u.dirs
 		cur.Status = st
 		return r.Status().Update(ctx, &cur)
 	})

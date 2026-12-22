@@ -55,6 +55,9 @@ activeDeadlineSeconds:
   repo: 93600
   git: 28800
   delete: 21600
+# Create and sync pods: time from the stop signal to SIGKILL (Argo and kubelet). mirror-agent needs up to 110 s of it to
+# stop the fetch or gc (41 s), wait for the catalog lock (45 s) and report (30 s).
+terminationGracePeriodSeconds: 120
 # Argo podGC strategy of every template (OnPodCompletion, OnWorkflowCompletion, ...).
 podGcStrategy: OnPodCompletion
 ttlSecondsAfterSuccess: 86400

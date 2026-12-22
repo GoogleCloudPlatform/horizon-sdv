@@ -86,6 +86,11 @@ func openapiMirrorPaths() map[string]interface{} {
 	syncsProps["mirrors"] = map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Mirror names; ignored with `all`."}
 	syncsProps["kinds"] = map[string]interface{}{"type": "array", "minItems": 1, "items": map[string]interface{}{"type": "string", "enum": []interface{}{"repo", "git"}},
 		"description": "Only together with `all`: the kinds to sync. Absent: all kinds."}
+	importBody := jsonBody("Selection: either `mirrors` or `all`, not both")
+	importBody["content"].(map[string]interface{})["application/json"].(map[string]interface{})["schema"].(map[string]interface{})["properties"] = map[string]interface{}{
+		"mirrors": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Directories of the catalog. An empty list counts as not given."},
+		"all":     map[string]interface{}{"type": "boolean", "description": "Every directory of the catalog, also those whose mirror was deleted."},
+	}
 	return map[string]interface{}{
 		"/v1/storage-mirror/mirrors": map[string]interface{}{
 			"get": op("listMirrors", "List mirrors", "Managed mirrors (StorageMirror resources) and catalog-only entries of metadata.yaml (`managed: false`).",
@@ -95,7 +100,7 @@ func openapiMirrorPaths() map[string]interface{} {
 		"/v1/storage-mirror/mirrors/{name}": map[string]interface{}{
 			"get":    op("getMirror", "Get a mirror", "Spec, status and catalog entry.", byName, nil),
 			"patch":  writeOp("updateMirror", "Update mutable fields", "manifestRef, manifestFile, syncJobs, branches, lfs, schedule, suspend, syncTimeout. kind, directory, manifestUrl and url are immutable.", byName, jsonBody("Fields to change")),
-			"delete": writeOp("deleteMirror", "Delete a mirror", "Unregisters the mirror and keeps its data. `purge=true&confirm=<name>` deletes the data too.", []interface{}{nameParam, q("purge", "true deletes the mirror directory"), q("confirm", "mirror name, required with purge")}, nil),
+			"delete": writeOp("deleteMirror", "Delete a mirror", "Unregisters the mirror and keeps its data. The directory is then listed in `status.unregisteredDirectories` of the config: `mirror.adoptExisting` does not bring it back, an import does. `purge=true&confirm=<name>` deletes the data too.", []interface{}{nameParam, q("purge", "true deletes the mirror directory"), q("confirm", "mirror name, required with purge")}, nil),
 		},
 		"/v1/storage-mirror/mirrors/{name}/sync": map[string]interface{}{
 			"post": writeOp("syncMirror", "Sync a mirror", "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. The joined run keeps its own options; `detail` then ends with `; not applied: gc, syncTimeout` (the requested options it was not given). Follow `requestId` in the status.", byName, optionsBody("Options of this run (optional)", "syncTimeout", false)),
@@ -117,7 +122,7 @@ func openapiMirrorPaths() map[string]interface{} {
 				[]interface{}{map[string]interface{}{"name": "batchId", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string", "pattern": "^[0-9a-f]{24}$"}}}, nil),
 		},
 		"/v1/storage-mirror/import": map[string]interface{}{
-			"post": writeOp("importMirrors", "Manage catalog-only mirrors", "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{}` or `{\"mirrors\":[...]}`.", nil, jsonBody("")),
+			"post": writeOp("importMirrors", "Manage catalog-only mirrors", "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{\"mirrors\":[\"<directory>\",...]}` or `{\"all\":true}`; both or neither gets 400, and an empty list counts as not given. Returns `{imported:[<mirror name>], skipped:[{directory, name?, reason}], catalogReportedAt}`; `reason` is AlreadyManaged, Deleting (try again), NotInCatalog, NoRepositoryURL or Invalid. 409 `{detail, conflicts:[{crName, directories:[...]}], imported, skipped}` when several directories map to one mirror name: nothing is imported (`imported` is empty), unless the conflict appeared only during the import. Only one directory of a conflict can be managed: import it by name.", nil, importBody),
 		},
 		"/v1/storage-mirror/volume": map[string]interface{}{
 			"get":    op("getMirrorVolume", "Volume state", "Filestore instance, capacity, usage and conditions. `requestedCapacityGb` is the capacity set in Git (`capacityGb` is the same value, for older clients); `actualCapacityGb` is the last capacity the instance was confirmed with: null until it was ready once, and the previous value while a resize runs or is refused. Conditions hold a fixed message per reason; the cause of an error is in the Kubernetes events of the StorageMirrorConfig.", nil, nil),

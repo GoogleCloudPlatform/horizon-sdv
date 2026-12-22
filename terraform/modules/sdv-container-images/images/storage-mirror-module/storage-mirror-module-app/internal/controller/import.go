@@ -16,13 +16,16 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	smv1 "storage-mirror-module/api/v1alpha1"
 	"storage-mirror-module/internal/catalog"
@@ -72,38 +75,157 @@ func MirrorFromEntry(dir string, e catalog.Entry, namespace string) *smv1.Storag
 	return m
 }
 
-// Import creates Retain CRs for catalog entries without one. Empty names imports every entry.
-func Import(ctx context.Context, c client.Client, namespace string, snap *catalog.Snapshot, names []string, source string) ([]string, error) {
+// Reasons of ImportSkip.
+const (
+	SkipAlreadyManaged  = "AlreadyManaged"
+	SkipDeleting        = "Deleting"
+	SkipNotInCatalog    = "NotInCatalog"
+	SkipNoRepositoryURL = "NoRepositoryURL"
+	SkipInvalid         = "Invalid"
+)
+
+// ImportSkip is a selected directory that got no new mirror. Name is the mirror that has the directory.
+type ImportSkip struct {
+	Directory string `json:"directory"`
+	Name      string `json:"name,omitempty"`
+	Reason    string `json:"reason"`
+}
+
+// ImportConflict is a mirror name that several directories map to.
+type ImportConflict struct {
+	CRName      string   `json:"crName"`
+	Directories []string `json:"directories"`
+}
+
+// ImportResult is the outcome of Import. Imported holds mirror names.
+type ImportResult struct {
+	Imported  []string         `json:"imported"`
+	Skipped   []ImportSkip     `json:"skipped"`
+	Conflicts []ImportConflict `json:"conflicts,omitempty"`
+}
+
+// planImport sorts the selected directories (nil selects the whole catalog) into the ones to import, the ones to skip
+// and the ones whose mirror name is taken by another directory.
+func planImport(snap *catalog.Snapshot, mirrors []smv1.StorageMirror, names []string) ([]string, ImportResult) {
+	res := ImportResult{Imported: []string{}, Skipped: []ImportSkip{}}
+	byDir, byName := map[string]*smv1.StorageMirror{}, map[string]string{}
+	for i := range mirrors {
+		byDir[mirrors[i].DirectoryOrName()] = &mirrors[i]
+		byName[mirrors[i].Name] = mirrors[i].DirectoryOrName()
+	}
+	if names == nil {
+		names = snap.Names()
+	}
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
+	var dirs []string
+	claims := map[string][]string{}
+	for _, dir := range names {
+		e, known := snap.Entries[dir]
+		m := byDir[dir]
+		switch {
+		case m != nil && !m.DeletionTimestamp.IsZero():
+			res.Skipped = append(res.Skipped, ImportSkip{Directory: dir, Name: m.Name, Reason: SkipDeleting})
+		case m != nil:
+			res.Skipped = append(res.Skipped, ImportSkip{Directory: dir, Name: m.Name, Reason: SkipAlreadyManaged})
+		case !known:
+			res.Skipped = append(res.Skipped, ImportSkip{Directory: dir, Reason: SkipNotInCatalog})
+		case e["type"] == "git" && e["repository_url"] == "":
+			res.Skipped = append(res.Skipped, ImportSkip{Directory: dir, Reason: SkipNoRepositoryURL})
+		default:
+			dirs = append(dirs, dir)
+			claims[CRName(dir)] = append(claims[CRName(dir)], dir)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(claims)) {
+		claimed := claims[name]
+		if owner, ok := byName[name]; ok {
+			claimed = append([]string{owner}, claimed...)
+		}
+		if len(claimed) > 1 {
+			res.Conflicts = append(res.Conflicts, ImportConflict{CRName: name, Directories: claimed})
+			dirs = slices.DeleteFunc(dirs, func(d string) bool { return CRName(d) == name })
+		}
+	}
+	return dirs, res
+}
+
+// Import creates Retain mirrors for the selected catalog entries (nil selects all) and takes their directories off the
+// unregistered list. With a name conflict it creates nothing; a conflict that appears only while it creates mirrors
+// ends the import, and Imported then lists the mirrors made before.
+func Import(ctx context.Context, live client.Reader, c client.Client, namespace string, snap *catalog.Snapshot, names []string, source string) (ImportResult, error) {
 	var list smv1.StorageMirrorList
-	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-		return nil, err
+	if err := live.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return ImportResult{}, err
 	}
-	managed := map[string]bool{}
-	for _, m := range list.Items {
-		managed[m.DirectoryOrName()] = true
+	dirs, res := planImport(snap, list.Items, names)
+	if len(res.Conflicts) > 0 {
+		return res, nil
 	}
-	want := map[string]bool{}
-	for _, n := range names {
-		want[n] = true
+	return createImported(ctx, live, c, namespace, snap, dirs, source, res)
+}
+
+// Adopt is the import of adoptExisting: every entry that can be imported, except the unregistered directories. A name
+// conflict only leaves out the directories concerned.
+func Adopt(ctx context.Context, live client.Reader, c client.Client, namespace string, snap *catalog.Snapshot) error {
+	var list smv1.StorageMirrorList
+	if err := live.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return err
 	}
+	// Read after the mirrors: a directory is on the list before its mirror is gone, so a delete in between is seen here
+	// or its mirror is in the list above.
+	var cfg smv1.StorageMirrorConfig
+	if err := live.Get(ctx, client.ObjectKey{Namespace: namespace, Name: smv1.ConfigName}, &cfg); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	u, err := readUnregistered(ctx, live, namespace, &cfg)
+	if err != nil {
+		return err
+	}
+	names := slices.DeleteFunc(snap.Names(), func(d string) bool { return slices.Contains(u.dirs, d) })
+	dirs, plan := planImport(snap, list.Items, names)
+	res, err := createImported(ctx, live, c, namespace, snap, dirs, "adoptExisting", plan)
+	for _, conflict := range res.Conflicts {
+		log.FromContext(ctx).Info("directories not adopted: they map to the same mirror name", "name", conflict.CRName, "directories", conflict.Directories)
+	}
+	return err
+}
+
+func createImported(ctx context.Context, live client.Reader, c client.Client, namespace string, snap *catalog.Snapshot, dirs []string, source string, res ImportResult) (ImportResult, error) {
 	var created []string
-	for _, dir := range snap.Names() {
-		if managed[dir] || (len(want) > 0 && !want[dir]) {
-			continue
-		}
-		e := snap.Entries[dir]
-		if e["type"] == "git" && e["repository_url"] == "" {
-			continue
-		}
-		m := MirrorFromEntry(dir, e, namespace)
+	var failed error
+	for _, dir := range dirs {
+		m := MirrorFromEntry(dir, snap.Entries[dir], namespace)
 		m.Annotations["storagemirror.horizon-sdv.io/imported-by"] = source
-		if err := c.Create(ctx, m); err != nil {
-			if apierrors.IsAlreadyExists(err) {
+		err := c.Create(ctx, m)
+		if apierrors.IsAlreadyExists(err) {
+			// Created since the mirrors were listed.
+			var cur smv1.StorageMirror
+			if err = live.Get(ctx, client.ObjectKeyFromObject(m), &cur); err == nil {
+				if cur.DirectoryOrName() != dir {
+					res.Conflicts = append(res.Conflicts, ImportConflict{CRName: m.Name, Directories: []string{cur.DirectoryOrName(), dir}})
+					break
+				}
+				res.Skipped = append(res.Skipped, ImportSkip{Directory: dir, Name: m.Name, Reason: SkipAlreadyManaged})
 				continue
 			}
-			return created, err
 		}
-		created = append(created, m.Name)
+		if apierrors.IsInvalid(err) {
+			log.FromContext(ctx).Info("catalog entry cannot be imported", "directory", dir, "error", err.Error())
+			res.Skipped = append(res.Skipped, ImportSkip{Directory: dir, Reason: SkipInvalid})
+			continue
+		}
+		if err != nil {
+			failed = err
+			break
+		}
+		res.Imported = append(res.Imported, m.Name)
+		created = append(created, dir)
 	}
-	return created, nil
+	if len(created) > 0 {
+		// Not fatal: the mirror reconciler clears the directory of every new mirror too.
+		if err := ClearUnregistered(ctx, live, c, namespace, created...); err != nil {
+			log.FromContext(ctx).Error(err, "unregistered directories not updated", "directories", created)
+		}
+	}
+	return res, failed
 }

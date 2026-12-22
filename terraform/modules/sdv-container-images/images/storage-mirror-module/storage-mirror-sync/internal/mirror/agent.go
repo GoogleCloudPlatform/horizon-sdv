@@ -23,7 +23,6 @@ import (
 	"log"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -41,6 +40,16 @@ import (
 // ManagedBy marks catalog entries written by the module.
 const ManagedBy = "storage-mirror-module"
 
+// lastRunKey is the catalog key with the id of the run that wrote the entry last. Argo releases the mutex of a mirror as
+// soon as a run is stopped, so the next run can start while the stopped one still ends.
+const lastRunKey = "last_run_id"
+
+// A stopped run has terminationGracePeriodSeconds (120 s, chart value) from the signal to SIGKILL: up to 41 s for the
+// child processes (runner.Options.Grace, the KILL after it and the end of the output), then cancelLockWait, then reportTime.
+var cancelLockWait = 45 * time.Second
+
+const reportTime = 30 * time.Second
+
 // gitLockErr is the git lock error utils.sh retries after removing stale locks.
 var gitLockErr = regexp.MustCompile(`cannot lock ref '[^']*': .*File exists|Unable to create '[^']*\.lock': File exists`)
 
@@ -56,6 +65,10 @@ type Agent struct {
 	Sleep   func(time.Duration)
 	Now     func() time.Time
 	Out     io.Writer
+	// before is the run id of the catalog entry when this run started.
+	before string
+	// active is the open lock file that shows other runs that this one is active on the mirror (lockRun).
+	active *os.File
 	// env is added to every git and repo command (credentials, prompts off).
 	env []string
 }
@@ -67,12 +80,17 @@ func (a *Agent) now() time.Time {
 	return time.Now()
 }
 
-func (a *Agent) sleep(d time.Duration) {
+// sleep waits for d, or until ctx is done.
+func (a *Agent) sleep(ctx context.Context, d time.Duration) error {
 	if a.Sleep != nil {
 		a.Sleep(d)
-		return
+		return ctx.Err()
 	}
-	time.Sleep(d)
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+	return ctx.Err()
 }
 
 func (a *Agent) out() io.Writer {
@@ -95,14 +113,7 @@ func (a *Agent) run(ctx context.Context, opts runner.Options, name string, args 
 
 // gitQuiet runs a git plumbing command and returns its stdout (not logged: ref lists can be huge).
 func (a *Agent) gitQuiet(ctx context.Context, dir string, stdin string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = runner.ChildEnv(append(a.env, "GIT_TERMINAL_PROMPT=0")...)
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
-	b, err := cmd.Output()
-	return string(b), err
+	return runner.Output(ctx, runner.Options{Dir: dir, Env: append([]string{"GIT_TERMINAL_PROMPT=0"}, a.env...)}, stdin, "git", args...)
 }
 
 func (a *Agent) logf(format string, args ...interface{}) {
@@ -129,6 +140,7 @@ func (a *Agent) syncFlow(ctx context.Context, create bool) (err error) {
 		return err
 	}
 	entry := doc.Entry(c.Directory)
+	a.before = entry[lastRunKey]
 	if create && entry != nil {
 		a.logf("catalog entry %s exists; create continues as sync", c.Directory)
 	}
@@ -146,16 +158,17 @@ func (a *Agent) syncFlow(ctx context.Context, create bool) (err error) {
 		defer stop()
 		go a.Rep.Loop(loopCtx, a.Tracker, 5*time.Second)
 	}
-	defer func() { a.finish(context.WithoutCancel(ctx), err) }()
+	defer a.lockRun(ctx)()
+	defer func() { a.finish(ctx, err) }()
 
 	if err := a.setupCredentials(); err != nil {
 		return err
 	}
-	if _, err := cat.Update(func(d *catalog.Doc) error {
+	if _, err := cat.Update(ctx, func(d *catalog.Doc) error {
 		if !d.Has(c.Directory) {
 			d.Set(c.Directory, insertFields(c, a.createdBy())...)
 		}
-		d.Set(c.Directory, "managed_by", ManagedBy, "lfs", c.LFS)
+		d.Set(c.Directory, "managed_by", ManagedBy, "lfs", c.LFS, lastRunKey, c.RunID)
 		return nil
 	}); err != nil {
 		return err
@@ -173,7 +186,7 @@ func (a *Agent) syncFlow(ctx context.Context, create bool) (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err := cat.Update(func(d *catalog.Doc) error {
+	if _, err := cat.Update(ctx, func(d *catalog.Doc) error {
 		if c.Kind == "repo" {
 			d.Set(c.Directory, "manifest_ref", c.ManifestRef, "manifest_file", c.ManifestFile, "repo_sync_jobs", strconv.Itoa(c.SyncJobs))
 		} else {
@@ -196,7 +209,7 @@ func (a *Agent) syncFlow(ctx context.Context, create bool) (err error) {
 		return err
 	}
 	now := a.now().UTC()
-	_, err = cat.Update(func(d *catalog.Doc) error {
+	_, err = cat.Update(ctx, func(d *catalog.Doc) error {
 		d.Set(c.Directory,
 			"status", "ready",
 			"last_successful_sync_time", now.Format(catalog.JenkinsTimeLayout),
@@ -237,46 +250,73 @@ func immutableMatches(c *Config, e map[string]string) error {
 	return nil
 }
 
+// finish writes the outcome of a sync. ctx is the context of the run: when it is done, the run was cancelled, whatever
+// error the stopped step returned (git reports only "signal: killed").
 func (a *Agent) finish(ctx context.Context, err error) {
 	c := a.Cfg
+	cancelled := err != nil && ctx.Err() != nil
+	ctx = context.WithoutCancel(ctx)
 	state := progress.StateSucceeded
 	msg := ""
 	switch {
-	case errors.Is(err, context.Canceled):
+	case cancelled:
 		state, msg = progress.StateCancelled, "cancelled"
 	case err != nil:
 		state, msg = progress.StateFailed, err.Error()
 	}
 	if err != nil {
-		if _, uerr := c.Catalog().Update(func(d *catalog.Doc) error {
-			if d.Has(c.Directory) {
+		lockCtx, stop := ctx, func() {}
+		if cancelled {
+			lockCtx, stop = context.WithTimeout(ctx, cancelLockWait)
+		}
+		if _, uerr := c.Catalog().Update(lockCtx, func(d *catalog.Doc) error {
+			if d.Has(c.Directory) && a.owns(d) {
 				d.Set(c.Directory, "status", "error")
 			}
 			return nil
 		}); uerr != nil {
 			log.Printf("catalog status: %v", uerr)
 		}
+		stop()
 	}
 	if a.Tracker != nil {
 		a.Tracker.Update(func(p *progress.Progress) { p.State, p.Message = state, runner.Mask(msg) })
 	}
-	a.reportCatalog(ctx)
+	reportCtx, stop := context.WithTimeout(ctx, reportTime)
+	defer stop()
+	a.reportCatalog(reportCtx)
 	if a.Rep != nil && a.Tracker != nil {
-		a.Rep.Publish(ctx, a.Tracker.Snapshot(), true)
+		a.Rep.Publish(reportCtx, a.Tracker.Snapshot(), true)
 	}
+	if cancelled {
+		// Last, because it walks the whole mirror: the next run repeats it if this one is killed here.
+		a.removeLocks()
+	}
+}
+
+// owns reports whether no other run has taken over the catalog entry since this one started.
+func (a *Agent) owns(d *catalog.Doc) bool {
+	id := d.Get(a.Cfg.Directory, lastRunKey)
+	return id == a.Cfg.RunID || id == a.before
+}
+
+func (a *Agent) ownsEntry() bool {
+	d, _, err := a.Cfg.Catalog().Read()
+	return err == nil && a.owns(d)
 }
 
 func (a *Agent) reportCatalog(ctx context.Context) {
 	if a.Rep == nil {
 		return
 	}
-	_, b, err := a.Cfg.Catalog().Read()
-	if err != nil {
-		log.Printf("catalog read: %v", err)
-		return
-	}
-	usage, _ := report.StatFS(a.Cfg.MountPath)
-	a.Rep.Catalog(ctx, b, usage)
+	a.Rep.Catalog(ctx, func() ([]byte, report.Usage, error) {
+		_, b, err := a.Cfg.Catalog().Read()
+		if err != nil {
+			return nil, report.Usage{}, fmt.Errorf("catalog read: %w", err)
+		}
+		usage, _ := report.StatFS(a.Cfg.MountPath)
+		return b, usage, nil
+	})
 }
 
 func (a *Agent) setupCredentials() error {
@@ -286,7 +326,10 @@ func (a *Agent) setupCredentials() error {
 	if a.Cfg.Kind == "repo" || a.Cfg.allowLocalURLs {
 		allow = "https:file"
 	}
-	a.env = append(a.env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+allow)
+	a.env = append(a.env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+allow,
+		// The automatic gc of git fetch and gc --auto would go to the background in a session of its own: out of reach
+		// of a cancel, and killed with the pod.
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=gc.autoDetach", "GIT_CONFIG_VALUE_0=false")
 	dir := a.Cfg.GitCredentialsDir
 	if dir == "" || a.Cfg.Kind != "git" {
 		return nil
@@ -430,7 +473,7 @@ func (a *Agent) fetchWithRetries(ctx context.Context) error {
 	for attempt := 1; attempt <= c.MaxAttempts; attempt++ {
 		a.Tracker.SetPhase(progress.PhaseFetch)
 		a.Tracker.Update(func(p *progress.Progress) { p.Attempt = int32(attempt) })
-		if _, err := c.Catalog().Update(func(d *catalog.Doc) error {
+		if _, err := c.Catalog().Update(ctx, func(d *catalog.Doc) error {
 			d.Set(c.Directory, "status", "syncing", "last_sync_attempt_time_rfc3339", a.now().UTC().Format(time.RFC3339))
 			return nil
 		}); err != nil {
@@ -450,8 +493,8 @@ func (a *Agent) fetchWithRetries(ctx context.Context) error {
 			return nil
 		}
 		lastErr = err
-		if errors.Is(err, context.Canceled) {
-			a.removeLocks()
+		if ctx.Err() != nil {
+			// finish removes the lock files, after the catalog status is written.
 			return err
 		}
 		if errors.Is(err, runner.ErrTimeout) {
@@ -474,13 +517,15 @@ func (a *Agent) fetchWithRetries(ctx context.Context) error {
 				jobs = 1
 			}
 			a.logf("reducing parallel sync jobs to %d", jobs)
-			_, _ = c.Catalog().Update(func(d *catalog.Doc) error {
+			_, _ = c.Catalog().Update(ctx, func(d *catalog.Doc) error {
 				d.Set(c.Directory, "repo_sync_jobs", strconv.Itoa(jobs))
 				return nil
 			})
 		}
 		a.logf("waiting %s before the next attempt", c.RetryDelay)
-		a.sleep(c.RetryDelay)
+		if err := a.sleep(ctx, c.RetryDelay); err != nil {
+			return err
+		}
 	}
 	return fmt.Errorf("fetch failed after %d attempts: %w", c.MaxAttempts, lastErr)
 }
@@ -489,6 +534,9 @@ func (a *Agent) fetchWithRetries(ctx context.Context) error {
 func (a *Agent) removeLocks() {
 	_ = filepath.WalkDir(a.Cfg.Path(), func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".lock") {
+			if !a.ownsEntry() {
+				return filepath.SkipAll
+			}
 			if os.Remove(p) == nil {
 				a.logf("removed %s", p)
 			}
@@ -621,6 +669,7 @@ func (a *Agent) gc(ctx context.Context) error {
 		return nil
 	}
 	return a.forProjects(ctx, progress.PhaseGC, func(ctx context.Context, p string) error {
+		a.removeStaleGCLock(ctx, p)
 		_, err := a.gitQuiet(ctx, p, "", args...)
 		return err
 	})
@@ -672,7 +721,8 @@ func (a *Agent) Delete(ctx context.Context) (err error) {
 		}
 	}
 	_ = os.Remove(filepath.Join(c.Root(), ".storage-mirror", "progress", c.Directory+".json"))
-	_, err = c.Catalog().Update(func(d *catalog.Doc) error {
+	// The data is gone: a stopped delete still removes the entry.
+	_, err = c.Catalog().Update(context.WithoutCancel(ctx), func(d *catalog.Doc) error {
 		d.Delete(c.Directory)
 		return nil
 	})
@@ -698,7 +748,7 @@ func (a *Agent) InitVolume(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Join(c.Root(), ".storage-mirror", "progress"), 0o2775); err != nil {
 		return err
 	}
-	if _, err := c.Catalog().Update(func(*catalog.Doc) error { return nil }); err != nil {
+	if _, err := c.Catalog().Update(ctx, func(*catalog.Doc) error { return nil }); err != nil {
 		return err
 	}
 	a.logf("catalog %s ready", c.Catalog().Path())

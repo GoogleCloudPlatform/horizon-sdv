@@ -81,6 +81,8 @@ func TestRunOptionFlags(t *testing.T) {
 		"sync --all --gc Auto":          `POST /v1/storage-mirror/syncs {"all":true,"gc":"Auto"}`,
 		"sync --all --kind repo":        `POST /v1/storage-mirror/syncs {"all":true,"kinds":["repo"]}`,
 		"sync --all --kind repo,git":    `POST /v1/storage-mirror/syncs {"all":true,"kinds":["repo","git"]}`,
+		"import a B_c":                  `POST /v1/storage-mirror/import {"mirrors":["a","B_c"]}`,
+		"import --all":                  `POST /v1/storage-mirror/import {"all":true}`,
 		"batch b1":                      `GET /v1/storage-mirror/syncs/b1`,
 		"create k --kind git --url https://e.com/k.git --sync-timeout 8h --gc Aggressive --timeout 6h": create +
 			`{"firstRunSyncTimeout":"6h","gc":"Aggressive","git":{"url":"https://e.com/k.git"},"kind":"git","name":"k","syncTimeout":"8h"}`,
@@ -99,6 +101,14 @@ func TestRunOptionFlags(t *testing.T) {
 func TestSyncKindNeedsAll(t *testing.T) {
 	if got, _, err := runMirrorWith(t, `{}`, "sync", "a", "--kind", "repo"); err == nil || len(got) != 0 {
 		t.Fatalf("error %v, requests %q", err, got)
+	}
+}
+
+func TestImportNeedsSelection(t *testing.T) {
+	for _, args := range [][]string{{"import"}, {"import", "a", "--all"}} {
+		if got, _, err := runMirrorWith(t, `{}`, args...); err == nil || len(got) != 0 {
+			t.Errorf("%v: error %v, requests %q", args, err, got)
+		}
 	}
 }
 

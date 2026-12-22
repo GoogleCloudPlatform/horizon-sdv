@@ -314,6 +314,10 @@ type StorageMirrorConfigStatus struct {
 	VolumeInitRequestID string `json:"volumeInitRequestId,omitempty"`
 	// +optional
 	VolumeInitRequestedAt *metav1.Time `json:"volumeInitRequestedAt,omitempty"`
+	// UnregisteredDirectories were deleted as mirrors without purge. adoptExisting skips them; an import or a new mirror
+	// with the directory removes the entry.
+	// +optional
+	UnregisteredDirectories []string `json:"unregisteredDirectories,omitempty"`
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }

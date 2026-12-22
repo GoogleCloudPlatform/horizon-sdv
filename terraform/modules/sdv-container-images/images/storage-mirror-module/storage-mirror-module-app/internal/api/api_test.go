@@ -52,7 +52,7 @@ func newServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 		Volume:   smv1.VolumeSpec{CapacityGb: 2048},
 		Defaults: smv1.MirrorDefaults{Repo: smv1.RepoDefaults{ManifestURL: "https://android.googlesource.com/platform/manifest"}},
 	}}
-	c := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, cfg)...).WithStatusSubresource(&smv1.StorageMirror{}).Build()
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, cfg)...).WithStatusSubresource(&smv1.StorageMirror{}, &smv1.StorageMirrorConfig{}).Build()
 	tokens := []APIToken{{Caller: CallerHorizonAPI, Token: "hapi"}, {Caller: CallerAgent, Token: "agent"}}
 	return &Server{Client: c, Namespace: "horizon", WorkflowNamespace: "workflows", Tokens: tokens, Progress: state.NewStore(),
 		Now: func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }}, c
@@ -241,7 +241,7 @@ func TestCatalogReportAndUnmanagedList(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"managed":false`) || !strings.Contains(rec.Body.String(), `"name":"old"`) {
 		t.Fatalf("unmanaged entry missing: %s", rec.Body)
 	}
-	if rec := do(t, s, "POST", "/api/v1/import", "hapi", `{}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"old"`) {
+	if rec := do(t, s, "POST", "/api/v1/import", "hapi", `{"all":true}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"old"`) {
 		t.Fatalf("import: %d %s", rec.Code, rec.Body)
 	}
 }

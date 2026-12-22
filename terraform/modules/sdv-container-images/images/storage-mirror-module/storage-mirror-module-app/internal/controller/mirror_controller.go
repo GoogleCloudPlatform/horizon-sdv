@@ -195,6 +195,10 @@ func (r *MirrorReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return r.reconcileDelete(ctx, &m, &cfg, runs)
 	}
 	if !controllerutil.ContainsFinalizer(&m, smv1.Finalizer) {
+		// A new mirror, from any source, manages its directory again.
+		if err := ClearUnregistered(ctx, r.live(), r.Client, r.Namespace, m.DirectoryOrName()); err != nil {
+			return ctrl.Result{}, err
+		}
 		controllerutil.AddFinalizer(&m, smv1.Finalizer)
 		if err := r.Update(ctx, &m); err != nil {
 			return ctrl.Result{}, err
@@ -237,6 +241,10 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 		return ctrl.Result{}, nil
 	}
 	if m.Spec.DeletionPolicy != smv1.DeletionPolicyDelete {
+		// Also for deletes with kubectl or from Git, which do not pass the API.
+		if err := MarkUnregistered(ctx, r.live(), r.Client, r.Namespace, m.DirectoryOrName()); err != nil {
+			return ctrl.Result{}, err
+		}
 		controllerutil.RemoveFinalizer(m, smv1.Finalizer)
 		return ctrl.Result{}, r.Update(ctx, m)
 	}
@@ -252,6 +260,9 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 	run := deleteRun(runs, id)
 	switch {
 	case run != nil && run.Succeeded():
+		if err := ClearUnregistered(ctx, r.live(), r.Client, r.Namespace, m.DirectoryOrName()); err != nil {
+			return ctrl.Result{}, err
+		}
 		controllerutil.RemoveFinalizer(m, smv1.Finalizer)
 		return ctrl.Result{}, r.Update(ctx, m)
 	case run != nil && !run.Active():

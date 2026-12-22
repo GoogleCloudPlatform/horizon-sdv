@@ -454,9 +454,9 @@ func TestImportCreatesRetainCRs(t *testing.T) {
 	m := mirror()
 	m.Name, m.Spec.Directory = "managed", "managed"
 	c := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(m).Build()
-	created, err := Import(context.Background(), c, "horizon", snap, nil, "test")
-	if err != nil || len(created) != 1 || created[0] != "my-mirror" {
-		t.Fatalf("import %v %v", created, err)
+	res, err := Import(context.Background(), c, c, "horizon", snap, nil, "test")
+	if err != nil || len(res.Imported) != 1 || res.Imported[0] != "my-mirror" {
+		t.Fatalf("import %+v %v", res, err)
 	}
 	var got smv1.StorageMirror
 	_ = c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: "my-mirror"}, &got)

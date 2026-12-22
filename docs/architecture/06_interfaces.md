@@ -53,7 +53,7 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `GET /v1/storage-mirror/mirrors/{name}/runs` | viewer | List runs for a mirror. |
 | `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`, optionally with `kinds`), optionally with `gc` and `syncTimeout` for these runs. Returns a `batchId` and the `requestId` of each mirror. |
 | `GET /v1/storage-mirror/syncs/{batchId}` | viewer | State of such a batch: `running`, `succeeded` or `failed`, with counts and the result of each mirror. `404` when the batch is unknown or expired. |
-| `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. |
+| `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. Body `{"mirrors":["<directory>",...]}` or `{"all":true}`; both or neither gets `400`, and an empty list counts as not given. `409` with `conflicts` when several directories lead to the same mirror name. |
 | `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, requested and actual capacity, usage and conditions. |
 | `DELETE /v1/storage-mirror/volume` | admin | Destroy the volume and all mirror data. Requires `mirror.volume.allowDestroy=true` in Git and `confirm=<instance>`. |
 | `POST /v1/storage-mirror/volume/recreate` | admin | Create a new, empty volume after a destroy. Requires `confirm=<instance>`. `409` while the volume is not destroyed, while the old volume is still being removed, or while mirrors exist. |

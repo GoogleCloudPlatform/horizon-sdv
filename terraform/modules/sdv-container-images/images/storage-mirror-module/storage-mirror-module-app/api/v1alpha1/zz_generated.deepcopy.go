@@ -450,6 +450,11 @@ func (in *StorageMirrorConfigStatus) DeepCopyInto(out *StorageMirrorConfigStatus
 		in, out := &in.VolumeInitRequestedAt, &out.VolumeInitRequestedAt
 		*out = (*in).DeepCopy()
 	}
+	if in.UnregisteredDirectories != nil {
+		in, out := &in.UnregisteredDirectories, &out.UnregisteredDirectories
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
 		*out = make([]v1.Condition, len(*in))

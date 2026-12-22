@@ -424,6 +424,16 @@ agent_progress() {
     "https://${API_HOST}:18443/internal/v1/runs/${run}/progress"
 }
 
+# agent_catalog ENTRY...: report a catalog of repo mirrors with these directories, as mirror-agent does.
+agent_catalog() {
+  local tok
+  tok="$(k -n workflows get secret storage-mirror-module-api-token -o jsonpath='{.data.storage-mirror-agent}' | base64 -d)"
+  curl -sS -o /dev/null -w '%{http_code}' --cacert "${WORK_DIR}/ca.crt" -H "Authorization: Bearer ${tok}" \
+    --resolve "${API_HOST}:18443:127.0.0.1" -X POST \
+    -d "$(jq -nc '{metadataYaml: ({"horizon-mirrors": ($ARGS.positional | map({(.): {name: ., type: "repo", manifest_url: "https://example.com/manifest", status: "ready"}}) | add)} | tojson), usage: {}}' --args "$@")" \
+    "https://${API_HOST}:18443/internal/v1/catalog"
+}
+
 events_with() { [[ -f "${EVENTS}" ]] && grep -c -- "$1" "${EVENTS}" || echo 0; }
 event_for() { grep -- "\"requestId\":\"$1\"" "${EVENTS}" | tail -1; }
 has_event_for() { [[ -n "$(event_for "$1")" ]]; }
@@ -674,6 +684,65 @@ sc_sim_batch() {
   done
 }
 
+adopt_existing() { k patch storagemirrorconfig default -n horizon --type merge -p "{\"spec\":{\"adoptExisting\":$1}}" >/dev/null; }
+has_finalizer() { cr_json "$1" 2>/dev/null | jq -e '.metadata.finalizers | length > 0' >/dev/null; }
+# unregistered DIRECTORY: true when the directory is in status.unregisteredDirectories.
+unregistered() { api GET /config | jq -e --arg d "$1" '.status.unregisteredDirectories // [] | index($d) != null' >/dev/null; }
+import_status() { api POST /import "$1" >/dev/null; status_code; }
+
+recreate_config() {
+  local cfg
+  cfg="$(k -n horizon get storagemirrorconfig default -o json | jq '{apiVersion, kind, spec, metadata: {name: .metadata.name, namespace: .metadata.namespace, labels: .metadata.labels}}')"
+  k -n horizon delete storagemirrorconfig default >/dev/null
+  k create -f - <<<"${cfg}" >/dev/null
+}
+
+sc_sim_import() {
+  local res
+  check "sim: catalog report accepted (204)" test "$(agent_catalog Sim_Keep sim-git-owned)" = 204
+  adopt_existing true
+  TIMEOUT=30 POLL=1 wait_for has_finalizer sim-keep
+  TIMEOUT=30 POLL=1 wait_for has_finalizer sim-git-owned
+  check "sim: adoptExisting takes the catalog entries over" test $? -eq 0
+  api DELETE /mirrors/sim-keep >/dev/null
+  k -n horizon delete storagemirror sim-git-owned --wait=false >/dev/null
+  TIMEOUT=30 POLL=1 wait_for cr_absent sim-keep
+  TIMEOUT=30 POLL=1 wait_for cr_absent sim-git-owned
+  check "sim: a delete without purge lists the directory as unregistered" unregistered Sim_Keep
+  check "sim: ... also a delete with kubectl" unregistered sim-git-owned
+  # The report wakes the config controller; sim-marker shows that adoption ran after the deletes.
+  agent_catalog Sim_Keep sim-git-owned sim-marker >/dev/null
+  TIMEOUT=30 POLL=1 wait_for has_finalizer sim-marker
+  check "sim: adoptExisting runs again after the deletes" test $? -eq 0
+  sleep 2
+  check "sim: ... and does not bring the deleted mirrors back" eval "cr_absent sim-keep && cr_absent sim-git-owned && unregistered Sim_Keep && unregistered sim-git-owned"
+  recreate_config
+  TIMEOUT=30 POLL=1 wait_for unregistered Sim_Keep
+  agent_catalog Sim_Keep sim-git-owned sim-marker sim-again >/dev/null
+  TIMEOUT=30 POLL=1 wait_for has_finalizer sim-again
+  sleep 2
+  check "sim: ... also when the config is deleted and created again, as by a module disable and enable" eval "! cr_absent sim-again && cr_absent sim-keep && cr_absent sim-git-owned && unregistered Sim_Keep && unregistered sim-git-owned"
+  adopt_existing false
+  res="$(api POST /import '{"mirrors":["Sim_Keep","sim-marker","sim-unknown"]}')"
+  check "sim: import of an unregistered directory gets HTTP 200" test "$(status_code)" = 200
+  check "sim: ... and lists what was imported and skipped" jq -e '.imported == ["sim-keep"] and .skipped == [{"directory":"sim-marker","name":"sim-marker","reason":"AlreadyManaged"},{"directory":"sim-unknown","reason":"NotInCatalog"}]' <<<"${res}"
+  check "sim: ... and takes it off the list" eval "! cr_absent sim-keep && ! unregistered Sim_Keep && unregistered sim-git-owned"
+
+  check "sim: import without a selection gets HTTP 400" test "$(import_status '')/$(import_status '{}')/$(import_status '{"mirrors":[]}')" = 400/400/400
+  agent_catalog Sim_Keep sim_keep Sim_Dup sim-dup sim-new >/dev/null
+  res="$(api POST /import '{"all":true}')"
+  check "sim: import with name conflicts gets HTTP 409" test "$(status_code)" = 409
+  check "sim: ... naming the directories, also of an existing mirror" jq -e '.imported == [] and .conflicts == [{"crName":"sim-dup","directories":["Sim_Dup","sim-dup"]},{"crName":"sim-keep","directories":["Sim_Keep","sim_keep"]}]' <<<"${res}"
+  check "sim: ... and imports nothing" eval "cr_absent sim-new && cr_absent sim-dup"
+  check "sim: import of everything together with a list gets HTTP 400" test "$(import_status '{"all":true,"mirrors":["sim-new"]}')" = 400
+  check "sim: ... an empty list counts as not given" test "$(import_status '{"all":true,"mirrors":[]}')" = 409
+  check "sim: import of directories without a conflict works" test "$(import_status '{"mirrors":["sim-new","Sim_Dup"]}')/$(cr_json sim-dup | jq -r .spec.directory)" = 200/Sim_Dup
+  for res in sim-keep sim-marker sim-again sim-new sim-dup; do
+    api DELETE "/mirrors/${res}" >/dev/null
+    TIMEOUT=30 POLL=1 wait_for cr_absent "${res}"
+  done
+}
+
 # condition_of PATH TYPE prints "status/reason: message" of a condition in an API answer.
 condition_of() { api GET "$1" | jq -r --arg t "$2" '(.conditions // .status.conditions)[] | select(.type == $t) | "\(.status)/\(.reason): \(.message)"'; }
 condition_is() { [[ "$(condition_of /volume "$1")" == "$2"* ]]; }
@@ -719,6 +788,7 @@ sc_sim_recreate() {
   check "sim: the recreated volume is Ready with new claims and PVs" test $?/"$(volume_objects)" = 0/6
   TIMEOUT=60 POLL=1 wait_for eval "(( \$(events_with storage-mirror-volume-init) > ${inits} ))"
   sleep 3
+  check "sim: the recreated volume has no unregistered directories" test "$(api GET /config | jq '.status.unregisteredDirectories // [] | length')" = 0
   check "sim: volume-init dispatched once more" test "$(events_with storage-mirror-volume-init)" = "$((inits + 1))"
   k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"volume":{"allowDestroy":false}}}' >/dev/null
 }
@@ -732,6 +802,7 @@ run_apiserver_scenarios() {
   sc_sim_requests
   sc_sim_options
   sc_sim_batch
+  sc_sim_import
   sc_sim_recreate
   skip "NFS, git, repo, git-lfs, Argo runtime (labelsFrom, semaphores, mutexes) and flock need the kind run"
 }
