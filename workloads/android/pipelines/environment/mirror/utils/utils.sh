@@ -556,8 +556,12 @@ sync_mirror() {
   local monitor_mode_was_on=0
   local state
 
-  # Ensure parallel sync jobs are at least 1, and not more than nproc value
+  # Ensure parallel sync jobs are a plain integer, at least 1, and not more than nproc.
+  # Reject non-digits before any (( )) so a crafted value cannot be evaluated as code.
   local jobs=$repo_sync_jobs
+  if [[ ! "$jobs" =~ ^[0-9]+$ ]]; then
+    log_error "repo_sync_jobs must be a positive integer (digits only). Got: '${jobs}'."
+  fi
   local max_jobs
   max_jobs=$(nproc)
   if (( jobs < 1 )); then
