@@ -24,37 +24,43 @@ export interface Loaded<T> {
   error: string | null;
 }
 
-/** Stores the outcome of one call on its own, so a failed or slow call does not hold back the other one. */
-async function settle<T>(
-  request: Promise<T>,
-  signal: AbortSignal,
-  set: (update: (prev: Loaded<T>) => Loaded<T>) => void
-): Promise<void> {
-  try {
-    const data = await request;
-    if (!signal.aborted) {
-      set(() => ({ data, error: null }));
-    }
-  } catch (e: unknown) {
-    if (!signal.aborted) {
-      const error = e instanceof Error ? e.message : 'load failed';
-      set((prev) => ({ ...prev, error }));
-    }
-  }
+export interface Polled<T> extends Loaded<T> {
+  /** Loads only this data now. See useVisiblePolling. */
+  refresh: () => Promise<void>;
+  refreshing: boolean;
 }
 
-/** Mirrors and volume for the Mirrors tab, refreshed every 15 s while the browser tab is visible. */
-export function useMirrorsData() {
-  const [mirrors, setMirrors] = useState<Loaded<MirrorList>>({ data: null, error: null });
-  const [volume, setVolume] = useState<Loaded<MirrorVolume>>({ data: null, error: null });
+/** Loads and polls one kind of data. `request` must be stable. */
+function usePolled<T>(request: (signal: AbortSignal) => Promise<T>): Polled<T> {
+  const [loaded, setLoaded] = useState<Loaded<T>>({ data: null, error: null });
 
-  const load = useCallback(async (signal: AbortSignal) => {
-    await Promise.all([
-      settle(listMirrors(signal), signal, setMirrors),
-      settle(getMirrorVolume(signal), signal, setVolume),
-    ]);
-  }, []);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const data = await request(signal);
+        if (!signal.aborted) {
+          setLoaded({ data, error: null });
+        }
+      } catch (e: unknown) {
+        if (!signal.aborted) {
+          const error = e instanceof Error ? e.message : 'load failed';
+          setLoaded((prev) => ({ ...prev, error }));
+        }
+      }
+    },
+    [request]
+  );
 
-  const { refresh, refreshing } = useVisiblePolling(load, MIRRORS_POLL_MS);
-  return { mirrors, volume, refresh, refreshing };
+  return { ...loaded, ...useVisiblePolling(load, MIRRORS_POLL_MS) };
+}
+
+/**
+ * Mirrors and volume for the Mirrors tab. Each is polled on its own every 15 s while the browser tab is visible, so a
+ * failed or slow call does not hold back the other one.
+ */
+export function useMirrorsData(): {
+  mirrors: Polled<MirrorList>;
+  volume: Polled<MirrorVolume>;
+} {
+  return { mirrors: usePolled(listMirrors), volume: usePolled(getMirrorVolume) };
 }

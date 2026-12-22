@@ -50,10 +50,19 @@ import { useMirrorsData, type Loaded } from './useMirrorsData';
 
 /** Mirrors tab of the storage-mirror module page. */
 export function MirrorsTab() {
-  const { mirrors, volume, refresh, refreshing } = useMirrorsData();
+  const { mirrors, volume } = useMirrorsData();
   const [kind, setKind] = useState(FILTER_ALL);
   const [phase, setPhase] = useState(FILTER_ALL);
   const items = mirrors.data?.items ?? [];
+  // The button follows the list only: a volume call that hangs must not block it.
+  const { refreshing } = mirrors;
+
+  const refresh = () => {
+    if (!refreshing) {
+      void mirrors.refresh();
+      void volume.refresh();
+    }
+  };
 
   return (
     <Stack spacing={2}>
@@ -83,9 +92,10 @@ export function MirrorsTab() {
         <Button
           variant="outlined"
           startIcon={<RefreshIcon />}
-          disabled={refreshing}
-          onClick={() => void refresh()}
-          sx={{ ml: 'auto' }}
+          // Not `disabled`: that would take the keyboard focus away.
+          aria-disabled={refreshing}
+          onClick={refresh}
+          sx={{ ml: 'auto', '&[aria-disabled="true"]': { opacity: 0.6, cursor: 'default' } }}
         >
           {refreshing ? 'Refreshing…' : 'Refresh'}
         </Button>
@@ -199,7 +209,7 @@ function MirrorRow({ mirror }: { mirror: Mirror }) {
   const phase = managed ? status?.phase : mirror.catalog?.status;
   return (
     <TableRow hover>
-      <TableCell>
+      <TableCell sx={{ minWidth: 200 }}>
         <Typography fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>
           {mirror.name}
         </Typography>

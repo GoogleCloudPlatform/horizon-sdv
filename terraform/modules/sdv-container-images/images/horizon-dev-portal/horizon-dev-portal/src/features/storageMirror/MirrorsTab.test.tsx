@@ -148,6 +148,16 @@ describe('MirrorsTab', () => {
       expect(unmanaged).toHaveTextContent('kernelRepoNoerrorNever');
     });
 
+    it('keeps the row of a mirror when an unmanaged directory with its name goes away', async () => {
+      const mirror = managedMirror('kernel', { directory: 'Kernel_Dir' });
+      answers[LIST] = json(mirrorList(unmanagedMirror('kernel'), mirror));
+      await renderTab();
+      const mirrorRow = screen.getByText('Directory: Kernel_Dir').closest('tr');
+      answers[LIST] = json(mirrorList(mirror));
+      await advance(POLL_MS);
+      expect(row('kernel')).toBe(mirrorRow);
+    });
+
     it('says when there are no mirrors', async () => {
       answers[LIST] = json(mirrorList());
       await renderTab();
@@ -256,17 +266,66 @@ describe('MirrorsTab', () => {
       show('hidden');
       show('visible');
       expect(calls(LIST)).toBe(1);
-      expect(calls(VOLUME)).toBe(1);
 
       // A refresh by the user waits for the running request and then loads again.
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       await advance(0);
       expect(calls(LIST)).toBe(1);
-      expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
       slow.send();
       await advance(0);
       expect(calls(LIST)).toBe(2);
-      expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    });
+
+    it('keeps the focus on the button and ignores it while it runs', async () => {
+      await renderTab();
+      const slow = held(json(mirrorList(managedMirror('aosp'))));
+      answers[LIST] = slow.answer;
+      const button = screen.getByRole('button', { name: 'Refresh' });
+      button.focus();
+      fireEvent.click(button);
+      await advance(0);
+      expect(button).toHaveTextContent('Refreshing…');
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveFocus();
+      fireEvent.click(button);
+      slow.send();
+      await advance(0);
+      expect(calls(LIST)).toBe(2);
+      expect(button).toHaveTextContent(/^Refresh$/);
+      expect(button).toHaveAttribute('aria-disabled', 'false');
+      expect(button).toHaveFocus();
+    });
+
+    it.each([
+      ['list', 'volume', LIST, VOLUME],
+      ['volume', 'list', VOLUME, LIST],
+    ])('polls and refreshes the %s while the %s call hangs', async (_, _other, path, hanging) => {
+      const slow = held(answers[hanging]);
+      answers[hanging] = slow.answer;
+      await renderTab();
+      await advance(POLL_MS);
+      expect(calls(path)).toBe(2);
+      await advance(POLL_MS);
+      expect(calls(path)).toBe(3);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await advance(0);
+      expect(calls(path)).toBe(4);
+      expect(calls(hanging)).toBe(1);
+      slow.send();
+      await advance(0);
+      expect(calls(hanging)).toBe(2);
+      expect(calls(path)).toBe(4);
+    });
+
+    it('is ready for the next refresh when only the volume call hangs', async () => {
+      await renderTab();
+      answers[VOLUME] = held(json(mirrorVolume())).answer;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await advance(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await advance(0);
+      expect(calls(LIST)).toBe(3);
+      expect(calls(VOLUME)).toBe(2);
     });
 
     it('loads at once with the button and starts the 15 s again', async () => {
