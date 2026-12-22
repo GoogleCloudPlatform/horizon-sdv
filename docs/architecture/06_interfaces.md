@@ -102,6 +102,8 @@ Every call needs a Keycloak access token for the `horizon` realm with `horizon-a
 | `DELETE /modules/{idOrName}/target-revision` | admin | Reset the module to the platform branch. |
 | `GET /settings/workflows-visibility` | viewer | The **Workflows visibility** setting (`allowedSubmittedFrom`). |
 | `PUT /settings/workflows-visibility` | admin | Change the **Workflows visibility** setting. |
+| `GET /settings/storage-mirror-ui` | viewer | Whether the portal shows the **Mirrors** pages: `{"storageMirrorUi": <bool>}`. `false` when nothing is stored. |
+| `PUT /settings/storage-mirror-ui` | admin | Change that setting. Same body; `400` without a boolean `storageMirrorUi`. |
 
 The minimum roles apply when role checks are on, with the same `config.roleChecks` switch and role ranking as Horizon API; with them off, every signed-in caller can make every call. A caller below the minimum gets the same `403` body as from Horizon API, with a reason for the action: disabling, for example, says that it deletes the module's cloud resources for everyone. `GET /v1/me` lists these rules as the `platform.modules` and `platform.settings` capabilities.
 
@@ -127,7 +129,7 @@ Every write call to Horizon API and Module Manager emits one single-line JSON au
 | `module-manager` | `modules.disable` | `<idOrName>` |
 | `module-manager` | `modules.setTargetRevision` | `<idOrName>` |
 | `module-manager` | `modules.resetTargetRevision` | `<idOrName>` |
-| `module-manager` | `settings.update` | `workflows-visibility` |
+| `module-manager` | `settings.update` | `workflows-visibility` or `storage-mirror-ui` |
 
 Each entry contains:
 

@@ -32,6 +32,8 @@ type ModuleManagerStateStatus struct {
 	ModuleTargetRevisions map[string]string `json:"moduleTargetRevisions,omitempty"`
 	// WorkflowsVisibility stores Developer Portal workflow list filters (optional).
 	WorkflowsVisibility *WorkflowsVisibilitySettings `json:"workflowsVisibility,omitempty"`
+	// StorageMirrorUI shows the Mirrors pages in the Developer Portal. Unset means false.
+	StorageMirrorUI bool `json:"storageMirrorUi,omitempty"`
 }
 
 // WorkflowsVisibilitySettings is persisted alongside module enablement state.

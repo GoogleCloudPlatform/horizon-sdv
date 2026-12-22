@@ -90,7 +90,7 @@ Below these, the sidebar lists one entry per enabled module, once the module is 
 
 ### Administration
 
-Administration has two tabs: **Modules** and **Settings**. Everyone can open them. Changing a module or the **Workflows visibility** setting needs Admin; other users see the page as view only.
+Administration has two tabs: **Modules** and **Settings**. Everyone can open them. Changing a module or a setting needs Admin; other users see the page as view only.
 
 #### Modules
 
@@ -117,6 +117,7 @@ Hard and soft dependencies are explained in [Horizon modules overview](01_overvi
 #### Settings
 
 - **Workflows visibility** controls which workflow runs appear under **Running Workflows** and **History** in every module, based on where they were submitted from (the `horizon-sdv.io/submitted-from` label: API, Developer Portal, Horizon CLI, or other values seen in recent runs). **Show all sources (no filter)** is the default. If you clear it and select no sources, no runs are shown. While a filter is active, runs without the label are hidden. The setting is saved in Module Manager, so it applies to all users.
+- **Storage Mirror pages** has the switch **Show the Mirrors pages**, which shows the Storage Mirror pages of the portal to all users. It is off by default and saved in Module Manager. The pages are not available yet, so the switch has no visible effect in this version.
 - **Workflow log buffer (browser)** sets **Max lines**, the number of log lines the log viewer keeps in memory. The default is 50,000 and the range is 5,000–200,000. Higher values use more memory in the browser tab. The setting is stored only in this browser.
 
 ### Module pages

@@ -25,11 +25,16 @@ import {
   FormControlLabel,
   FormGroup,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { apiHorizon, apiMm } from '../../utils/api';
+import {
+  readStorageMirrorUi,
+  saveStorageMirrorUi,
+} from '../../features/storageMirror/useStorageMirrorUi';
 import { usePortalAccess } from '../../rbac/AccessProvider';
 import { HoverTooltip, RoleBadge } from '../../rbac/GatedControl';
 import { gatedTooltip, hasGrant } from '../../utils/portalAccess';
@@ -64,9 +69,28 @@ export function SettingsTab() {
   /** null = no restriction (show all). Empty = hide all. */
   const [selected, setSelected] = useState<string[] | null>(null);
 
+  const [mirrorUi, setMirrorUi] = useState(false);
+  const [mirrorSaving, setMirrorSaving] = useState(false);
+  const [mirrorErr, setMirrorErr] = useState<string | null>(null);
+  const [mirrorSaved, setMirrorSaved] = useState<string | null>(null);
+
   const [logBufferLines, setLogBufferLines] = useState(String(DEFAULT_MAX_WORKFLOW_LOG_LINES));
   const [logBufferErr, setLogBufferErr] = useState<string | null>(null);
   const [logBufferSaved, setLogBufferSaved] = useState<string | null>(null);
+
+  const loadMirrorUi = useCallback(async () => {
+    setMirrorErr(null);
+    setMirrorSaved(null);
+    try {
+      setMirrorUi(await readStorageMirrorUi());
+    } catch (e: unknown) {
+      // The Mirrors pages stay hidden when the setting cannot be read, so the switch shows off too.
+      setMirrorUi(false);
+      setMirrorErr(
+        `Could not read the Storage Mirror pages setting (${e instanceof Error ? e.message : 'load failed'}). It is shown as off.`
+      );
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,6 +102,7 @@ export function SettingsTab() {
         apiHorizon('/openapi.json'),
         apiHorizon('/v1/workflows/running?limit=200'),
         apiHorizon('/v1/workflows/history?limit=200'),
+        loadMirrorUi(),
       ]);
 
       let openapiEnums: string[] = [];
@@ -123,7 +148,7 @@ export function SettingsTab() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadMirrorUi]);
 
   useEffect(() => {
     void load();
@@ -154,6 +179,28 @@ export function SettingsTab() {
       setErr(e instanceof Error ? e.message : 'save failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveMirrorUi = async (enabled: boolean) => {
+    if (!hasGrant(access, 'platform.settings')) {
+      return;
+    }
+    setMirrorSaving(true);
+    setMirrorErr(null);
+    setMirrorSaved(null);
+    try {
+      await saveStorageMirrorUi(enabled);
+      setMirrorUi(enabled);
+      setMirrorSaved(
+        enabled
+          ? 'Saved. The Storage Mirror pages are on for every user.'
+          : 'Saved. The Storage Mirror pages are off for every user.'
+      );
+    } catch (e: unknown) {
+      setMirrorErr(e instanceof Error ? e.message : 'save failed');
+    } finally {
+      setMirrorSaving(false);
     }
   };
 
@@ -232,6 +279,16 @@ export function SettingsTab() {
           {savedMsg}
         </Alert>
       )}
+      {mirrorErr && (
+        <Alert severity="error" onClose={() => setMirrorErr(null)}>
+          {mirrorErr}
+        </Alert>
+      )}
+      {mirrorSaved && (
+        <Alert severity="success" onClose={() => setMirrorSaved(null)}>
+          {mirrorSaved}
+        </Alert>
+      )}
       {logBufferErr && (
         <Alert severity="error" onClose={() => setLogBufferErr(null)}>
           {logBufferErr}
@@ -291,12 +348,42 @@ export function SettingsTab() {
             <Button
               sx={{ mt: 2 }}
               variant="contained"
-              disabled={!canSettings || saving}
+              disabled={!canSettings || saving || mirrorSaving}
               startIcon={!canSettings ? <LockOutlinedIcon /> : undefined}
               onClick={() => void save()}
             >
               {saving ? 'Saving…' : 'Save'}
             </Button>
+          </HoverTooltip>
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined">
+        <CardHeader
+          title="Storage Mirror pages"
+          action={access && !canSettings ? <RoleBadge label="Admin" /> : undefined}
+          slotProps={{ title: { variant: 'h6' } }}
+          sx={{
+            '& .MuiCardHeader-content': { minWidth: 0 },
+            '& .MuiCardHeader-action': { alignSelf: 'flex-start', m: 0, ml: 1, flexShrink: 0 },
+          }}
+        />
+        <CardContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            Shows the <strong>Mirrors</strong> pages to every signed-in user. Off by default. A
+            change is saved at once.
+          </Typography>
+          <HoverTooltip title={settingsTip}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={mirrorUi}
+                  disabled={!canSettings || mirrorSaving || saving}
+                  onChange={(_, v) => void saveMirrorUi(v)}
+                />
+              }
+              label="Show the Mirrors pages"
+            />
           </HoverTooltip>
         </CardContent>
       </Card>

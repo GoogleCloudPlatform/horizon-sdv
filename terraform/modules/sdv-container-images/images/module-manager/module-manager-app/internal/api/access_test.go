@@ -167,6 +167,8 @@ var calls = []routeCall{
 	{"GET /swagger", "GET", "/swagger", "", 200, accessRead},
 	{"GET /settings/workflows-visibility", "GET", "/settings/workflows-visibility", "", 200, accessRead},
 	{"PUT /settings/workflows-visibility", "PUT", "/settings/workflows-visibility", `{"allowedSubmittedFrom":["portal"]}`, 200, accessSettings},
+	{"GET /settings/storage-mirror-ui", "GET", "/settings/storage-mirror-ui", "", 200, accessRead},
+	{"PUT /settings/storage-mirror-ui", "PUT", "/settings/storage-mirror-ui", `{"storageMirrorUi":true}`, 200, accessSettings},
 	{"GET /modules", "GET", "/modules", "", 200, accessRead},
 	{"GET /modules/{idOrName}/status", "GET", "/modules/sample/status", "", 404, accessRead},
 	{"GET /modules/{idOrName}/overview", "GET", "/modules/sample/overview", "", 404, accessRead},
@@ -208,7 +210,7 @@ func TestPermissionMatrix(t *testing.T) {
 					if rec.Code != c.status {
 						t.Errorf("%s = %d %s, want %d", c.route, rec.Code, rec.Body, c.status)
 					}
-					if c.route == "PUT /settings/workflows-visibility" {
+					if strings.HasPrefix(c.route, "PUT /settings/") {
 						wantUpdates++
 					}
 				}

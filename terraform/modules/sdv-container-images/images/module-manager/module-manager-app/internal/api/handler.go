@@ -25,6 +25,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -86,6 +87,13 @@ type WorkflowsVisibilityDTO struct {
 	// AllowedSubmittedFrom lists horizon-sdv.io/submitted-from values shown in the Developer Portal.
 	// JSON null or omitted field means show all sources (no restriction). Present empty array hides every workflow.
 	AllowedSubmittedFrom *[]string `json:"allowedSubmittedFrom,omitempty"`
+}
+
+// StorageMirrorUIDTO is the JSON body for GET/PUT /settings/storage-mirror-ui.
+type StorageMirrorUIDTO struct {
+	// StorageMirrorUI shows the Mirrors pages in the Developer Portal. GET always returns it (false when
+	// nothing is stored); PUT requires it.
+	StorageMirrorUI *bool `json:"storageMirrorUi"`
 }
 
 // StatusResponse is the JSON shape for module status (ArgoCD sync/health).
@@ -161,6 +169,9 @@ type Handler struct {
 	targetRevision     string
 	moduleConfig       string
 	gitOpsRootAppNames []string
+	// settingsMu serializes the settings writes. Each one reads and writes the whole state, so two at
+	// once could undo each other. Module enable, disable and target-revision writes do not take it.
+	settingsMu sync.Mutex
 }
 
 // NewHandler returns a new API handler.
@@ -202,6 +213,8 @@ func (h *Handler) Routes(auth *Auth) *http.ServeMux {
 	authed("GET /swagger", accessRead, h.serveSwaggerUI)
 	authed("GET /settings/workflows-visibility", accessRead, h.getWorkflowsVisibility)
 	audited("PUT /settings/workflows-visibility", accessSettings, "settings.update", staticAuditTarget("workflows-visibility"), h.putWorkflowsVisibility)
+	authed("GET /settings/storage-mirror-ui", accessRead, h.getStorageMirrorUI)
+	audited("PUT /settings/storage-mirror-ui", accessSettings, "settings.update", staticAuditTarget("storage-mirror-ui"), h.putStorageMirrorUI)
 	authed("GET /modules", accessRead, h.listModules)
 	authed("GET /modules/{idOrName}/status", accessRead, h.getModuleStatus)
 	authed("GET /modules/{idOrName}/overview", accessRead, h.getModuleOverview)
@@ -294,13 +307,19 @@ func (h *Handler) putWorkflowsVisibility(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
+	h.settingsMu.Lock()
+	defer h.settingsMu.Unlock()
+	// A read just after an earlier save can have cached the state from before it.
+	h.stateStore.InvalidateCache()
 	state, err := h.stateStore.Get(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// Change a copy: Get may return the cached state, which must not hold a value that is not stored.
+	next := *state
 	if v, ok := raw["allowedSubmittedFrom"]; !ok || string(v) == "null" {
-		state.WorkflowsVisibility = nil
+		next.WorkflowsVisibility = nil
 	} else {
 		var list []string
 		if err := json.Unmarshal(v, &list); err != nil {
@@ -314,13 +333,60 @@ func (h *Handler) putWorkflowsVisibility(w http.ResponseWriter, r *http.Request)
 				out = append(out, s)
 			}
 		}
-		state.WorkflowsVisibility = &controller.WorkflowsVisibilitySettings{AllowedSubmittedFrom: out}
+		next.WorkflowsVisibility = &controller.WorkflowsVisibilitySettings{AllowedSubmittedFrom: out}
 	}
-	if err := h.stateStore.Update(ctx, state); err != nil {
+	err = h.stateStore.Update(ctx, &next)
+	h.stateStore.InvalidateCache()
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	writeJSON(w, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) getStorageMirrorUI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	state, err := h.stateStore.Get(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	enabled := state != nil && state.StorageMirrorUI
+	writeJSON(w, StorageMirrorUIDTO{StorageMirrorUI: &enabled})
+}
+
+func (h *Handler) putStorageMirrorUI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ctx := r.Context()
+	var dto StorageMirrorUIDTO
+	if err := json.NewDecoder(r.Body).Decode(&dto); err != nil || dto.StorageMirrorUI == nil {
+		http.Error(w, `body required: {"storageMirrorUi": true or false}`, http.StatusBadRequest)
+		return
+	}
+	h.settingsMu.Lock()
+	defer h.settingsMu.Unlock()
+	// A read just after an earlier save can have cached the state from before it.
 	h.stateStore.InvalidateCache()
+	state, err := h.stateStore.Get(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// Change a copy: Get may return the cached state, which must not hold a value that is not stored.
+	next := *state
+	next.StorageMirrorUI = *dto.StorageMirrorUI
+	err = h.stateStore.Update(ctx, &next)
+	h.stateStore.InvalidateCache()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 

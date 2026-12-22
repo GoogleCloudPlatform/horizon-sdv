@@ -79,7 +79,7 @@ flowchart TB
 
 ## Key Mechanics
 
-- **Module Manager is the source of truth** via two CRs: `ModuleCatalog` (what exists plus dependencies and apps) and `ModuleManagerState` (`status.enabledModules`, `moduleIds`, `moduleTargetRevisions`, `workflowsVisibility`).
+- **Module Manager is the source of truth** via two CRs: `ModuleCatalog` (what exists plus dependencies and apps) and `ModuleManagerState` (`status.enabledModules`, `moduleIds`, `moduleTargetRevisions`, `workflowsVisibility`, `storageMirrorUi`).
 - **Enable/disable is realized through Argo CD.** Module Manager creates or deletes one parent Argo CD Application per module; Argo CD then deploys or prunes the module's workloads from `gitops/modules/*`.
 - **Visibility is recomputed, never static.** The Horizon API builds the catalog from enabled modules plus the `horizon-sdv.io/expose` label, and a resource must also be `READY`. Disable the module and the same endpoints return `404` or block the request.
 - **Workflow submission is decoupled.** The Horizon API only POSTs to the Argo Events webhook; the Sensor materializes the Workflow, so the API stays stateless about execution and just reads back status, logs, and artifacts.

@@ -41,14 +41,30 @@ function json(body: unknown, status = 200): Response {
 }
 
 describe('SettingsTab', () => {
+  let mirrorUi: { storageMirrorUi?: boolean };
+  const mirrorSwitch = () => screen.findByRole('switch', { name: 'Show the Mirrors pages' });
+  const putPaths = () =>
+    vi
+      .mocked(apiMm)
+      .mock.calls.filter(([, init]) => init?.method === 'PUT')
+      .map(([path]) => path);
+
   beforeEach(() => {
+    mirrorUi = {};
     localStorage.clear();
     accessBox.current = portalAccess('admin');
     vi.mocked(apiMm).mockReset();
     vi.mocked(apiHorizon).mockReset();
-    vi.mocked(apiMm).mockImplementation(async (path: string) => {
+    vi.mocked(apiMm).mockImplementation(async (path: string, init?: RequestInit) => {
       if (path === '/settings/workflows-visibility') {
         return json({});
+      }
+      if (path === '/settings/storage-mirror-ui') {
+        if (init?.method === 'PUT') {
+          mirrorUi = JSON.parse(String(init.body)) as typeof mirrorUi;
+          return json({ status: 'ok' });
+        }
+        return json(mirrorUi);
       }
       return new Response('missing', { status: 404 });
     });
@@ -89,6 +105,54 @@ describe('SettingsTab', () => {
     expect(await screen.findByText(/View only/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save buffer limit' })).toBeDisabled();
+    expect(await mirrorSwitch()).toBeDisabled();
+  });
+
+  it('turns the Mirrors pages on without touching the other settings', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderThemed(<SettingsTab />);
+
+    expect(await mirrorSwitch()).not.toBeChecked();
+    // An unsaved edit in another card must survive the save.
+    await user.click(screen.getByRole('checkbox', { name: 'Show all sources (no filter)' }));
+    await user.click(await mirrorSwitch());
+
+    expect(await screen.findByText(/Storage Mirror pages are on/)).toBeInTheDocument();
+    expect(await mirrorSwitch()).toBeChecked();
+    expect(mirrorUi).toEqual({ storageMirrorUi: true });
+    expect(putPaths()).toEqual(['/settings/storage-mirror-ui']);
+    expect(
+      screen.getByRole('checkbox', { name: 'Show all sources (no filter)' })
+    ).not.toBeChecked();
+
+    unmount();
+    renderThemed(<SettingsTab />);
+    expect(await mirrorSwitch()).toBeChecked();
+  });
+
+  it('keeps the switch off when the save is refused', async () => {
+    const user = userEvent.setup();
+    renderThemed(<SettingsTab />);
+
+    const control = await mirrorSwitch();
+    vi.mocked(apiMm).mockResolvedValue(new Response('cluster is down', { status: 500 }));
+    await user.click(control);
+
+    expect(await screen.findByText('cluster is down')).toBeInTheDocument();
+    expect(await mirrorSwitch()).not.toBeChecked();
+  });
+
+  it('shows the switch off and keeps the other settings when it cannot be read', async () => {
+    vi.mocked(apiMm).mockImplementation(async (path: string) =>
+      path === '/settings/workflows-visibility'
+        ? json({})
+        : new Response('not found', { status: 404 })
+    );
+    renderThemed(<SettingsTab />);
+
+    expect(await mirrorSwitch()).not.toBeChecked();
+    expect(screen.getByText(/Could not read the Storage Mirror pages setting/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('rejects a log buffer outside the allowed range', async () => {

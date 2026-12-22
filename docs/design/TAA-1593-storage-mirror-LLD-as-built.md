@@ -1574,7 +1574,9 @@ Established by searching the diff for the corresponding code:
 - The sync image keeps `git config --system safe.directory '*'` (`AGT/Dockerfile:42-48`): Debian 12 ships git 2.39.5,
   which matches `safe.directory` only exactly or with `*` (prefix patterns such as `<root>/*` need git 2.46), so the
   mirror root alone would not cover the repositories under it.
-- No Developer Portal mirror UI beyond the static overview page (`CH/portal/overview.html:196-204`).
+- No Developer Portal mirror UI beyond the static overview page (`CH/portal/overview.html:196-204`). The rollout flag for
+  it exists: `storageMirrorUi` in Module Manager (`GET`/`PUT /settings/storage-mirror-ui`, default `false`), read in the
+  portal with `useStorageMirrorUi()`.
 
 ## 18. Acceptance criteria
 
