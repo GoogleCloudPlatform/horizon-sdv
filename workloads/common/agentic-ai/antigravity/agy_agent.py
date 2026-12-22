@@ -693,7 +693,18 @@ async def analyze_failure(
 
     model_used = _model_used(config)
 
-    trace_dir = (Path(workspace) / "traces") if workspace else Path("traces")
+    # Prefer GEMINI_ARTIFACT_WRITE_ROOT so traces land next to gemini-assist/ for
+    # bucket upload. ABFS Argo sets ANALYSIS_PATH to the casfs mount (/abfs) and
+    # WRITE_ROOT to /aaos-cache/aaos_builds (PVC); aaos-builder uses the same path
+    # for both. Writing under workspace alone leaves ABFS traces on the mount where
+    # aaos_storage.sh never looks (and GEMINI_SKIP_MOVE_ARTIFACTS=1 skips the move).
+    _write_root = (os.getenv("GEMINI_ARTIFACT_WRITE_ROOT") or "").strip()
+    if _write_root:
+        trace_dir = Path(_write_root) / "traces"
+    elif workspace:
+        trace_dir = Path(workspace) / "traces"
+    else:
+        trace_dir = Path("traces")
 
     reporter = AgentCloudLoggingReporter(
         project_id=os.getenv("GOOGLE_CLOUD_PROJECT", "unknown-project"),
