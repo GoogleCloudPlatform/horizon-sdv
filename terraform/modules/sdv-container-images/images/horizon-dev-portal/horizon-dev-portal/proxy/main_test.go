@@ -425,41 +425,63 @@ func TestNewHorizonProxy(t *testing.T) {
 	}
 }
 
-func TestNewHorizonProxyDocsPaths(t *testing.T) {
+func TestNewHorizonProxyOpenAPIRequiresAuth(t *testing.T) {
 	var auths []string
 	var gotMu sync.Mutex
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMu.Lock()
 		auths = append(auths, r.Header.Get("Authorization"))
 		gotMu.Unlock()
-		_, _ = w.Write([]byte("docs"))
+		_, _ = w.Write([]byte(`{"openapi":"3.0.3"}`))
 	}))
 	defer up.Close()
 	upURL, err := url.Parse(up.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newHorizonProxy(upURL, horizonVerifier(t, authtest.NewIssuer(t).URL()))
+	iss := authtest.NewIssuer(t)
+	h := newHorizonProxy(upURL, horizonVerifier(t, iss.URL()))
 
-	for _, path := range []string{"/api/horizon/swagger", "/api/horizon/openapi.json", "/api/horizon/swagger/"} {
-		for _, header := range []string{"", "Bearer unchecked"} {
+	rejected := map[string]string{
+		"no header":       "",
+		"not a JWT":       "Bearer unchecked",
+		"expired token":   "Bearer " + iss.Token(t, iss.Claims(map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})),
+		"wrong audience":  "Bearer " + iss.Token(t, iss.Claims(map[string]any{"azp": "grafana", "aud": []string{"grafana", "account"}})),
+		"ID token":        "Bearer " + iss.Token(t, iss.Claims(map[string]any{"typ": "ID"})),
+	}
+	for _, path := range []string{"/api/horizon/openapi.json", "/api/horizon/swagger"} {
+		for name, header := range rejected {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			if header != "" {
 				req.Header.Set("Authorization", header)
 			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("%s with %q: status %d", path, header, rec.Code)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s (%s): status %d, want 401", path, name, rec.Code)
 			}
 		}
 	}
+
+	gotMu.Lock()
+	if len(auths) != 0 {
+		gotMu.Unlock()
+		t.Fatalf("upstream called for rejected requests: %v", auths)
+	}
+	gotMu.Unlock()
+
+	raw := iss.Token(t, iss.Claims(nil))
+	req := httptest.NewRequest(http.MethodGet, "/api/horizon/openapi.json", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/horizon/openapi.json with valid token: status %d", rec.Code)
+	}
 	gotMu.Lock()
 	defer gotMu.Unlock()
-	for _, a := range auths {
-		if a != "" {
-			t.Fatalf("docs request forwarded Authorization %q", a)
-		}
+	if len(auths) != 1 || auths[0] != "Bearer "+raw {
+		t.Fatalf("forwarded Authorization %v, want caller token", auths)
 	}
 }
 

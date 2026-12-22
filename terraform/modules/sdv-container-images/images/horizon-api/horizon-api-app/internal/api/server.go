@@ -111,10 +111,8 @@ func New(opt Options) *Server {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	// The API description is public so that the Swagger page loads before sign-in.
-	public("GET /openapi.json", s.handleOpenAPI)
-	public("GET /swagger", s.handleSwagger)
 
+	authed("GET /openapi.json", capView, s.handleOpenAPI)
 	authed("GET /v1/me", capView, s.handleMe)
 	authed("GET /v1/catalog", capView, s.handleCatalog)
 	audited("POST /v1/modules/{module}/workflowTemplates/{template}/submit", capSubmit, "workflows.submit", submitAuditTarget, s.handleSubmit)
@@ -198,7 +196,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request, _ *horizo
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"entries": entries})
 }
 
-func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request, _ *horizonauth.Principal) {
 	meta := catalog.RetentionOpenAPI{
 		SecondsAfterSuccess:    s.opt.Retention.SecondsAfterSuccess,
 		SecondsAfterFailure:    s.opt.Retention.SecondsAfterFailure,
@@ -213,17 +211,6 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(b)
-}
-
-func (s *Server) handleSwagger(w http.ResponseWriter, r *http.Request) {
-	const html = `<!DOCTYPE html><html><head><title>Horizon API</title>
-<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"/>
-</head><body><div id="swagger-ui"></div>
-<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-<script>SwaggerUIBundle({url:new URL('openapi.json',window.location.href).href,dom_id:'#swagger-ui'});</script>
-</body></html>`
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(html))
 }
 
 func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request, p *horizonauth.Principal) {

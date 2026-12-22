@@ -188,13 +188,9 @@ The **Horizon API** tab embeds Swagger UI for this cluster. The document is buil
 
 Templates that are not exposed (for example `sample-hard-smoke-test`) do not appear. See [Expose label (catalog and portal links)](05_creating-modules.md#expose-label-catalog-and-portal-links). With no enabled module exposing workflows, the catalog is empty and there are no submit operations.
 
-**Try it out** calls `https://<your-horizon-domain>/horizon-api/`. Those requests need a Keycloak access token for the `horizon` realm:
+**Try it out** sends requests through the Portal proxy (`/api/horizon`) using your signed-in Keycloak access token automatically, so every call is subject to your Horizon role. Optional submit header `X-Horizon-Submitted-From` is `api` by default. `developer-portal`, `horizon-cli` and `custom` are the other standard values; with `custom`, put your integration ID in `X-Horizon-Submitted-From-Detail`.
 
-1. Sign in with the CLI: [Sign in](03_horizon-cli.md#1-sign-in).
-2. In Swagger UI, click **Authorize**, select **bearerAuth**, and paste the `access_token` value from the CLI token file (`~/.config/horizon/token.json` on Linux and macOS, `%USERPROFILE%\.config\horizon\token.json` on Windows).
-3. Execute the operation. Optional submit header `X-Horizon-Submitted-From` is `api` by default. `developer-portal`, `horizon-cli` and `custom` are the other standard values; with `custom`, put your integration ID in `X-Horizon-Submitted-From-Detail`.
-
-The same document is also served directly at `https://<your-horizon-domain>/horizon-api/swagger` (`openapi.json` is next to it). Swagger UI loads its scripts and styles from `unpkg.com`. If the embedded page stays blank, your browser or network is probably blocking that site; use the direct URL, or `openapi.json` with a local OpenAPI viewer.
+Swagger UI assets are bundled locally in the Developer Portal (no external CDN requests). The OpenAPI document is also available to authenticated callers at `https://<your-horizon-domain>/horizon-api/openapi.json` with a valid Keycloak bearer token.
 
 ### Documentation
 

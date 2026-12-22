@@ -164,7 +164,6 @@ type routeCall struct {
 
 var calls = []routeCall{
 	{"GET /openapi.json", "GET", "/openapi.json", "", 200, accessRead},
-	{"GET /swagger", "GET", "/swagger", "", 200, accessRead},
 	{"GET /settings/workflows-visibility", "GET", "/settings/workflows-visibility", "", 200, accessRead},
 	{"PUT /settings/workflows-visibility", "PUT", "/settings/workflows-visibility", `{"allowedSubmittedFrom":["portal"]}`, 200, accessSettings},
 	{"GET /modules", "GET", "/modules", "", 200, accessRead},
@@ -220,6 +219,16 @@ func TestPermissionMatrix(t *testing.T) {
 	}
 	if got := iss.KeyFetches(); got != 1 {
 		t.Errorf("signing keys were fetched %d times, want 1 (cached locally across all requests)", got)
+	}
+}
+
+func TestSwaggerRouteRemoved(t *testing.T) {
+	iss, v := newAuthFixture(t)
+	srv := newTestAPI(t, iss, newTestAuth(t, v, true))
+	for _, claims := range []map[string]any{nil, adminClaims} {
+		if rec := srv.call(t, "GET", "/swagger", "", claims); rec.Code != http.StatusNotFound {
+			t.Errorf("GET /swagger (authed=%t) = %d, want 404", claims != nil, rec.Code)
+		}
 	}
 }
 
@@ -367,7 +376,7 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 	documented := 0
 	for _, c := range calls {
 		method, path, _ := strings.Cut(c.route, " ")
-		if path == "/openapi.json" || path == "/swagger" {
+		if path == "/openapi.json" {
 			continue
 		}
 		raw, ok := doc.Paths[path][strings.ToLower(method)]

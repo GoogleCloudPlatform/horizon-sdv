@@ -17,3 +17,5 @@
 interface Window {
   APP_CONFIG?: import('./types').AppConfig;
 }
+
+declare module 'swagger-ui-dist/swagger-ui-bundle';

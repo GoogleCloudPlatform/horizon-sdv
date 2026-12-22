@@ -12,15 +12,118 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import { Box, Card, CardContent } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Box, Card, CardContent, CircularProgress, Stack, Typography } from '@mui/material';
+import { apiHorizon } from '../../utils/api';
+import { authService } from '../../utils/auth';
 import { getAppOriginBase } from '../../utils/publicPath';
 
-/** Same-origin Swagger UI served by the portal proxy (`{publicPath}/api/horizon/swagger`). */
-function swaggerSrc(): string {
-  return `${getAppOriginBase()}/api/horizon/swagger`;
-}
+type SwaggerRequest = {
+  headers?: Record<string, string>;
+  [key: string]: unknown;
+};
+
+type SwaggerResponse = {
+  status?: number;
+  [key: string]: unknown;
+};
+
+type SwaggerUIBundleFn = (config: {
+  domNode: HTMLElement;
+  spec: Record<string, unknown>;
+  requestInterceptor?: (req: SwaggerRequest) => Promise<SwaggerRequest> | SwaggerRequest;
+  responseInterceptor?: (res: SwaggerResponse) => SwaggerResponse;
+}) => unknown;
 
 function HorizonApiTab() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const container = containerRef.current;
+
+    async function mountSwagger() {
+      setLoading(true);
+      setError(null);
+      try {
+        const [resp, swaggerMod] = await Promise.all([
+          apiHorizon('/openapi.json'),
+          import('swagger-ui-dist/swagger-ui-bundle'),
+          import('swagger-ui-dist/swagger-ui.css'),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+
+        if (!resp.ok) {
+          throw new Error(`Failed to load Horizon API specification (HTTP ${resp.status}).`);
+        }
+
+        const rawSpec = (await resp.json()) as Record<string, unknown>;
+        if (cancelled || !container) {
+          return;
+        }
+
+        // Route "Try it out" calls through the same-origin Portal proxy so subpath mounts and
+        // local dev work without CORS issues while enforcing the same token and role checks.
+        const spec: Record<string, unknown> = {
+          ...rawSpec,
+          servers: [
+            {
+              url: `${getAppOriginBase()}/api/horizon`,
+              description: 'Horizon API via Developer Portal proxy',
+            },
+          ],
+        };
+
+        const SwaggerUIBundle = (
+          'default' in swaggerMod ? swaggerMod.default : swaggerMod
+        ) as SwaggerUIBundleFn;
+
+        container.innerHTML = '';
+        SwaggerUIBundle({
+          domNode: container,
+          spec,
+          requestInterceptor: async (req) => {
+            await authService.ensureFreshToken();
+            const token = authService.getToken();
+            if (token) {
+              req.headers = {
+                ...(req.headers ?? {}),
+                Authorization: `Bearer ${token}`,
+              };
+            }
+            return req;
+          },
+          responseInterceptor: (res) => {
+            if (res.status === 401) {
+              authService.sessionExpiredRedirectToLogin();
+            }
+            return res;
+          },
+        });
+        setLoading(false);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load Swagger UI.');
+          setLoading(false);
+        }
+      }
+    }
+
+    void mountSwagger();
+
+    return () => {
+      cancelled = true;
+      if (container) {
+        container.innerHTML = '';
+      }
+    };
+  }, []);
+
   return (
     <Card
       variant="outlined"
@@ -37,22 +140,31 @@ function HorizonApiTab() {
           display: 'flex',
           flexDirection: 'column',
           minHeight: 'calc(100vh - 235px)',
-          p: 0,
-          '&:last-child': { pb: 0 },
+          p: 2,
+          '&:last-child': { pb: 2 },
         }}
       >
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
+        {loading && !error && (
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 3 }}>
+            <CircularProgress size={20} />
+            <Typography variant="body2" color="text.secondary">
+              Loading Horizon API specification...
+            </Typography>
+          </Stack>
+        )}
         <Box
-          component="iframe"
-          title="Horizon API"
-          src={swaggerSrc()}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+          ref={containerRef}
+          data-testid="horizon-swagger-ui"
           sx={{
-            width: '100%',
-            height: '100%',
             flex: 1,
-            border: 0,
-            bgcolor: 'background.default',
-            alignSelf: 'stretch',
+            width: '100%',
+            display: loading || error ? 'none' : 'block',
+            '& .swagger-ui .topbar': { display: 'none' },
           }}
         />
       </CardContent>
