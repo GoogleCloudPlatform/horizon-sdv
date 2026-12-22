@@ -33,6 +33,10 @@ Dependencies: requires compute-vars output and clean completion.
           revision: {{ .Values.spec.pipelineRepoRevision | quote }}
 {{- include "aaos-builder.gitArtifactCredsContent" . | nindent 10 }}
 {{- end }}
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+  podSpecPatch: |
+{{- include "aaos-builder.aospMirrorPodSpecPatch" . | nindent 4 }}
+{{- end }}
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
     workingDir: {{ include "aaos-builder.pipelineMonorepoPath" . | quote }}
@@ -54,9 +58,6 @@ Dependencies: requires compute-vars output and clean completion.
     volumeMounts:
       - name: aaos-cache
         mountPath: /aaos-cache
-{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
-{{- include "aaos-builder.aospMirrorMount" . | nindent 6 }}
-{{- end }}
 {{- if eq (include "aaos-builder.useSharedPipelineWorkspaceVolume" .) "true" }}
       - name: pipeline-workspace
         mountPath: {{ include "aaos-builder.pipelineMonorepoPath" . | quote }}

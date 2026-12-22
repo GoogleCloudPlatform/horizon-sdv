@@ -234,14 +234,6 @@ spec:
 {{- end }}
   # local-repo is always defined so the gemini-review step can mount /workspace-local (PVC, hostPath, or emptyDir).
   volumes:
-{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
-    # Storage Mirror read-only claim (storage-mirror module). repo init --reference uses git alternates, so every step
-    # that runs git in the checkout mounts it too.
-    - name: aosp-mirror
-      persistentVolumeClaim:
-        claimName: {{ .Values.aospMirror.claimName | quote }}
-        readOnly: true
-{{- end }}
     - name: local-repo
 {{- if .Values.localRepoHostPath }}
       # hostPath is for local clusters only (Docker Desktop/Kind). Leave localRepoHostPath empty for GKE.

@@ -44,6 +44,9 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
                     - {{ "{{workflow.name}}" }}
             namespaceSelector: {}
             topologyKey: kubernetes.io/hostname
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+{{- include "aaos-builder.aospMirrorPodSpecPatch" . | nindent 4 }}
+{{- end }}
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
 {{- if or .Values.localRepoHostPath .Values.localRepoPvcName }}
@@ -121,9 +124,6 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
     volumeMounts:
       - name: aaos-cache
         mountPath: /aaos-cache
-{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
-{{- include "aaos-builder.aospMirrorMount" . | nindent 6 }}
-{{- end }}
 {{- if or .Values.localRepoHostPath .Values.localRepoPvcName }}
       - name: local-repo
         mountPath: {{ .Values.localRepoMountPath | quote }}

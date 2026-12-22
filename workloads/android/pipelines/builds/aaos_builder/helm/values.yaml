@@ -52,9 +52,10 @@ cloudEnvConfigMapName: "horizon-workflow-cloud-env"
 # Set here or override from GitOps workloads-android (same level as namespacePrefix / git).
 sharedPipelineWorkspace: true
 
-# Storage Mirror module (storage-mirror): when enabled (workloads-android sets it from the soft dependency), build steps
-# mount the read-only claim and workflow parameters useLocalAospMirror / aospMirrorDirName select a mirror for
-# repo init --reference (same as the Jenkins USE_LOCAL_AOSP_MIRROR / AOSP_MIRROR_DIR_NAME). Not used by the ABFS variant.
+# Storage Mirror module (storage-mirror): when enabled (workloads-android sets it from the soft dependency), workflow
+# parameters useLocalAospMirror / aospMirrorDirName select a mirror for repo init --reference (same as the Jenkins
+# USE_LOCAL_AOSP_MIRROR / AOSP_MIRROR_DIR_NAME). Build steps mount the read-only claim only in runs with
+# useLocalAospMirror "true". Not used by the ABFS variant.
 aospMirror:
   enabled: false
   claimName: storage-mirror-ro

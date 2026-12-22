@@ -54,12 +54,27 @@ Storage Mirror (storage-mirror module): read-only mirror claim for repo init --r
 {{- and (default false (.Values.aospMirror).enabled) (ne (include "aaos-builder.isAbfs" .) "true") -}}
 {{- end -}}
 
-{{- define "aaos-builder.aospMirrorMount" -}}
-{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
-- name: aosp-mirror
-  mountPath: {{ .Values.aospMirror.mountPath | quote }}
-  readOnly: true
-{{- end }}
+{{/*
+podSpecPatch lines that add the mirror claim and its mount to a step, both read-only. Argo evaluates the expression for
+each run: only useLocalAospMirror "true" adds them, every other value gives an empty string and the pod does not refer to
+the claim. Put it last in the podSpecPatch of the step, at the indentation of the top-level keys, and only when
+aospMirrorEnabled is true. The text must not contain two closing braces in a row: they end the Argo expression.
+repo init --reference uses git alternates, so every step that runs git in the checkout needs it.
+*/}}
+{{- define "aaos-builder.aospMirrorPodSpecPatch" -}}
+{{ "{{=" }}workflow.parameters.useLocalAospMirror == "true" ? `
+volumes:
+  - name: aosp-mirror
+    persistentVolumeClaim:
+      claimName: {{ .Values.aospMirror.claimName | quote }}
+      readOnly: true
+containers:
+  - name: main
+    volumeMounts:
+      - name: aosp-mirror
+        mountPath: {{ .Values.aospMirror.mountPath | quote }}
+        readOnly: true
+` : ""{{ "}}" }}
 {{- end -}}
 
 {{- define "aaos-builder.cacheStorageClassName" -}}
