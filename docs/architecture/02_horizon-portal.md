@@ -117,15 +117,16 @@ Hard and soft dependencies are explained in [Horizon modules overview](01_overvi
 #### Settings
 
 - **Workflows visibility** controls which workflow runs appear under **Running Workflows** and **History** in every module, based on where they were submitted from (the `horizon-sdv.io/submitted-from` label: API, Developer Portal, Horizon CLI, or other values seen in recent runs). **Show all sources (no filter)** is the default. If you clear it and select no sources, no runs are shown. While a filter is active, runs without the label are hidden. The setting is saved in Module Manager, so it applies to all users.
-- **Storage Mirror pages** has the switch **Show the Mirrors pages**, which shows the Storage Mirror pages of the portal to all users. It is off by default and saved in Module Manager. The pages are not available yet, so the switch has no visible effect in this version.
+- **Storage Mirror pages** has the switch **Show the Mirrors pages**, which shows the **Mirrors** tab of the `storage-mirror` module to all users. It is off by default and saved in Module Manager. An open module page picks up a change after a reload.
 - **Workflow log buffer (browser)** sets **Max lines**, the number of log lines the log viewer keeps in memory. The default is 50,000 and the range is 5,000–200,000. Higher values use more memory in the browser tab. The setting is stored only in this browser.
 
 ### Module pages
 
-Opening a module from the sidebar shows up to five tabs. The selected tab is part of the URL (`?tab=`), so you can bookmark it.
+Opening a module from the sidebar shows up to six tabs. The selected tab is part of the URL (`?tab=`), so you can bookmark it.
 
 - **Overview**: the module's own overview page, served from inside the cluster and styled to match the portal theme. If the module has no overview configured, the tab says so.
 - **Applications**: one card per application the module exposes, each with an **Open** button that opens it in a new tab. Shown only if the module exposes applications.
+- **Mirrors**: the mirrors on the shared volume with kind, phase, last sync, schedule and suspension, filters for kind and phase, and the used and total size of the volume. Read-only. Refreshed every 15 seconds while the browser tab is visible. Shown only for the enabled `storage-mirror` module, and only when **Show the Mirrors pages** is on under **Administration → Settings**.
 - **Workflow Templates**, **Running Workflows** and **History**: shown only if the module exposes workflow templates in the Horizon catalog. See [Expose label (catalog and portal links)](05_creating-modules.md#expose-label-catalog-and-portal-links).
 
 #### Submit a workflow

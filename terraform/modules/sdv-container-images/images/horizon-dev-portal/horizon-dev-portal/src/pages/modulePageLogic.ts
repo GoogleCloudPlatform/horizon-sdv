@@ -16,9 +16,19 @@ import type { CatalogEntry, OutputArtifact, WorkflowSummary } from '../types';
 import { apiHorizon } from '../utils/api';
 import { config } from '../utils/config';
 
-export type TabKey = 'overview' | 'applications' | 'templates' | 'running' | 'history';
+export type TabKey = 'overview' | 'applications' | 'mirrors' | 'templates' | 'running' | 'history';
 
-const TAB_KEYS: TabKey[] = ['overview', 'applications', 'templates', 'running', 'history'];
+const TAB_KEYS: TabKey[] = [
+  'overview',
+  'applications',
+  'mirrors',
+  'templates',
+  'running',
+  'history',
+];
+
+/** Module Manager name of the module with the Mirrors tab. */
+export const STORAGE_MIRROR_MODULE = 'storage-mirror';
 
 const PREDEFINED_TEMPLATE_MARKER = '# predefined-template';
 const GERRIT_ENABLED_TEMPLATE_MARKER = '# gerrit-enabled-template';
@@ -40,7 +50,12 @@ export function parseTabKey(raw: string | null): TabKey {
 /** Must match a rendered Tab: MUI Tabs breaks when the value has no matching Tab. */
 export function resolveActiveTab(
   tabFromUrl: TabKey,
-  state: { moduleMetaLoaded: boolean; hasApplications: boolean; hasTemplates: boolean }
+  state: {
+    moduleMetaLoaded: boolean;
+    hasApplications: boolean;
+    hasMirrors: boolean;
+    hasTemplates: boolean;
+  }
 ): TabKey {
   if (tabFromUrl === 'overview') {
     return 'overview';
@@ -53,6 +68,9 @@ export function resolveActiveTab(
       return 'applications';
     }
     return 'overview';
+  }
+  if (tabFromUrl === 'mirrors') {
+    return state.hasMirrors ? 'mirrors' : 'overview';
   }
   if (
     state.hasTemplates &&

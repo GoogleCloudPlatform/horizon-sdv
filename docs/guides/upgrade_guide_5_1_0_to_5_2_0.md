@@ -48,7 +48,7 @@ Terraform plan for **your** state before you apply.
   `storageMirror.network` and `containerImages.storageMirrorModule` / `storageMirrorSync` to Module Manager. Horizon API
   1.2.0 adds `/v1/storage-mirror/*` and the capability `mirrors.admin` (role `admin`) for changing mirrors.
 - Module Manager 0.3.12 adds the setting `storageMirrorUi` (`ModuleManagerState` CRD, `/settings/storage-mirror-ui`) and
-  the portal a switch for it under Administration → Settings. It hides the portal's future Mirrors pages and is off in
+  the portal a switch for it under Administration → Settings. It hides the portal's Mirrors tab and is off in
   every environment until an admin turns it on. Nothing has to be done during the upgrade.
 - There are no new `terraform.tfvars` keys.
 
