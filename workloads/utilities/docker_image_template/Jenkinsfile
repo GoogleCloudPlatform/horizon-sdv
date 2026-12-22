@@ -69,12 +69,71 @@ pipeline {
             }
             container(name: 'buildkit') {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                // The release host and archive name are fixed. DOCKER_CREDENTIALS_VERSION
+                // supplies only the numeric version. checksums.txt must contain exactly one
+                // linux/amd64 line, and that line must be a SHA-256 fingerprint.
                 sh '''
-                  wget -nv -O docker-credential-gcr.tgz ${DOCKER_CREDENTIALS_URL}
-                  tar -zxf docker-credential-gcr.tgz
-                  chmod +x docker-credential-gcr && mv docker-credential-gcr /usr/bin/
-                  rm -f docker-credential-gcr*.tar.gz
-                  docker-credential-gcr configure-docker --registries=${REGISTRY}
+                  set -eu
+                  case "${DOCKER_CREDENTIALS_VERSION}" in
+                    ""|*[!0-9.]*|.*|*.|*..*)
+                      echo "refusing docker credentials version: use a numeric version such as 2.1.29"
+                      exit 1
+                      ;;
+                  esac
+                  rest="${DOCKER_CREDENTIALS_VERSION}"
+                  dots=0
+                  while [ "${rest#*.}" != "${rest}" ]; do
+                    dots=$((dots + 1))
+                    rest="${rest#*.}"
+                  done
+                  if [ "${dots}" -ne 2 ]; then
+                    echo "refusing docker credentials version: use a numeric version such as 2.1.29"
+                    exit 1
+                  fi
+                  release_base="https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v${DOCKER_CREDENTIALS_VERSION}"
+                  archive_name="docker-credential-gcr_linux_amd64-${DOCKER_CREDENTIALS_VERSION}.tar.gz"
+                  archive="/tmp/${archive_name}"
+                  checksums="/tmp/docker-credential-gcr-checksums.txt"
+                  wget -nv -O "${archive}" "${release_base}/${archive_name}"
+                  wget -nv -O "${checksums}" "${release_base}/checksums.txt"
+                  expected=""
+                  count=0
+                  cr=$(printf '\r')
+                  while read -r sum name extra; do
+                    name=${name%"${cr}"}
+                    if [ "${name}" = "${archive_name}" ] && [ -z "${extra}" ]; then
+                      expected="${sum}"
+                      count=$((count + 1))
+                    fi
+                  done < "${checksums}"
+                  if [ "${count}" -ne 1 ]; then
+                    rm -f "${archive}" "${checksums}"
+                    echo "checksums.txt must contain exactly one line for ${archive_name}"
+                    exit 1
+                  fi
+                  case "${expected}" in
+                    *[!0-9a-f]*)
+                      rm -f "${archive}" "${checksums}"
+                      echo "checksums.txt line for ${archive_name} is not a SHA-256 fingerprint"
+                      exit 1
+                      ;;
+                  esac
+                  if [ "${#expected}" -ne 64 ]; then
+                    rm -f "${archive}" "${checksums}"
+                    echo "checksums.txt line for ${archive_name} is not a SHA-256 fingerprint"
+                    exit 1
+                  fi
+                  rm -f "${checksums}"
+                  tar -zxf "${archive}" -C /tmp docker-credential-gcr
+                  if [ ! -f /tmp/docker-credential-gcr ]; then
+                    rm -f "${archive}"
+                    echo "archive did not contain docker-credential-gcr"
+                    exit 1
+                  fi
+                  mv /tmp/docker-credential-gcr /usr/bin/docker-credential-gcr
+                  rm -f "${archive}"
+                  chmod +x /usr/bin/docker-credential-gcr
+                  docker-credential-gcr configure-docker --registries="${REGISTRY}"
                 '''
               }
             }

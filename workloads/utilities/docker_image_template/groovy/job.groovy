@@ -61,9 +61,10 @@ pipelineJob('Utilities/Docker Image Template') {
     }
 
     stringParam {
-      name('DOCKER_CREDENTIALS_URL')
-      defaultValue("${DOCKER_CREDENTIALS_URL}")
-      description('''<p>Docker credentials helper URL, e.g. <a target="_blank" href=https://cloud.google.com/artifact-registry/docs/docker/authentication#standalone-helper>credentials helper</a>.</p>''')
+      name('DOCKER_CREDENTIALS_VERSION')
+      defaultValue('2.1.29')
+      description('''<p>Numeric <code>docker-credential-gcr</code> release, for example <code>2.1.29</code>.</p>
+        <p>The job builds the official GitHub release URL from this version. <code>checksums.txt</code> from that release must contain exactly one linux/amd64 line, and that line must be a SHA-256 fingerprint. The archive must contain <code>docker-credential-gcr</code>.</p>''')
       trim(true)
     }
 
