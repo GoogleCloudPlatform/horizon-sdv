@@ -30,6 +30,7 @@ const AnnotationImportedStatus = "storagemirror.horizon-sdv.io/imported-status"
 // ComputeStatus derives the mirror status from its Workflows, the live progress store and the previous status.
 func ComputeStatus(m *smv1.StorageMirror, runs []Run, store *state.Store, ret smv1.RetentionSpec, now time.Time) smv1.StorageMirrorStatus {
 	st := *m.Status.DeepCopy()
+	adoptBatch(m, &st)
 	limit := int(ret.SyncHistoryLimit)
 	if limit <= 0 {
 		limit = 10
@@ -84,6 +85,7 @@ func ComputeStatus(m *smv1.StorageMirror, runs []Run, store *state.Store, ret sm
 		st.Phase = smv1.PhaseDeleting
 	}
 	expirePending(m, runs, &st, now)
+	settleBatches(m, runs, &st, now)
 	stale := metav1.ConditionFalse
 	reason := "Fresh"
 	days := ret.StaleAfterDays
@@ -140,6 +142,7 @@ func runStatus(run Run) smv1.RunStatus {
 		WorkflowName: run.Name,
 		Template:     run.Template,
 		RequestID:    run.RequestID,
+		BatchID:      run.BatchID,
 		SubmittedBy:  run.SubmittedBy,
 		Phase:        run.Phase,
 		StartedAt:    run.StartedAt,

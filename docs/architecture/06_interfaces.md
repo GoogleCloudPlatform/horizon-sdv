@@ -51,7 +51,8 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `POST /v1/storage-mirror/mirrors/{name}/sync/cancel` | admin | Stop the active sync. |
 | `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress and the pending request id. |
 | `GET /v1/storage-mirror/mirrors/{name}/runs` | viewer | List runs for a mirror. |
-| `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`), optionally with `gc` and `syncTimeout` for these runs. |
+| `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`, optionally with `kinds`), optionally with `gc` and `syncTimeout` for these runs. Returns a `batchId` and the `requestId` of each mirror. |
+| `GET /v1/storage-mirror/syncs/{batchId}` | viewer | State of such a batch: `running`, `succeeded` or `failed`, with counts and the result of each mirror. `404` when the batch is unknown or expired. |
 | `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. |
 | `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, capacity and usage. |
 | `DELETE /v1/storage-mirror/volume` | admin | Destroy the volume and all mirror data. Requires `mirror.volume.allowDestroy=true` in Git and `confirm=<instance>`. |

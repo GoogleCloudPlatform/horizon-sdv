@@ -43,6 +43,8 @@ const (
 
 var mirrorNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
+var mirrorBatchRe = regexp.MustCompile(`^[0-9a-f]{24}$`)
+
 // mirrorRoute is one public Storage Mirror route and its upstream path on the module.
 type mirrorRoute struct {
 	method      string
@@ -59,6 +61,7 @@ func mirrorRoutes() []mirrorRoute {
 	name := func(suffix string) func(*http.Request) string {
 		return func(r *http.Request) string { return "/api/v1/mirrors/" + url.PathEscape(r.PathValue("name")) + suffix }
 	}
+	batch := func(r *http.Request) string { return "/api/v1/syncs/" + url.PathEscape(r.PathValue("batchId")) }
 	fixed := func(p string) func(*http.Request) string { return func(*http.Request) string { return p } }
 	return []mirrorRoute{
 		{"GET", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), ""},
@@ -71,6 +74,7 @@ func mirrorRoutes() []mirrorRoute {
 		{"GET", "/v1/storage-mirror/mirrors/{name}/status", name("/status"), ""},
 		{"GET", "/v1/storage-mirror/mirrors/{name}/runs", name("/runs"), ""},
 		{"POST", "/v1/storage-mirror/syncs", fixed("/api/v1/syncs"), "mirrors.sync"},
+		{"GET", "/v1/storage-mirror/syncs/{batchId}", batch, ""},
 		{"POST", "/v1/storage-mirror/import", fixed("/api/v1/import"), "mirrors.import"},
 		{"GET", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), ""},
 		{"DELETE", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), "mirrors.volume.destroy"},
@@ -116,6 +120,10 @@ func (s *Server) mirrorModuleEnabled(ctx context.Context) (bool, error) {
 func (s *Server) handleMirrorProxy(w http.ResponseWriter, r *http.Request, p *horizonauth.Principal, rt mirrorRoute) {
 	if n := r.PathValue("name"); n != "" && !mirrorNameRe.MatchString(n) {
 		http.Error(w, "invalid mirror name", http.StatusBadRequest)
+		return
+	}
+	if id := r.PathValue("batchId"); id != "" && !mirrorBatchRe.MatchString(id) {
+		http.Error(w, "batch not found or expired", http.StatusNotFound)
 		return
 	}
 	enabled, err := s.mirrorModuleEnabled(r.Context())

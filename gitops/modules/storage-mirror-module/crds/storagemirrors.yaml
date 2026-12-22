@@ -170,6 +170,48 @@ spec:
           status:
             description: StorageMirrorStatus is the observed state of a mirror.
             properties:
+              batches:
+                description: Batches are the latest batch syncs with this mirror,
+                  newest first.
+                items:
+                  description: BatchMember is the part of this mirror in one batch
+                    sync. The members of all mirrors together are the batch.
+                  properties:
+                    batchId:
+                      type: string
+                    message:
+                      type: string
+                    phase:
+                      description: Phase is Pending or Running, then one of Succeeded,
+                        Failed, Error, Refused and NotRun.
+                      type: string
+                    requestId:
+                      description: 'RequestID is the request the batch follows on
+                        this mirror: its own, or the earlier one it joined.'
+                      type: string
+                    requestedAt:
+                      description: RequestedAt is when the batch was requested, the
+                        same on every mirror of the batch.
+                      format: date-time
+                      type: string
+                    size:
+                      description: Size is the number of mirrors in the batch.
+                      format: int32
+                      type: integer
+                    workflowName:
+                      type: string
+                  required:
+                  - batchId
+                  - phase
+                  - requestedAt
+                  - size
+                  type: object
+                type: array
+              batchesDroppedUntil:
+                description: BatchesDroppedUntil is the time of the newest batch that
+                  was removed from Batches to make room.
+                format: date-time
+                type: string
               catalogStatus:
                 description: CatalogStatus is the status value in metadata.yaml.
                 type: string
@@ -232,6 +274,9 @@ spec:
               currentRun:
                 description: RunStatus is one Argo Workflow run for the mirror.
                 properties:
+                  batchId:
+                    description: BatchID is the batch sync that started the run.
+                    type: string
                   finishedAt:
                     format: date-time
                     type: string
@@ -351,6 +396,9 @@ spec:
                 items:
                   description: RunStatus is one Argo Workflow run for the mirror.
                   properties:
+                    batchId:
+                      description: BatchID is the batch sync that started the run.
+                      type: string
                     finishedAt:
                       format: date-time
                       type: string
@@ -444,6 +492,9 @@ spec:
               lastRun:
                 description: RunStatus is one Argo Workflow run for the mirror.
                 properties:
+                  batchId:
+                    description: BatchID is the batch sync that started the run.
+                    type: string
                   finishedAt:
                     format: date-time
                     type: string

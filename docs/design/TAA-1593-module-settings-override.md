@@ -45,10 +45,11 @@ reader, not the informer cache, so it never sees an old copy.
 
 `GET` and `PUT /modules/storage-mirror/settings`. `GET` returns `version` (the `resourceVersion`), `settings` (stored),
 `effective` (from the live `StorageMirrorConfig/default`; absent while the module is disabled), `applied` (the
-Application carries the stored values) and `reserved` (stored but not merged). In a `PUT`, an omitted key stays as it
-is and `null` removes the override, so an older client cannot clear a key it does not know.
+Application carries the stored values) and `reserved` (stored but not merged; empty now that every key has a chart
+path). In a `PUT`, an omitted key stays as it is and `null` removes the override, so an older client cannot clear a key
+it does not know.
 
-| API key | Chart path (all exist in `CH/values.yaml`, except the last) | Type and allowed values | Error |
+| API key | Chart path (all exist in `CH/values.yaml`) | Type and allowed values | Error |
 |---|---|---|---|
 | `volume.capacityGb` | `mirror.volume.capacityGb` | integer 1024..102400; multiple of 256 up to 9984, of 2560 from 10240 (`ValidateCapacity`, `CTL/internal/volume/volume.go`); not below the floor in section 5 | 422; 503 if the floor cannot be read |
 | `volume.tier` | `mirror.volume.tier` | `ZONAL` only, see section 8 | 422 |
@@ -58,14 +59,14 @@ is and `null` removes the override, so an older client cannot clear a key it doe
 | `schedules` | `mirror.schedules` | list of `{name, cron, timeZone, selector}`; unique names, 5-field cron that fires, valid time zone (as `ValidateSchedule`, `CTL/internal/controller/scheduler.go`); replaces the whole chart list, `[]` = none | 422 |
 | `retention.gc` | `mirror.retention.gc` | `None`, `Auto`, `Aggressive` (CRD enum) | 422 |
 | `adoptExisting` | `mirror.adoptExisting` | boolean | 400 |
-| `scheduleAll.{enabled, cron, kinds, gc, syncTimeout}` | `mirror.scheduleAll` (added by B3b) | reserved: validated and stored, not merged until B3b | 422 |
+| `scheduleAll.{enabled, cron, kinds, gc, syncTimeout}` | `mirror.scheduleAll.{enabled, cron, kinds, gc, syncTimeout}` | boolean; five-field UTC cron without `H` that fires, required when enabled; non-empty list of `repo`, `git`; `None`, `Auto`, `Aggressive` or empty; duration greater than zero or empty (as `ValidateScheduleAll`, `CTL/internal/controller/scheduler.go`) | 422 |
 
 Unknown keys, wrong JSON types and invalid JSON give 400. Errors name the field:
 `{"error": "...", "fields": {"volume.capacityGb": "..."}}`. In a sub-environment `PUT` gives 409, because the chart
 renders nothing there (`mainEnv` in `CH/templates/_helpers.tpl`).
 
 Checked with `helm template`: each override reaches `StorageMirrorConfig` (`tier` was only set to its current value),
-`defaults` and `retention` also reach the workflow child Application, and `scheduleAll` has no effect yet.
+`defaults` and `retention` also reach the workflow child Application.
 
 ## 4. Merge
 

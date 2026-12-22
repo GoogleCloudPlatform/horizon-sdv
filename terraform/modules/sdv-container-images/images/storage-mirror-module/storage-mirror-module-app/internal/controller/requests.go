@@ -62,6 +62,11 @@ type SyncRequest struct {
 	From   string
 	// Options apply to the run of this request only.
 	Options dispatch.RunOptions
+	// Batch makes the mirror a member of a batch, also when it joins another run or is refused. A mirror that is a member
+	// already gets no second request.
+	Batch Batch
+	// Due is the tick of a schedule: a run that started since then serves the request too.
+	Due time.Time
 }
 
 // SyncAnswer names the run that serves a sync request.
@@ -73,43 +78,75 @@ type SyncAnswer struct {
 	Joined bool
 	// NotApplied names the requested options that the joined request or run was not given.
 	NotApplied []string
+	// InBatch is set, also next to an error, when the mirror has recorded its part in the batch.
+	InBatch bool
 }
 
 // RequestSync records a sync request on the CR; the MirrorReconciler dispatches it. A mirror with an active run or a
 // pending request gets no second one: the answer names the existing one. live must read from the API server.
 func RequestSync(ctx context.Context, c client.Client, live client.Reader, req SyncRequest, now time.Time) (SyncAnswer, error) {
-	for attempt := 0; ; attempt++ {
-		var m smv1.StorageMirror
-		if err := live.Get(ctx, req.Mirror, &m); err != nil {
-			return SyncAnswer{}, err
-		}
-		if !m.DeletionTimestamp.IsZero() {
-			return SyncAnswer{}, ErrMirrorDeleting
-		}
-		if m.Spec.Suspend {
-			return SyncAnswer{}, ErrMirrorSuspended
-		}
-		if run := m.Status.CurrentRun; run != nil {
-			return SyncAnswer{RequestID: run.RequestID, RunID: run.WorkflowName, Joined: true, NotApplied: req.Options.Given()}, nil
-		}
-		if id := PendingRequest(&m); id != "" {
-			return SyncAnswer{RequestID: id, Joined: true, NotApplied: req.Options.NotIn(runOptions(&m, id))}, nil
-		}
-		id := dispatch.NewRequestID()
-		err := recordRequest(ctx, c, &m, req, id, now)
-		if apierrors.IsConflict(err) && attempt == 0 {
-			// Somebody changed the mirror since the read, possibly with a request of their own.
-			continue
-		}
-		if err != nil {
-			return SyncAnswer{}, err
-		}
-		if err := recordPending(ctx, c, live, &m, id, now); err != nil {
-			// The request is safe in the annotations: the reconciler sends it and writes pendingRequestId.
-			log.FromContext(ctx).Error(err, "pendingRequestId not written", "mirror", m.Name, "requestId", id)
-		}
-		return SyncAnswer{RequestID: id}, nil
+	retries := 1
+	if req.Batch.ID != "" {
+		// Joining a batch writes the status, which changes often while a run is active.
+		retries = 4
 	}
+	for attempt := 0; ; attempt++ {
+		ans, err := requestSync(ctx, c, live, req, now)
+		if !apierrors.IsConflict(err) || attempt == retries {
+			return ans, err
+		}
+		// Somebody changed the mirror since the read, possibly with a request of their own.
+	}
+}
+
+func requestSync(ctx context.Context, c client.Client, live client.Reader, req SyncRequest, now time.Time) (SyncAnswer, error) {
+	var m smv1.StorageMirror
+	if err := live.Get(ctx, req.Mirror, &m); err != nil {
+		return SyncAnswer{}, err
+	}
+	if b, ok := MemberOf(&m, req.Batch.ID); ok {
+		return SyncAnswer{RequestID: b.RequestID, RunID: b.WorkflowName, Joined: true, InBatch: true}, nil
+	}
+	// join records which request or run the batch follows on this mirror, or why there is none.
+	join := func(ans SyncAnswer, phase string, refused error) (SyncAnswer, error) {
+		if req.Batch.ID == "" {
+			return ans, refused
+		}
+		b := newMember(req.Batch, phase, "")
+		b.RequestID, b.WorkflowName = ans.RequestID, ans.RunID
+		if refused != nil {
+			b.Message = refused.Error()
+		}
+		if err := recordMember(ctx, c, &m, b); err != nil {
+			return SyncAnswer{}, err
+		}
+		ans.InBatch = true
+		return ans, refused
+	}
+	if !m.DeletionTimestamp.IsZero() {
+		return join(SyncAnswer{}, smv1.BatchRefused, ErrMirrorDeleting)
+	}
+	if m.Spec.Suspend {
+		return join(SyncAnswer{}, smv1.BatchRefused, ErrMirrorSuspended)
+	}
+	if run := m.Status.CurrentRun; run != nil {
+		return join(SyncAnswer{RequestID: run.RequestID, RunID: run.WorkflowName, Joined: true, NotApplied: req.Options.Given()}, smv1.BatchRunning, nil)
+	}
+	if id := PendingRequest(&m); id != "" {
+		return join(SyncAnswer{RequestID: id, Joined: true, NotApplied: req.Options.NotIn(runOptions(&m, id))}, smv1.BatchPending, nil)
+	}
+	if run := m.Status.LastRun; run != nil && !req.Due.IsZero() && startedSince(&m, req.Due) {
+		return join(SyncAnswer{RequestID: run.RequestID, RunID: run.WorkflowName, Joined: true, NotApplied: req.Options.Given()}, smv1.BatchRunning, nil)
+	}
+	id := dispatch.NewRequestID()
+	if err := recordRequest(ctx, c, &m, req, id, now); err != nil {
+		return SyncAnswer{}, err
+	}
+	if err := recordPending(ctx, c, live, &m, id, now); err != nil {
+		// The request is safe in the annotations: the reconciler sends it and writes pendingRequestId.
+		log.FromContext(ctx).Error(err, "pendingRequestId not written", "mirror", m.Name, "requestId", id)
+	}
+	return SyncAnswer{RequestID: id, InBatch: req.Batch.ID != ""}, nil
 }
 
 func recordRequest(ctx context.Context, c client.Client, m *smv1.StorageMirror, req SyncRequest, id string, now time.Time) error {
@@ -123,16 +160,20 @@ func recordRequest(ctx context.Context, c client.Client, m *smv1.StorageMirror, 
 	values[AnnotationSyncRequestID] = id
 	values[AnnotationSyncRequestedBy] = req.By
 	values[AnnotationSubmittedFrom] = req.From
+	values[AnnotationSyncBatch] = batchAnnotation(id, req.Batch)
 	return annotate(ctx, c, m, values)
 }
 
-// recordPending shows the request in the status. It writes the two pending fields only, and only while the request is
-// open: on a conflict (usually the reconciler, which has seen the annotations) it looks again.
+// recordPending shows the request in the status. It writes the two pending fields and the batch only, and only while the
+// request is open: on a conflict (usually the reconciler, which has seen the annotations) it looks again.
 func recordPending(ctx context.Context, c client.Client, live client.Reader, m *smv1.StorageMirror, id string, now time.Time) error {
 	first := true
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if !first {
-			if err := live.Get(ctx, client.ObjectKeyFromObject(m), m); err != nil {
+			// A new object: decoding into the old one keeps fields of list elements that are gone on the server.
+			key := client.ObjectKeyFromObject(m)
+			m = &smv1.StorageMirror{}
+			if err := live.Get(ctx, key, m); err != nil {
 				return client.IgnoreNotFound(err)
 			}
 		}
@@ -142,6 +183,7 @@ func recordPending(ctx context.Context, c client.Client, live client.Reader, m *
 		}
 		old := m.DeepCopy()
 		markPending(&m.Status, id, now)
+		adoptBatch(m, &m.Status)
 		return c.Status().Patch(ctx, m, client.MergeFromWithOptions(old, client.MergeFromWithOptimisticLock{}))
 	})
 }
@@ -291,6 +333,7 @@ func expirePending(m *smv1.StorageMirror, runs []Run, st *smv1.StorageMirrorStat
 		return
 	}
 	d := st.Dispatch
+	why := fmt.Sprintf("request %s is closed: another run or request took its place, or it was withdrawn", id)
 	switch {
 	case d == nil:
 		// Status of an earlier version, which had no dispatch record.
@@ -302,8 +345,8 @@ func expirePending(m *smv1.StorageMirror, runs []Run, st *smv1.StorageMirrorStat
 		if !dispatchOlderThan(d, now, pendingRequestTTL) {
 			return
 		}
-		setCondition(st, conditionDispatched, metav1.ConditionFalse, reasonNotStarted,
-			fmt.Sprintf("request %s was sent but no Workflow appeared within %s", id, pendingRequestTTL), m.Generation)
+		why = fmt.Sprintf("request %s was sent but no Workflow appeared within %s", id, pendingRequestTTL)
+		setCondition(st, conditionDispatched, metav1.ConditionFalse, reasonNotStarted, why, m.Generation)
 	case d.State == smv1.DispatchSending && !dispatchOlderThan(d, now, pendingRequestTTL):
 		// It may have been sent.
 		return
@@ -313,9 +356,9 @@ func expirePending(m *smv1.StorageMirror, runs []Run, st *smv1.StorageMirrorStat
 		return
 	default:
 		st.Dispatch = nil
-		setCondition(st, conditionDispatched, metav1.ConditionTrue, reasonFolded,
-			fmt.Sprintf("request %s is closed: another run or request took its place, or it was withdrawn", id), m.Generation)
+		setCondition(st, conditionDispatched, metav1.ConditionTrue, reasonFolded, why, m.Generation)
 	}
+	closeBatches(st, id, why)
 	clearPending(st)
 }
 
@@ -391,6 +434,7 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 		if open {
 			log.FromContext(ctx).Info("sync request folded into active run", "mirror", m.Name, "requestId", id)
 			closeRequest(st, at, id)
+			moveBatches(st, id)
 			setCondition(st, conditionDispatched, metav1.ConditionTrue, reasonFolded, foldedMessage(id, st, runOptions(m, id)), m.Generation)
 		}
 		return 0, nil
@@ -410,11 +454,13 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 		template, by = dispatch.TemplateCreate, m.Annotations[smv1.AnnotationCreatedBy]
 		if err := dispatch.ValidateCreate(params); err != nil {
 			closeRequest(st, at, id)
+			closeBatches(st, id, err.Error())
 			setCondition(st, conditionDispatched, metav1.ConditionFalse, reasonInvalidSpec, err.Error(), m.Generation)
 			return 0, nil
 		}
 	} else if m.Spec.Suspend {
 		closeRequest(st, at, id)
+		closeBatches(st, id, "mirror is suspended")
 		setCondition(st, conditionDispatched, metav1.ConditionFalse, "Suspended", "mirror is suspended", m.Generation)
 		return 0, nil
 	}
@@ -429,6 +475,7 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 			return 0, err
 		}
 	}
+	batch, _ := noteFor(m, id)
 	by = firstNonEmpty(by, dispatch.ControllerUser)
 	params["requestId"] = id
 	params["submittedBy"] = by
@@ -436,6 +483,7 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 		Template:      template,
 		SubmittedBy:   by,
 		SubmittedFrom: m.Annotations[AnnotationSubmittedFrom],
+		BatchID:       batch.ID,
 		Params:        params,
 	})
 }
@@ -512,9 +560,12 @@ func (r *MirrorReconciler) saveOutcome(ctx context.Context, m *smv1.StorageMirro
 	first := true
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if !first {
-			if err := r.live().Get(ctx, client.ObjectKeyFromObject(m), m); err != nil {
+			// A new object, see recordPending.
+			var cur smv1.StorageMirror
+			if err := r.live().Get(ctx, client.ObjectKeyFromObject(m), &cur); err != nil {
 				return err
 			}
+			*m = cur
 		}
 		first = false
 		apply(&m.Status)

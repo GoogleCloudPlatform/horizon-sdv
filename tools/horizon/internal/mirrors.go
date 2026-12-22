@@ -312,6 +312,51 @@ func CmdMirrorRuns(ctx context.Context, c *Client, name string, out io.Writer) e
 	return tw.Flush()
 }
 
+// CmdMirrorBatch prints the state of a batch sync and of its mirrors.
+func CmdMirrorBatch(ctx context.Context, c *Client, id string, out io.Writer) error {
+	b, err := c.MirrorDo(ctx, http.MethodGet, "/syncs/"+url.PathEscape(id), nil)
+	if err != nil {
+		return err
+	}
+	if IsJSON() {
+		return printJSON(out, b)
+	}
+	var resp struct {
+		BatchID     string `json:"batchId"`
+		RequestedAt string `json:"requestedAt"`
+		Aggregate   struct {
+			State     string `json:"state"`
+			Total     int    `json:"total"`
+			Running   int    `json:"running"`
+			Succeeded int    `json:"succeeded"`
+			Failed    int    `json:"failed"`
+			Missing   int    `json:"missing"`
+		} `json:"aggregate"`
+		Mirrors []struct {
+			Name      string `json:"name"`
+			RequestID string `json:"requestId"`
+			RunID     string `json:"runId"`
+			Phase     string `json:"phase"`
+			Message   string `json:"message"`
+		} `json:"mirrors"`
+	}
+	if err := json.Unmarshal(b, &resp); err != nil {
+		return err
+	}
+	a := resp.Aggregate
+	fmt.Fprintf(out, "batch %s (%s): %s, %d mirrors: %d running, %d succeeded, %d failed", resp.BatchID, resp.RequestedAt, a.State, a.Total, a.Running, a.Succeeded, a.Failed)
+	if a.Missing > 0 {
+		fmt.Fprintf(out, " (%d not found: unknown name, deleted or not recorded)", a.Missing)
+	}
+	fmt.Fprintln(out)
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tPHASE\tRUN\tREQUEST\tMESSAGE")
+	for _, m := range resp.Mirrors {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.Name, m.Phase, m.RunID, m.RequestID, m.Message)
+	}
+	return tw.Flush()
+}
+
 func printJSON(out io.Writer, raw []byte) error {
 	var v interface{}
 	if err := json.Unmarshal(raw, &v); err != nil {

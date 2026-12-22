@@ -111,6 +111,10 @@ to reuse the Filestore instance of an existing Jenkins mirror, set `mirror.volum
 done; mirrors and their data are not touched. To keep the former behaviour, set `mirror.retention.gc: Aggressive`. To run it
 only when it is needed, use `horizon mirror sync NAME --gc Aggressive`.
 
+**If the Jenkins Sync Mirror job runs on a cron with `SYNC_ALL_EXISTING_MIRRORS`:** set `mirror.scheduleAll` in the module chart instead.
+It takes a five-field cron in UTC. Replace Jenkins hashed values (`H`) with explicit minutes and hours; they are refused. The README of
+the module describes the keys.
+
 ## Related documentation
 
 - [gitops/modules/storage-gcs-module/README.md](../../gitops/modules/storage-gcs-module/README.md)

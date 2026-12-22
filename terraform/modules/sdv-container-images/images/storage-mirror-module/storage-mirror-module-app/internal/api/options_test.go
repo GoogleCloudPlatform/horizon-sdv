@@ -137,7 +137,9 @@ func TestJoinedSyncNamesTheOptionsNotApplied(t *testing.T) {
 			`{"mirror":"aosp","requestId":"` + first.RequestID + `","detail":"a run was already requested; not applied: gc, syncTimeout"},` +
 			`{"mirror":"busy","requestId":"r7","runId":"sync-7","detail":"a run is already active; not applied: gc, syncTimeout"}]}`,
 	} {
-		if rec := do(t, s, "POST", "/api/v1/syncs", "hapi", body); rec.Code != http.StatusAccepted || strings.TrimSpace(rec.Body.String()) != want {
+		rec := do(t, s, "POST", "/api/v1/syncs", "hapi", body)
+		want = `{"batchId":"` + batchOf(t, rec) + `","items":[{"name":"aosp","requestId":"` + first.RequestID + `"},{"name":"busy","requestId":"r7"}],` + strings.TrimPrefix(want, "{")
+		if rec.Code != http.StatusAccepted || strings.TrimSpace(rec.Body.String()) != want {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}

@@ -88,6 +88,16 @@ mirror:
   #  - name: nightly
   #    cron: "0 1 * * *"
   #    timeZone: UTC
+  # Sync all mirrors of the given kinds as one batch, in addition to the schedules above. Suspended mirrors are left out;
+  # a mirror with an active or requested run joins the batch with that run.
+  scheduleAll:
+    enabled: false
+    # Five fields, UTC, for example "0 2 * * 6". Jenkins hashed values (H) are refused.
+    cron: ""
+    kinds: [repo]
+    # For these runs only: None, Auto or Aggressive, and a duration such as 6h. Empty: the settings of the mirror and module.
+    gc: ""
+    syncTimeout: ""
   concurrency:
     # Argo semaphore storage-mirror-semaphores/sync (WorkflowTemplates only; not part of StorageMirrorConfig).
     maxParallelSyncs: 1

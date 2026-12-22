@@ -123,6 +123,15 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	} else {
 		cond(&st, "SchedulesValid", metav1.ConditionTrue, "Valid", "", cfg.Generation)
 	}
+	if all := cfg.Spec.ScheduleAll; all == nil {
+		meta.RemoveStatusCondition(&st.Conditions, conditionScheduleAll)
+	} else if !all.Enabled {
+		cond(&st, conditionScheduleAll, metav1.ConditionTrue, "Disabled", "", cfg.Generation)
+	} else if _, err := ValidateScheduleAll(all); err != nil {
+		cond(&st, conditionScheduleAll, metav1.ConditionFalse, "InvalidSchedule", err.Error(), cfg.Generation)
+	} else {
+		cond(&st, conditionScheduleAll, metav1.ConditionTrue, "Valid", "", cfg.Generation)
+	}
 
 	if cfg.Annotations[AnnotationVolumeDestroyed] == "true" {
 		st.Volume = smv1.VolumeStatus{Phase: "Destroyed"}

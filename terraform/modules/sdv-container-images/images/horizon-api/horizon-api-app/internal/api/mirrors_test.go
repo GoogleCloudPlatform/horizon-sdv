@@ -104,6 +104,33 @@ func TestMirrorProxyGates(t *testing.T) {
 	}
 }
 
+func TestMirrorBatchRoute(t *testing.T) {
+	t.Parallel()
+	var got []string
+	s := mirrorServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
+	}), true)
+	const id = "0123456789abcdef01234567"
+	for _, batch := range []string{id, "short", "../mirrors", "0123456789ABCDEF01234567"} {
+		req := httptest.NewRequest("GET", "/v1/storage-mirror/syncs/x", nil)
+		req.SetPathValue("batchId", batch)
+		rec := httptest.NewRecorder()
+		s.handleMirrorProxy(rec, req, &horizonauth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/syncs/{batchId}"))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", batch, rec.Code)
+		}
+	}
+	if len(got) != 1 || got[0] != "GET /api/v1/syncs/"+id {
+		t.Errorf("upstream calls %q", got)
+	}
+}
+
+// mirrorPath fills the parameters of a route pattern with valid values.
+func mirrorPath(rt mirrorRoute) string {
+	return strings.NewReplacer("{name}", "aosp", "{batchId}", "0123456789abcdef01234567").Replace(rt.pattern)
+}
+
 // newMirrorRoleEnv is a roleEnv whose Storage Mirror module is enabled and answers 200 to every
 // call. upstreamCalls counts the calls that reached the module.
 func newMirrorRoleEnv(t *testing.T, auth authFixture, roleChecks bool) (e *roleEnv, logs *bytes.Buffer, upstreamCalls *atomic.Int32) {
@@ -125,7 +152,7 @@ func TestMirrorRouteAuthorizationAndAudit(t *testing.T) {
 	auth := newAuthFixture(t)
 	e, logs, upstreamCalls := newMirrorRoleEnv(t, auth, true)
 	for _, rt := range mirrorRoutes() {
-		path := strings.ReplaceAll(rt.pattern, "{name}", "aosp")
+		path := mirrorPath(rt)
 		t.Run(rt.method+" "+path, func(t *testing.T) {
 			logs.Reset()
 			upstreamCalls.Store(0)
@@ -178,7 +205,7 @@ func TestMirrorRoutesWithRoleChecksOff(t *testing.T) {
 	auth := newAuthFixture(t)
 	e, _, upstreamCalls := newMirrorRoleEnv(t, auth, false)
 	for _, rt := range mirrorRoutes() {
-		path := strings.ReplaceAll(rt.pattern, "{name}", "aosp")
+		path := mirrorPath(rt)
 		t.Run(rt.method+" "+path, func(t *testing.T) {
 			upstreamCalls.Store(0)
 			if rec := e.call(rt.method, path, "{}", nil); rec.Code != http.StatusUnauthorized {

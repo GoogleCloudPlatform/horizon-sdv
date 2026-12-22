@@ -95,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/mirrors/{name}/status", s.mirrorStatus)
 	mux.HandleFunc("GET /api/v1/mirrors/{name}/runs", s.mirrorRuns)
 	mux.HandleFunc("POST /api/v1/syncs", s.batchSync)
+	mux.HandleFunc("GET /api/v1/syncs/{batchId}", s.getBatch)
 	mux.HandleFunc("POST /api/v1/import", s.importMirrors)
 	mux.HandleFunc("GET /api/v1/volume", s.getVolume)
 	mux.HandleFunc("DELETE /api/v1/volume", s.destroyVolume)

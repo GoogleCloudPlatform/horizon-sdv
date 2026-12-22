@@ -79,7 +79,7 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 
 | Check | kind | apiserver-only |
 |---|---|---|
-| CRD CEL rules (config name, capacity, immutable fields, kind/spec match) against a real API server | yes | yes |
+| CRD CEL rules (config name, capacity, immutable fields, kind/spec match, `scheduleAll` cron) against a real API server | yes | yes |
 | Admission policy: only `storage-mirror-sync` may mount `storage-mirror-rw` | yes | yes |
 | Admission policy: `storage-mirror-sync` pods mount only `storage-mirror-git-*` and `storage-mirror-module-api-tls` Secrets | yes | yes |
 | Module, WorkflowTemplates and Sensors accepted with strict field validation (Argo full schema incl. `workflowMetadata.labelsFrom`, plural `semaphores` / `mutexes`) | yes | yes |
@@ -89,6 +89,7 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 | Two parallel sync requests: one request id, one run | real Workflow | one event |
 | Events webhook down: the request stays pending and is sent again with the same id | no | yes |
 | Per-run `gc` and timeout of create, sync and batch sync: sent with their run only (also after a retry), shown as not applied to a joining sync, 422 for bad values | no | yes |
+| Batch sync: `GET /syncs/{batchId}` while running, after a failed and after a successful run, with an unknown mirror; unknown batch 404; `scheduleAll` starts a batch with its options | end state and batch label | yes |
 | A create Workflow without a StorageMirror (posted to the webhook) is not adopted | n/a | yes |
 | Purge (delete run, then CR released) and Retain delete | yes | yes |
 | repo mirror (`repo init --mirror`, prune-refs), git mirror, git-lfs auto detection and fetch | yes | no |

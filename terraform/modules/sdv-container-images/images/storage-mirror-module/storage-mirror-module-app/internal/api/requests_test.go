@@ -124,7 +124,7 @@ func TestSyncResponsesAndPendingStatus(t *testing.T) {
 	}
 
 	rec = do(t, s, "POST", "/api/v1/syncs", "hapi", `{"mirrors":["aosp","busy","nope"]}`)
-	want := `{"results":[` +
+	want := `{"batchId":"` + batchOf(t, rec) + `","items":[{"name":"aosp","requestId":"` + id + `"},{"name":"busy","requestId":"r7"},{"name":"nope"}],"results":[` +
 		`{"mirror":"aosp","requestId":"` + id + `","detail":"a run was already requested"},` +
 		`{"mirror":"busy","requestId":"r7","runId":"sync-7","detail":"a run is already active"},` +
 		`{"mirror":"nope","detail":"mirror not found or not managed (use POST /api/v1/import)"}]}`

@@ -245,6 +245,7 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 	if at, open := openSyncRequest(m); open && !awaiting {
 		// The delete replaces a sync request that was not sent.
 		closeRequest(&st, at, requestID(m))
+		closeBatches(&st, requestID(m), ErrMirrorDeleting.Error())
 	}
 	id := m.Annotations[smv1.AnnotationDeleteRequestID]
 	requeue := statusWriteEvery

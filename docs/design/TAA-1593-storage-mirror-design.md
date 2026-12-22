@@ -654,6 +654,12 @@ spec:
       cron: "0 1 * * *"
       timeZone: UTC
       selector: {}                 # label selector over StorageMirror; {} = all
+  scheduleAll:                     # one batch over all mirrors of these kinds; chart default is enabled: false
+    enabled: true
+    cron: "0 2 * * 6"              # five fields, UTC; Jenkins H is refused
+    kinds: [repo]
+    gc: None                       # these runs only
+    syncTimeout: 20h               # these runs only
   retention:
     syncHistoryLimit: 10
     pruneRefs: ["refs/changes/*"]  # parity with utils.sh:533
@@ -792,7 +798,8 @@ the controller falls back to the caller name if the header is absent. `/health` 
 | `GET /api/v1/mirrors/{name}` | **Get** | spec, status, catalog entry |
 | `PATCH /api/v1/mirrors/{name}` | Update mutable fields | `manifestRef`, `manifestFile`, `syncJobs`, `branches`, `lfs`, `schedule`, `suspend`. `422` on immutable fields. |
 | `POST /api/v1/mirrors/{name}/sync` | **Sync** one mirror | `202` with `{requestId}`; the id (and `runId`) of the existing request or run if one is already pending or running (idempotent). Optional body `{"gc", "syncTimeout"}` for this run only; `detail` names options that a joined run was not given. |
-| `POST /api/v1/syncs` | **Batch sync** | Body `{"all": true}` or `{"mirrors": [..]}`, optionally with `gc` and `syncTimeout` for these runs. Returns per-mirror request IDs. Parity with *Sync All*. |
+| `POST /api/v1/syncs` | **Batch sync** | Body `{"all": true}` (optionally with `kinds`) or `{"mirrors": [..]}`, optionally with `gc` and `syncTimeout` for these runs. Returns `batchId` and per-mirror request IDs. Parity with *Sync All*. |
+| `GET /api/v1/syncs/{batchId}` | **Batch state** | `running`, `succeeded` or `failed`, counts and the result of each mirror, computed from the mirrors. `404` when unknown or expired. |
 | `GET /api/v1/mirrors/{name}/status` | **Get sync status** | `phase`, `currentRun` with latest `progress` when available, `lastRun`, `pendingRequestId` |
 | `GET /api/v1/mirrors/{name}/runs` | Run history | From `status.history` |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Request cancellation | `202` after requesting `Stop` on the Workflow. Agent cleanup requires that the agent has started. |
@@ -882,7 +889,8 @@ verbs support `--json` (`horizon.IsJSON()`) and the common API flags (`horizon.A
 | `horizon mirror create <name> --kind repo [--manifest-url U] [--manifest-ref R] [--manifest-file F] [--sync-jobs N] [--schedule CRON\|none\|inherit] [--lfs ...] [--gc G] [--timeout T] [--no-sync] [--wait]` | `POST .../mirrors` |
 | `horizon mirror create <name> --kind git --url U [--branches a,b] [--credentials-secret S] [--lfs auto] [--gc G] [--timeout T]` | `POST .../mirrors` |
 | `horizon mirror update <name> [--manifest-ref R] [--manifest-file F] [--sync-jobs N] [--branches ...] [--lfs ...] [--schedule ...] [--suspend\|--resume]` | `PATCH .../mirrors/{name}` |
-| `horizon mirror sync <name>... \| --all [--gc G] [--timeout T] [--wait] [--watch]` | `POST .../mirrors/{name}/sync`, `POST .../syncs` |
+| `horizon mirror sync <name>... \| --all [--kind repo\|git] [--gc G] [--timeout T] [--wait] [--watch]` | `POST .../mirrors/{name}/sync`, `POST .../syncs` |
+| `horizon mirror batch <batchId>` | `GET .../syncs/{batchId}` |
 | `horizon mirror status <name> [--watch] [--interval 5s]` | `GET .../mirrors/{name}/status` |
 | `horizon mirror runs <name>` | `GET .../mirrors/{name}/runs` |
 | `horizon mirror cancel <name>` | `POST .../mirrors/{name}/sync/cancel` |
@@ -937,8 +945,8 @@ have a mirror label. All use KSA `storage-mirror-sync`. For both create and sync
 ### 9.2 Batch, concurrency, retries, timeout
 
 - **Batch** (`POST /syncs`) dispatches one sync event per mirror. Argo runs at most `maxParallelSyncs` of them; the
-  others stay Pending on the semaphore. Another mirror's failure does not affect the rest, and the batch result is the
-  set of run results, as in `sync_mirror.sh:143-205`.
+  others stay Pending on the semaphore. Another mirror's failure does not affect the rest, and the batch fails at the end if
+  one of them failed (`GET /syncs/{batchId}`), as in `sync_mirror.sh:143-205`.
 - **Concurrency is enforced by Argo** for API and scheduled runs:
   - `synchronization.semaphores`: ConfigMap `storage-mirror-semaphores` key `sync` (value = `maxParallelSyncs`,
     rendered by Helm) on create, sync and delete.
@@ -961,7 +969,8 @@ have a mirror label. All use KSA `storage-mirror-sync`. For both create and sync
   default. The controller copies the result into `status.history` before the TTL removes the Workflow.
 - Schedules are controller-driven (section 6.4), not CronWorkflows: the schedules live in the config CRD, the controller
   knows the full mirror list and can skip mirrors that are already running (*Forbid*). A schedule tick goes through the
-  same webhook and Sensor as an API sync, with `horizonSubmittedBy: storage-mirror-scheduler`.
+  same webhook and Sensor as an API sync, with `horizonSubmittedBy: storage-mirror-scheduler`. `scheduleAll` is the counterpart of
+  the Jenkins cron with `SYNC_ALL_EXISTING_MIRRORS`: one batch per tick over all mirrors of the given kinds.
 
 ---
 

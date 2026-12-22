@@ -40,6 +40,12 @@ func TestBodyCarriesEveryParameter(t *testing.T) {
 	if body["workflowTemplateName"] != TemplateSync || body["horizonModule"] != "storage-mirror" || body["horizonSubmittedFrom"] != "api" {
 		t.Errorf("unexpected envelope: %v", body)
 	}
+	if _, ok := body["batchId"]; ok {
+		t.Error("batchId without a batch")
+	}
+	if body, _ = d.Body(Request{Template: TemplateSync, BatchID: "b1", Params: map[string]string{"requestId": "r1", "mirror": "aosp"}}); body["batchId"] != "b1" {
+		t.Errorf("batchId: %v", body)
+	}
 }
 
 func TestBodyRejectsMultiline(t *testing.T) {

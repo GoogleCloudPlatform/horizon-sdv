@@ -14,6 +14,16 @@
 
 package dispatch
 
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	smv1 "storage-mirror-module/api/v1alpha1"
+)
+
 // RunOptions are the settings a request overrides for its own run. An empty field was not given; an explicit value is
 // never empty (the API refuses it), so "None" is a value like any other.
 type RunOptions struct {
@@ -35,3 +45,59 @@ func (o RunOptions) NotIn(other RunOptions) []string {
 
 // Given names the options that were given.
 func (o RunOptions) Given() []string { return o.NotIn(RunOptions{}) }
+
+// ParseRunOptions validates the options of a request. timeoutField names the timeout in the message.
+func ParseRunOptions(gc, timeout *string, timeoutField string) (RunOptions, error) {
+	var o RunOptions
+	if gc != nil {
+		for _, v := range []string{smv1.GCNone, smv1.GCAuto, smv1.GCAggressive} {
+			if strings.EqualFold(*gc, v) {
+				o.GC = v
+			}
+		}
+		if o.GC == "" {
+			return o, fmt.Errorf("gc: must be None, Auto or Aggressive")
+		}
+	}
+	if timeout != nil {
+		d, ok := parseTimeout(*timeout)
+		if !ok {
+			return o, fmt.Errorf("%s: must be a duration greater than zero, for example 6h or 90m", timeoutField)
+		}
+		// One spelling per duration, so 90m and 1h30m compare equal.
+		o.SyncTimeout = d.String()
+	}
+	return o, nil
+}
+
+// parseTimeout reads what the agent accepts (ParseTimeout in storage-mirror-sync): a Go duration, or a number with an
+// optional s, m, h or d. The agent falls back to its default for anything else, so that is refused here.
+func parseTimeout(s string) (time.Duration, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		return d, d > 0
+	}
+	unit := time.Second
+	switch s[len(s)-1] {
+	case 's':
+		s = s[:len(s)-1]
+	case 'm':
+		unit, s = time.Minute, s[:len(s)-1]
+	case 'h':
+		unit, s = time.Hour, s[:len(s)-1]
+	case 'd':
+		unit, s = 24*time.Hour, s[:len(s)-1]
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	// The comparison is false for NaN and keeps the conversion in range.
+	if n := f * float64(unit); n >= 1 && n < math.MaxInt64 {
+		return time.Duration(n), true
+	}
+	return 0, false
+}

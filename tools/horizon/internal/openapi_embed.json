@@ -764,7 +764,7 @@
     },
     "/v1/storage-mirror/syncs": {
       "post": {
-        "description": "Body `{\"all\":true}` or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.",
+        "description": "Body `{\"all\":true}` (optionally with `kinds`) or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{batchId, items:[{name, requestId?}], results:[{mirror, requestId?, runId?, detail?}]}`, both lists with one entry per mirror; a mirror that cannot be synced has a `detail` and no `requestId`. Follow the batch with GET /v1/storage-mirror/syncs/{batchId}. `batchId` is absent when no mirror could record the batch, for example when every name is unknown.",
         "operationId": "syncMirrors",
         "requestBody": {
           "content": {
@@ -772,6 +772,10 @@
               "schema": {
                 "additionalProperties": true,
                 "properties": {
+                  "all": {
+                    "description": "Every mirror that is not suspended.",
+                    "type": "boolean"
+                  },
                   "gc": {
                     "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
                     "enum": [
@@ -780,6 +784,25 @@
                       "Aggressive"
                     ],
                     "type": "string"
+                  },
+                  "kinds": {
+                    "description": "Only together with `all`: the kinds to sync. Absent: all kinds.",
+                    "items": {
+                      "enum": [
+                        "repo",
+                        "git"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "mirrors": {
+                    "description": "Mirror names; ignored with `all`.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
                   },
                   "syncTimeout": {
                     "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
@@ -837,6 +860,69 @@
           }
         },
         "summary": "Sync several mirrors",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/syncs/{batchId}": {
+      "get": {
+        "description": "Returns `{batchId, requestedAt, aggregate:{state, total, running, succeeded, failed, missing}, mirrors:[{name, requestId?, runId?, phase, result?, message?}]}`. `state` is `running` while a mirror waits or runs, then `failed` if at least one failed, else `succeeded`. `phase` is Pending, Running, Succeeded, Failed, Error, Refused (suspended or being deleted) or NotRun (the request ended without a run, or got none within 2 hours; a run that starts later still counts); `result` is `succeeded` or `failed` once the mirror is done. A mirror that joined an earlier request or run has the ids and the result of that one. `missing` counts the mirrors of the batch that are unknown, deleted since or could not record the request; they are part of `failed`. 404: unknown batch, or expired (a mirror keeps its latest 100 batches).",
+        "operationId": "getMirrorBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{24}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "State of a batch sync",
         "tags": [
           "Storage Mirror"
         ]

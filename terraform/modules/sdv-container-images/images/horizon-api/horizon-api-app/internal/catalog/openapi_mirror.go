@@ -80,6 +80,12 @@ func openapiMirrorPaths() map[string]interface{} {
 		return map[string]interface{}{"name": n, "in": "query", "schema": map[string]interface{}{"type": "string"}, "description": d}
 	}
 	byName := []interface{}{nameParam}
+	syncsBody := optionsBody("Selection and options of the runs", "syncTimeout", true)
+	syncsProps := syncsBody["content"].(map[string]interface{})["application/json"].(map[string]interface{})["schema"].(map[string]interface{})["properties"].(map[string]interface{})
+	syncsProps["all"] = map[string]interface{}{"type": "boolean", "description": "Every mirror that is not suspended."}
+	syncsProps["mirrors"] = map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "Mirror names; ignored with `all`."}
+	syncsProps["kinds"] = map[string]interface{}{"type": "array", "minItems": 1, "items": map[string]interface{}{"type": "string", "enum": []interface{}{"repo", "git"}},
+		"description": "Only together with `all`: the kinds to sync. Absent: all kinds."}
 	return map[string]interface{}{
 		"/v1/storage-mirror/mirrors": map[string]interface{}{
 			"get": op("listMirrors", "List mirrors", "Managed mirrors (StorageMirror resources) and catalog-only entries of metadata.yaml (`managed: false`).",
@@ -104,7 +110,11 @@ func openapiMirrorPaths() map[string]interface{} {
 			"get": op("listMirrorRuns", "Run history", "Run IDs are Workflow names; use /v1/workflows/{workflowName}/log for logs.", byName, nil),
 		},
 		"/v1/storage-mirror/syncs": map[string]interface{}{
-			"post": writeOp("syncMirrors", "Sync several mirrors", "Body `{\"all\":true}` or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.", nil, optionsBody("Selection and options of the runs", "syncTimeout", true)),
+			"post": writeOp("syncMirrors", "Sync several mirrors", "Body `{\"all\":true}` (optionally with `kinds`) or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{batchId, items:[{name, requestId?}], results:[{mirror, requestId?, runId?, detail?}]}`, both lists with one entry per mirror; a mirror that cannot be synced has a `detail` and no `requestId`. Follow the batch with GET /v1/storage-mirror/syncs/{batchId}. `batchId` is absent when no mirror could record the batch, for example when every name is unknown.", nil, syncsBody),
+		},
+		"/v1/storage-mirror/syncs/{batchId}": map[string]interface{}{
+			"get": op("getMirrorBatch", "State of a batch sync", "Returns `{batchId, requestedAt, aggregate:{state, total, running, succeeded, failed, missing}, mirrors:[{name, requestId?, runId?, phase, result?, message?}]}`. `state` is `running` while a mirror waits or runs, then `failed` if at least one failed, else `succeeded`. `phase` is Pending, Running, Succeeded, Failed, Error, Refused (suspended or being deleted) or NotRun (the request ended without a run, or got none within 2 hours; a run that starts later still counts); `result` is `succeeded` or `failed` once the mirror is done. A mirror that joined an earlier request or run has the ids and the result of that one. `missing` counts the mirrors of the batch that are unknown, deleted since or could not record the request; they are part of `failed`. 404: unknown batch, or expired (a mirror keeps its latest 100 batches).",
+				[]interface{}{map[string]interface{}{"name": "batchId", "in": "path", "required": true, "schema": map[string]interface{}{"type": "string", "pattern": "^[0-9a-f]{24}$"}}}, nil),
 		},
 		"/v1/storage-mirror/import": map[string]interface{}{
 			"post": writeOp("importMirrors", "Manage catalog-only mirrors", "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{}` or `{\"mirrors\":[...]}`.", nil, jsonBody("")),

@@ -135,10 +135,28 @@ func TestConfigCEL(t *testing.T) {
 	sshDefault := validConfig()
 	sshDefault.Spec.Defaults.Repo.ManifestURL = "ssh://example.com/manifest"
 	mustFail(t, "defaults.repo.manifestUrl not https", c.Create(ctx, sshDefault), "")
+	for what, bad := range map[string]struct {
+		all  smv1.ScheduleAllSpec
+		want string
+	}{
+		"scheduleAll with a hashed cron":     {smv1.ScheduleAllSpec{Enabled: true, Cron: "H 2 * * *"}, "Jenkins hashed cron (H) is not supported; use explicit minutes and hours (UTC)"},
+		"scheduleAll with H(0-29)":           {smv1.ScheduleAllSpec{Cron: "H(0-29) 2 * * *"}, "Jenkins hashed cron (H) is not supported"},
+		"scheduleAll enabled without a cron": {smv1.ScheduleAllSpec{Enabled: true}, "cron is required when scheduleAll is enabled"},
+		"scheduleAll with an unknown kind":   {smv1.ScheduleAllSpec{Kinds: []string{"svn"}}, "scheduleAll.kinds"},
+		"scheduleAll with an unknown gc":     {smv1.ScheduleAllSpec{GC: "maybe"}, "scheduleAll.gc"},
+	} {
+		c1 := validConfig()
+		c1.Spec.ScheduleAll = &bad.all
+		mustFail(t, what, c.Create(ctx, c1), bad.want)
+	}
 
 	cfg := validConfig()
+	cfg.Spec.ScheduleAll = &smv1.ScheduleAllSpec{Enabled: true, Cron: "0 2 * * THU"}
 	if err := c.Create(ctx, cfg); err != nil {
 		t.Fatalf("valid config: %v", err)
+	}
+	if k := cfg.Spec.ScheduleAll.Kinds; len(k) != 1 || k[0] != "repo" {
+		t.Errorf("scheduleAll.kinds default: %v", k)
 	}
 	if cfg.Spec.Volume.ResourceID != "sdv-storage-mirror" || cfg.Spec.Layout.RootSubdir != "horizon-mirrors" || cfg.Spec.Defaults.LFS != "Disabled" {
 		t.Errorf("defaults not applied: %+v", cfg.Spec)

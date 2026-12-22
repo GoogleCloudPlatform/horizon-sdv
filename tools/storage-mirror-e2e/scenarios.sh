@@ -116,6 +116,8 @@ spec: {volume: {capacityGb: 1024, zone: "e2e-zone", network: "e2e-network"}}
 EOF
 )"
   check "CEL: StorageMirrorConfig must be named default" grep -q "must be named default" <<<"${out}"
+  out="$(k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"scheduleAll":{"enabled":true,"cron":"H 2 * * *"}}}' --dry-run=server 2>&1 || true)"
+  check "CEL: scheduleAll refuses a Jenkins hashed cron" grep -qF "Jenkins hashed cron (H) is not supported; use explicit minutes and hours (UTC)" <<<"${out}"
   out="$(k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"volume":{"capacityGb":768}}}' --dry-run=server 2>&1 || true)"
   check "CEL: capacity cannot shrink / below minimum" grep -qiE "decreased|should be greater than or equal to 1024" <<<"${out}"
   out="$(k apply --dry-run=server -f - 2>&1 <<'EOF' || true
@@ -237,9 +239,9 @@ sc_sync_progress() {
 }
 
 sc_batch_semaphore() {
-  api POST /syncs '{"all":true}' >/dev/null
-  check "batch sync: HTTP 202" test "$(status_code)" = 202
-  local max=0 n start
+  local max=0 n start batch
+  batch="$(api POST /syncs '{"all":true}' | jq -r '.batchId // empty')"
+  check "batch sync: HTTP 202 with a batch id" test "$(status_code)/${#batch}" = 202/24
   start=$(date +%s)
   while (( $(date +%s) - start < 900 )); do
     n="$(running_count)"
@@ -252,6 +254,7 @@ sc_batch_semaphore() {
   done
   check "semaphore: at most 1 mirror workflow Running at a time (max seen ${max})" test "${max}" -le 1
   check "batch: both mirrors Ready afterwards" bash -c "[ \"\$(curl -sS --cacert ${WORK_DIR}/ca.crt -H 'Authorization: Bearer $(cat "${WORK_DIR}/token")' --resolve ${API_HOST}:18443:127.0.0.1 ${API}/mirrors | jq '[.items[] | select(.managed and .status.phase == \"Ready\")] | length')\" -ge 2 ]"
+  check "batch: ends as succeeded; its Workflows carry the batch label" test "$(batch_state "${batch}" | cut -d' ' -f1)/$(workflows_json | jq --arg b "${batch}" '[.items[] | select(.metadata.labels["storagemirror.horizon-sdv.io/batch-id"] == $b)] | length > 0')" = succeeded/true
 }
 
 sc_mutex() {
@@ -614,6 +617,63 @@ sc_sim_options() {
   TIMEOUT=30 POLL=1 wait_for cr_absent opts
 }
 
+# batch_state ID prints "state total/running/succeeded/failed/missing".
+batch_state() { api GET "/syncs/$1" | jq -r '.aggregate | "\(.state) \(.total)/\(.running)/\(.succeeded)/\(.failed)/\(.missing)"'; }
+batch_is() { [[ "$(batch_state "$1")" == "$2" ]]; }
+# last_batch NAME prints the newest batch of a mirror.
+last_batch() { cr_json "$1" | jq -r '.status.batches[0].batchId // empty'; }
+new_batch() { local b; b="$(last_batch "$1")"; [[ -n "${b}" && "${b}" != "$2" ]]; }
+
+sc_sim_batch() {
+  local n rid batch id1 id2 res
+  for n in batch1 batch2; do
+    rid="$(api POST /mirrors "{\"name\":\"${n}\",\"kind\":\"git\",\"git\":{\"url\":\"https://example.com/${n}.git\"}}" | jq -r .requestId)"
+    TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+    sim_workflow "storage-mirror-create-${n}" storage-mirror-create "${n}" "${rid}" Succeeded
+    TIMEOUT=30 POLL=1 wait_for phase_is "${n}" Ready
+  done
+  api POST /syncs '{"all":true,"kinds":["repo"]}' >/dev/null
+  check "sim: batch sync of a kind without mirrors gets HTTP 422" test "$(status_code)" = 422
+
+  res="$(api POST /syncs '{"mirrors":["batch1","batch2","unknown"]}')"
+  batch="$(jq -r .batchId <<<"${res}")"
+  id1="$(jq -r '.results[] | select(.mirror == "batch1") | .requestId' <<<"${res}")"
+  id2="$(jq -r '.results[] | select(.mirror == "batch2") | .requestId' <<<"${res}")"
+  check "sim: a batch is readable at once; the unknown mirror counts as failed" test "$(batch_state "${batch}")" = "running 3/2/0/1/1"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${id1}"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${id2}"
+  check "sim: the events carry the batch id" test "$(event_for "${id1}" | jq -r .batchId)/$(event_for "${id2}" | jq -r .batchId)" = "${batch}/${batch}"
+  sim_workflow storage-mirror-sync-batch1a storage-mirror-sync batch1 "${id1}" Failed
+  sim_workflow storage-mirror-sync-batch2a storage-mirror-sync batch2 "${id2}" Running
+  TIMEOUT=30 POLL=1 wait_for batch_is "${batch}" "running 3/1/0/2/1"
+  check "sim: a failed mirror does not end the batch" test $? -eq 0
+  sim_workflow storage-mirror-sync-batch2a storage-mirror-sync batch2 "${id2}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for batch_is "${batch}" "failed 3/0/1/2/1"
+  check "sim: the batch ends as failed with the result of every mirror" jq -e '[.mirrors[] | [.name, .result, .runId]] == [["batch1","failed","storage-mirror-sync-batch1a"],["batch2","succeeded","storage-mirror-sync-batch2a"]]' <<<"$(api GET "/syncs/${batch}")"
+  api GET /syncs/0123456789abcdef01234567 >/dev/null
+  check "sim: an unknown batch gets HTTP 404" test "$(status_code)" = 404
+
+  # The scheduler looks once a minute.
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"scheduleAll":{"enabled":true,"cron":"* * * * *","kinds":["git"],"gc":"None","syncTimeout":"3h"}}}' >/dev/null
+  TIMEOUT=150 POLL=2 wait_for new_batch batch1 "${batch}"
+  check "sim: scheduleAll starts a batch" test $? -eq 0
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"scheduleAll":{"enabled":false}}}' >/dev/null
+  batch="$(last_batch batch1)"
+  for n in batch1 batch2; do
+    rid="$(cr_json "${n}" | jq -r --arg b "${batch}" '.status.batches[] | select(.batchId == $b) | .requestId')"
+    TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+    [[ "${n}" == batch1 ]] && check "sim: the scheduled runs get the options of scheduleAll" test "$(event_options "${rid}")/$(event_for "${rid}" | jq -r .horizonSubmittedBy)" = "None/3h0m0s/storage-mirror-scheduler"
+    sim_workflow "storage-mirror-sync-${n}b" storage-mirror-sync "${n}" "${rid}" Succeeded
+  done
+  TIMEOUT=30 POLL=1 wait_for batch_is "${batch}" "succeeded 2/0/2/0/0"
+  check "sim: the scheduled batch ends as succeeded" test $? -eq 0
+  for n in batch1 batch2; do
+    TIMEOUT=30 POLL=1 wait_for not_pending "${n}"
+    api DELETE "/mirrors/${n}" >/dev/null
+    TIMEOUT=30 POLL=1 wait_for cr_absent "${n}"
+  done
+}
+
 run_apiserver_scenarios() {
   set +e +o pipefail
   sc_cel
@@ -622,5 +682,6 @@ run_apiserver_scenarios() {
   sc_sim_lifecycle
   sc_sim_requests
   sc_sim_options
+  sc_sim_batch
   skip "NFS, git, repo, git-lfs, Argo runtime (labelsFrom, semaphores, mutexes) and flock need the kind run"
 }

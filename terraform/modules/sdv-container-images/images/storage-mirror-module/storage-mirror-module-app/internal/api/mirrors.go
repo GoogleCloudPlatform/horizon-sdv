@@ -153,6 +153,8 @@ func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
 
 func view(m *smv1.StorageMirror, snap *catalog.Snapshot) MirrorView {
 	m.Status.PendingRequestID = controller.PendingRequest(m)
+	// Up to 100 entries per mirror; GET /syncs/{batchId} answers for them.
+	m.Status.Batches, m.Status.BatchesDroppedUntil = nil, nil
 	v := MirrorView{Name: m.Name, Directory: m.DirectoryOrName(), Kind: strings.ToLower(m.Spec.Kind), Managed: true, Spec: &m.Spec, Status: &m.Status}
 	if snap != nil {
 		v.Catalog = snap.Entries[m.DirectoryOrName()]
@@ -297,7 +299,7 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	opts, err := parseRunOptions(req.GC, req.FirstRunSyncTimeout, "firstRunSyncTimeout")
+	opts, err := dispatch.ParseRunOptions(req.GC, req.FirstRunSyncTimeout, "firstRunSyncTimeout")
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -460,8 +462,19 @@ type SyncResult struct {
 }
 
 func (s *Server) requestSync(r *http.Request, name string, opts dispatch.RunOptions) (SyncResult, int) {
-	req := controller.SyncRequest{Mirror: client.ObjectKey{Namespace: s.Namespace, Name: name}, By: user(r), From: submittedFrom(r), Options: opts}
+	res, code, _ := s.requestBatchSync(r, name, opts, controller.Batch{})
+	return res, code
+}
+
+// requestBatchSync also reports whether the mirror has recorded its part in the batch, which a refused one does too.
+func (s *Server) requestBatchSync(r *http.Request, name string, opts dispatch.RunOptions, batch controller.Batch) (SyncResult, int, bool) {
+	req := controller.SyncRequest{Mirror: client.ObjectKey{Namespace: s.Namespace, Name: name}, By: user(r), From: submittedFrom(r), Options: opts, Batch: batch}
 	ans, err := controller.RequestSync(r.Context(), s.Client, s.live(), req, s.now())
+	res, code := s.syncResult(name, ans, err)
+	return res, code, ans.InBatch
+}
+
+func (s *Server) syncResult(name string, ans controller.SyncAnswer, err error) (SyncResult, int) {
 	switch {
 	case apierrors.IsNotFound(err):
 		return SyncResult{Mirror: name, Detail: "mirror not found or not managed (use POST /api/v1/import)"}, http.StatusNotFound
@@ -485,42 +498,6 @@ func (s *Server) requestSync(r *http.Request, name string, opts dispatch.RunOpti
 		res.Detail += "; not applied: " + strings.Join(ans.NotApplied, ", ")
 	}
 	return res, http.StatusAccepted
-}
-
-func (s *Server) batchSync(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		All     bool     `json:"all"`
-		Mirrors []string `json:"mirrors"`
-		SyncOptions
-	}
-	opts, ok := decodeSync(w, r, &req, &req.SyncOptions)
-	if !ok {
-		return
-	}
-	names := req.Mirrors
-	if req.All {
-		var list smv1.StorageMirrorList
-		if err := s.reader().List(r.Context(), &list, client.InNamespace(s.Namespace)); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		names = nil
-		for _, m := range list.Items {
-			if !m.Spec.Suspend {
-				names = append(names, m.Name)
-			}
-		}
-	}
-	if len(names) == 0 {
-		writeErr(w, http.StatusUnprocessableEntity, "no mirrors selected; set all or mirrors")
-		return
-	}
-	results := make([]SyncResult, 0, len(names))
-	for _, n := range names {
-		res, _ := s.requestSync(r, n, opts)
-		results = append(results, res)
-	}
-	writeJSON(w, http.StatusAccepted, map[string]interface{}{"results": results})
 }
 
 func (s *Server) mirrorStatus(w http.ResponseWriter, r *http.Request) {

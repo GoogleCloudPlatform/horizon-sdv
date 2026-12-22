@@ -49,21 +49,26 @@ func runOptions(m *smv1.StorageMirror, id string) dispatch.RunOptions {
 	return dispatch.RunOptions{GC: m.Annotations[AnnotationSyncGC], SyncTimeout: m.Annotations[AnnotationSyncTimeout]}
 }
 
-// dropOptions removes the options of a request that has its run or was closed. They stay while the request is pending
-// (serveRequest marks every open request pending or closes it), and while the mirror still needs its create run: one that
-// was refused as invalid starts after the config or the mirror is corrected. st must be the saved status.
+// dropOptions removes the options and the batch of a request that has its run or was closed. They stay while the request
+// is pending (serveRequest marks every open request pending or closes it), and while the mirror still needs its create
+// run: one that was refused as invalid starts after the config or the mirror is corrected. st must be the saved status,
+// which has the batch by now.
 func (r *MirrorReconciler) dropOptions(ctx context.Context, m *smv1.StorageMirror, runs []Run, st *smv1.StorageMirrorStatus) error {
+	none := OptionAnnotations("", dispatch.RunOptions{})
+	none[AnnotationSyncBatch] = ""
 	stored := false
-	for k := range OptionAnnotations("", dispatch.RunOptions{}) {
+	for k := range none {
 		_, ok := m.Annotations[k]
 		stored = stored || ok
 	}
 	if !stored {
 		return nil
 	}
-	id := m.Annotations[AnnotationSyncOptionsFor]
-	if id != "" && id == m.Annotations[AnnotationSyncRequestID] && (st.PendingRequestID == id || needsCreate(m, runs, st)) {
+	id := m.Annotations[AnnotationSyncRequestID]
+	_, inBatch := noteFor(m, id)
+	mine := id != "" && (inBatch || m.Annotations[AnnotationSyncOptionsFor] == id)
+	if mine && (st.PendingRequestID == id || needsCreate(m, runs, st)) {
 		return nil
 	}
-	return client.IgnoreNotFound(annotate(ctx, r.Client, m, OptionAnnotations("", dispatch.RunOptions{})))
+	return client.IgnoreNotFound(annotate(ctx, r.Client, m, none))
 }

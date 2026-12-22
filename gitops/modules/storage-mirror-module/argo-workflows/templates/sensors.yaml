@@ -83,6 +83,13 @@ spec:
                 dataKey: body.requestId
                 value: ""
               dest: metadata.labels.storagemirror\.horizon-sdv\.io/request-id
+            {{- if or (eq $op "create") (eq $op "sync") }}
+            - src:
+                dependencyName: webhook-dep
+                dataKey: body.batchId
+                value: ""
+              dest: metadata.labels.storagemirror\.horizon-sdv\.io/batch-id
+            {{- end }}
             {{- if has "mirror" $params }}
             - src:
                 dependencyName: webhook-dep

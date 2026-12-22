@@ -50,6 +50,20 @@ spec:
   schedules:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with $m.scheduleAll }}
+  scheduleAll:
+    enabled: {{ .enabled }}
+    {{- if .cron }}
+    cron: {{ .cron | quote }}
+    {{- end }}
+    kinds: {{ toJson .kinds }}
+    {{- if .gc }}
+    gc: {{ .gc | quote }}
+    {{- end }}
+    {{- if .syncTimeout }}
+    syncTimeout: {{ .syncTimeout | quote }}
+    {{- end }}
+  {{- end }}
   retention:
     {{- toYaml $m.retention | nindent 4 }}
   consumers:

@@ -62,6 +62,28 @@ The module keeps AOSP `repo` manifest mirrors (`repo init --mirror` + `repo sync
 - Schedules (`mirror.schedules[].cron` and per-mirror `schedule`) must fire: an expression that never matches (for
   example `0 0 30 2 *`) is rejected by the API and reported as `SchedulesValid=False` on `StorageMirrorConfig/default`.
 
+## Scheduled sync of all mirrors
+
+`mirror.scheduleAll` replaces the cron of the Jenkins Sync Mirror job with `SYNC_ALL_EXISTING_MIRRORS`. It is off by default.
+
+```yaml
+mirror:
+  scheduleAll:
+    enabled: true
+    cron: "0 2 * * 6"     # five fields, UTC
+    kinds: [repo]         # repo, git
+    gc: None              # these runs only; empty = mirror.retention.gc
+    syncTimeout: 20h      # these runs only; empty = the setting of the mirror or its kind
+```
+
+- Each tick starts one batch over all mirrors of these kinds that are not suspended. A failed mirror does not stop the others.
+- It works next to `mirror.schedules` and the `schedule` of a mirror. If both fire at the same time, the mirror runs once and the
+  batch follows that run. `schedule: None` does not keep a mirror out of `scheduleAll`; suspend it instead.
+- Jenkins hashed values such as `H H * * *` are refused by the CRD: the Argo CD sync of the module fails with `Jenkins hashed cron (H)
+  is not supported; use explicit minutes and hours (UTC)`. Other invalid values are reported as `ScheduleAllValid=False` on
+  `StorageMirrorConfig/default`, and nothing is started.
+- After a restart, a tick missed in the last hour is made up for; a tick that was served is not repeated.
+
 ## Required values and linting
 
 Module Manager passes the platform `config` (MODULE_CONFIG, `gitops/templates/module-manager.yaml`). The chart does not
@@ -147,7 +169,8 @@ signed-in user may make every call, as on the other Horizon API routes. Each mut
 | `GET /api/v1/mirrors` | List managed and unmanaged (catalog-only) mirrors |
 | `POST /api/v1/mirrors` | Create (`{"name","kind":"repo|git","repo":{...}|"git":{"url",...},"lfs","schedule","syncTimeout"}`; for the first run only: `"gc"`, `"firstRunSyncTimeout"`) |
 | `GET/PATCH/DELETE /api/v1/mirrors/{name}` | Get, update mutable fields, unregister (`?purge=true&confirm=<name>` deletes data) |
-| `POST /api/v1/mirrors/{name}/sync`, `POST /api/v1/syncs` | Sync one, or `{"all":true}` / `{"mirrors":[..]}`; for these runs only: `"gc"`, `"syncTimeout"` |
+| `POST /api/v1/mirrors/{name}/sync`, `POST /api/v1/syncs` | Sync one, or `{"all":true}` (optionally with `"kinds":["repo"]`) / `{"mirrors":[..]}`; for these runs only: `"gc"`, `"syncTimeout"` |
+| `GET /api/v1/syncs/{batchId}` | State of a sync of several mirrors |
 | `GET /api/v1/mirrors/{name}/status`, `/runs` | Live progress, pending request id and run history |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Stop the active run |
 | `POST /api/v1/import` | Create Retain CRs for catalog entries without one |
@@ -164,7 +187,15 @@ over the mirror (`syncTimeout`) and the module (`mirror.retention.gc`, `mirror.d
 A field that is absent changes nothing; `"gc":"None"` switches gc off whatever the module says. Bad values get 422. In a
 create body the option is called `firstRunSyncTimeout`, because `syncTimeout` is the lasting setting of the mirror. A
 request that joins a pending request or an active run does not change that run: `detail` in the answer then ends with, for
-example, `; not applied: gc, syncTimeout`. CLI: `horizon mirror sync NAME --gc Aggressive --timeout 30h`.
+example, `; not applied: gc, syncTimeout`. CLI: `horizon mirror sync NAME --gc Aggressive --timeout 6h`. A timeout above the pod
+deadline (`workflows.activeDeadlineSeconds`: 26 h for repo, 8 h for git) has no effect: the deadline ends the run first.
+
+**Batches.** `POST /api/v1/syncs` returns `{"batchId", "items":[{"name","requestId"}], "results":[{"mirror","requestId","runId","detail"}]}`.
+`GET /api/v1/syncs/{batchId}` returns `aggregate` with `state` (`running` until every mirror is done, then `failed` if at least one
+failed, else `succeeded`) and the counts, and `mirrors` with the phase and result of each. A mirror that is suspended, unknown or gets no
+run within 2 hours counts as failed; one that joined an earlier run gets the result of that run. A mirror keeps its latest 100 batches;
+an older or unknown batch gives 404. CLI: `horizon mirror sync --all --kind repo`, then `horizon mirror batch BATCH_ID`. JSON examples:
+section 9.1 of the [as-built LLD](../../../docs/design/TAA-1593-storage-mirror-LLD-as-built.md).
 
 `git gc` after a sync is off by default (`mirror.retention.gc: None`), because an aggressive gc is slow on large mirrors.
 

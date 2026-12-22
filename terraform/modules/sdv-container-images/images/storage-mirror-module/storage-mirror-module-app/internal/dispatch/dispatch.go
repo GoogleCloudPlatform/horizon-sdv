@@ -78,7 +78,9 @@ type Request struct {
 	Template      string
 	SubmittedBy   string
 	SubmittedFrom string
-	Params        map[string]string
+	// BatchID becomes a label of the Workflow. It is not a template parameter.
+	BatchID string
+	Params  map[string]string
 }
 
 // Dispatcher posts workflow-dispatch events.
@@ -121,6 +123,9 @@ func (d *Dispatcher) Body(r Request) (map[string]interface{}, error) {
 			return nil, fmt.Errorf("parameter %s must be a single line", n)
 		}
 		body[n] = v
+	}
+	if r.BatchID != "" {
+		body["batchId"] = r.BatchID
 	}
 	if body["requestId"] == "" {
 		return nil, fmt.Errorf("requestId is required")

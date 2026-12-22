@@ -38,6 +38,7 @@ type Run struct {
 	Template    string
 	Mirror      string
 	RequestID   string
+	BatchID     string
 	SubmittedBy string
 	Phase       string
 	Message     string
@@ -63,6 +64,7 @@ func RunFromWorkflow(u *unstructured.Unstructured) Run {
 		Name:        u.GetName(),
 		Mirror:      labels[smv1.LabelMirror],
 		RequestID:   labels[smv1.LabelRequestID],
+		BatchID:     labels[smv1.LabelBatchID],
 		Template:    labels["workflows.argoproj.io/workflow-template"],
 		SubmittedBy: u.GetAnnotations()["horizon-sdv.io/submitted-by"],
 		Created:     u.GetCreationTimestamp().Time,

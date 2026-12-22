@@ -28,6 +28,16 @@ import (
 // runMirror runs "horizon mirror ARGS" against a fake Horizon API and returns "METHOD path body" of its requests.
 func runMirror(t *testing.T, args ...string) []string {
 	t.Helper()
+	got, _, err := runMirrorWith(t, `{}`, args...)
+	if err != nil {
+		t.Fatalf("%v: %v", args, err)
+	}
+	return got
+}
+
+// runMirrorWith also sets the answer of the API and returns the output and the error of the command.
+func runMirrorWith(t *testing.T, answer string, args ...string) ([]string, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	for _, k := range []string{"APPDATA", "HOME", "USERPROFILE", "XDG_CONFIG_HOME"} {
 		t.Setenv(k, dir)
@@ -44,7 +54,7 @@ func runMirror(t *testing.T, args ...string) []string {
 		b, _ := io.ReadAll(r.Body)
 		got = append(got, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+string(b)))
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(answer))
 	}))
 	defer srv.Close()
 	t.Setenv("HORIZON_API_BASE_URL", srv.URL)
@@ -53,12 +63,11 @@ func runMirror(t *testing.T, args ...string) []string {
 
 	cmd := NewMirrorCmd()
 	cmd.SetArgs(args)
-	cmd.SetOut(&bytes.Buffer{})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("%v: %v", args, err)
-	}
-	return got
+	err := cmd.Execute()
+	return got, out.String(), err
 }
 
 func TestRunOptionFlags(t *testing.T) {
@@ -70,8 +79,11 @@ func TestRunOptionFlags(t *testing.T) {
 		"sync a b":                      `POST /v1/storage-mirror/syncs {"all":false,"mirrors":["a","b"]}`,
 		"sync a b --timeout 90m":        `POST /v1/storage-mirror/syncs {"all":false,"mirrors":["a","b"],"syncTimeout":"90m"}`,
 		"sync --all --gc Auto":          `POST /v1/storage-mirror/syncs {"all":true,"gc":"Auto"}`,
-		"create k --kind git --url https://e.com/k.git --sync-timeout 8h --gc Aggressive --timeout 30h": create +
-			`{"firstRunSyncTimeout":"30h","gc":"Aggressive","git":{"url":"https://e.com/k.git"},"kind":"git","name":"k","syncTimeout":"8h"}`,
+		"sync --all --kind repo":        `POST /v1/storage-mirror/syncs {"all":true,"kinds":["repo"]}`,
+		"sync --all --kind repo,git":    `POST /v1/storage-mirror/syncs {"all":true,"kinds":["repo","git"]}`,
+		"batch b1":                      `GET /v1/storage-mirror/syncs/b1`,
+		"create k --kind git --url https://e.com/k.git --sync-timeout 8h --gc Aggressive --timeout 6h": create +
+			`{"firstRunSyncTimeout":"6h","gc":"Aggressive","git":{"url":"https://e.com/k.git"},"kind":"git","name":"k","syncTimeout":"8h"}`,
 	} {
 		got := runMirror(t, strings.Fields(args)...)
 		if len(got) != 1 || got[0] != want {
@@ -81,5 +93,26 @@ func TestRunOptionFlags(t *testing.T) {
 	if got := runMirror(t, "create", "k", "--kind", "git", "--url", "https://e.com/k.git"); len(got) != 1 ||
 		strings.Contains(got[0], `"gc"`) || strings.Contains(got[0], "firstRunSyncTimeout") {
 		t.Errorf("create without options: %q", got)
+	}
+}
+
+func TestSyncKindNeedsAll(t *testing.T) {
+	if got, _, err := runMirrorWith(t, `{}`, "sync", "a", "--kind", "repo"); err == nil || len(got) != 0 {
+		t.Fatalf("error %v, requests %q", err, got)
+	}
+}
+
+func TestBatchOutput(t *testing.T) {
+	const answer = `{"batchId":"b1","requestedAt":"2026-12-22T02:00:00Z",` +
+		`"aggregate":{"state":"failed","total":3,"running":0,"succeeded":1,"failed":2,"missing":1},"mirrors":[` +
+		`{"name":"aosp","requestId":"r1","runId":"sync-1","phase":"Succeeded","result":"succeeded"},` +
+		`{"name":"kernel","phase":"Refused","result":"failed","message":"mirror is suspended"}]}`
+	const want = `batch b1 (2026-12-22T02:00:00Z): failed, 3 mirrors: 0 running, 1 succeeded, 2 failed (1 not found: unknown name, deleted or not recorded)
+NAME    PHASE      RUN     REQUEST  MESSAGE
+aosp    Succeeded  sync-1  r1       
+kernel  Refused                     mirror is suspended
+`
+	if _, out, err := runMirrorWith(t, answer, "batch", "b1"); err != nil || out != want {
+		t.Fatalf("%v\n%s\nwant\n%s", err, out, want)
 	}
 }

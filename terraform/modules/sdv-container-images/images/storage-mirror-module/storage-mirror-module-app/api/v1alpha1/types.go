@@ -51,6 +51,17 @@ const (
 	DispatchSent    = "Sent"
 	DispatchFailed  = "Failed"
 
+	// Phases of a BatchMember. Failed and Error are the Argo phases of a run that did not succeed.
+	BatchPending   = "Pending"
+	BatchRunning   = "Running"
+	BatchSucceeded = "Succeeded"
+	BatchFailed    = "Failed"
+	BatchError     = "Error"
+	// BatchRefused: the mirror was suspended or being deleted when the batch asked for its sync.
+	BatchRefused = "Refused"
+	// BatchNotRun: the request was accepted but ended without a run, or its run disappeared without a result.
+	BatchNotRun = "NotRun"
+
 	// Finalizer guards mirror data: the CR goes away only after Retain or a successful purge.
 	Finalizer = "storagemirror.horizon-sdv.io/data"
 
@@ -63,9 +74,11 @@ const (
 	LabelModule    = "horizon-sdv.io/module"
 	LabelMirror    = "storagemirror.horizon-sdv.io/mirror"
 	LabelRequestID = "storagemirror.horizon-sdv.io/request-id"
-	LabelKind      = "storagemirror.horizon-sdv.io/kind"
-	LabelAccess    = "storagemirror.horizon-sdv.io/access"
-	ModuleName     = "storage-mirror"
+	// LabelBatchID is on the Workflows that a batch sync started; empty for other runs.
+	LabelBatchID = "storagemirror.horizon-sdv.io/batch-id"
+	LabelKind    = "storagemirror.horizon-sdv.io/kind"
+	LabelAccess  = "storagemirror.horizon-sdv.io/access"
+	ModuleName   = "storage-mirror"
 
 	// GitCredentialsSecretPrefix is required on credentials Secret names, so a mirror cannot mount other Secrets
 	// of the workflows namespace (the agent sends the credentials to the mirror URL host).
@@ -172,6 +185,31 @@ type ScheduleSpec struct {
 	Selector *metav1.LabelSelector `json:"selector,omitempty"`
 }
 
+// ScheduleAllSpec syncs all mirrors of the given kinds as one batch, in addition to the per-mirror schedules. Suspended
+// mirrors are left out. The controller checks the rest of the expression (condition ScheduleAllValid).
+// +kubebuilder:validation:XValidation:rule="!has(self.enabled) || !self.enabled || (has(self.cron) && size(self.cron) > 0)",message="cron is required when scheduleAll is enabled"
+type ScheduleAllSpec struct {
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+	// Cron has five fields (minute, hour, day of month, month, day of week) and is in UTC.
+	// +kubebuilder:validation:MaxLength=100
+	// +kubebuilder:validation:XValidation:rule="!self.matches('(^|[^A-Za-z])H([^A-Za-z]|$)')",message="Jenkins hashed cron (H) is not supported; use explicit minutes and hours (UTC)"
+	// +optional
+	Cron string `json:"cron,omitempty"`
+	// +kubebuilder:default={"repo"}
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:Enum=repo;git
+	// +optional
+	Kinds []string `json:"kinds,omitempty"`
+	// GC is the git gc after these runs; empty: retention.gc.
+	// +kubebuilder:validation:Enum=Aggressive;Auto;None
+	// +optional
+	GC string `json:"gc,omitempty"`
+	// SyncTimeout is the maximum fetch time of these runs; empty: the setting of the mirror, else of its kind.
+	// +optional
+	SyncTimeout string `json:"syncTimeout,omitempty"`
+}
+
 // RetentionSpec controls history and repository housekeeping.
 type RetentionSpec struct {
 	// +kubebuilder:default=10
@@ -233,6 +271,8 @@ type StorageMirrorConfigSpec struct {
 	Defaults MirrorDefaults `json:"defaults,omitempty"`
 	// +optional
 	Schedules []ScheduleSpec `json:"schedules,omitempty"`
+	// +optional
+	ScheduleAll *ScheduleAllSpec `json:"scheduleAll,omitempty"`
 	// +optional
 	Retention RetentionSpec `json:"retention,omitempty"`
 	// +optional
@@ -427,6 +467,9 @@ type RunStatus struct {
 	Template string `json:"template,omitempty"`
 	// +optional
 	RequestID string `json:"requestId,omitempty"`
+	// BatchID is the batch sync that started the run.
+	// +optional
+	BatchID string `json:"batchId,omitempty"`
 	// +optional
 	SubmittedBy string `json:"submittedBy,omitempty"`
 	// +optional
@@ -461,6 +504,24 @@ type DispatchStatus struct {
 	Failures int32 `json:"failures,omitempty"`
 }
 
+// BatchMember is the part of this mirror in one batch sync. The members of all mirrors together are the batch.
+type BatchMember struct {
+	BatchID string `json:"batchId"`
+	// RequestedAt is when the batch was requested, the same on every mirror of the batch.
+	RequestedAt metav1.Time `json:"requestedAt"`
+	// Size is the number of mirrors in the batch.
+	Size int32 `json:"size"`
+	// RequestID is the request the batch follows on this mirror: its own, or the earlier one it joined.
+	// +optional
+	RequestID string `json:"requestId,omitempty"`
+	// +optional
+	WorkflowName string `json:"workflowName,omitempty"`
+	// Phase is Pending or Running, then one of Succeeded, Failed, Error, Refused and NotRun.
+	Phase string `json:"phase"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
 // StorageMirrorStatus is the observed state of a mirror.
 type StorageMirrorStatus struct {
 	// +optional
@@ -490,6 +551,12 @@ type StorageMirrorStatus struct {
 	LastRun *RunStatus `json:"lastRun,omitempty"`
 	// +optional
 	History []RunStatus `json:"history,omitempty"`
+	// Batches are the latest batch syncs with this mirror, newest first.
+	// +optional
+	Batches []BatchMember `json:"batches,omitempty"`
+	// BatchesDroppedUntil is the time of the newest batch that was removed from Batches to make room.
+	// +optional
+	BatchesDroppedUntil *metav1.Time `json:"batchesDroppedUntil,omitempty"`
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }

@@ -18,9 +18,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,7 +46,15 @@ type Scheduler struct {
 	last         time.Time
 	// failed holds, per mirror, the start of the window whose tick could not be requested; it is tried again.
 	failed map[string]time.Time
+	// failedAll is the same for scheduleAll; zero when every mirror of the last batch was requested.
+	failedAll time.Time
 }
+
+// conditionScheduleAll tells whether spec.scheduleAll of the StorageMirrorConfig can be used.
+const conditionScheduleAll = "ScheduleAllValid"
+
+// jenkinsHash finds the H of a Jenkins cron, but not the one in THU.
+var jenkinsHash = regexp.MustCompile(`(^|[^A-Za-z])H([^A-Za-z]|$)`)
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
@@ -135,35 +146,68 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 			}
 		}
 	}
+	s.scheduleAll(ctx, cfg.Spec.ScheduleAll, list.Items, from, now)
 	return nil
+}
+
+// scheduleAll starts one batch over the mirrors of the given kinds when spec.scheduleAll fired since from. It runs after
+// the per-mirror schedules, so a mirror whose own schedule fires at the same time has its request already and the batch
+// joins it. The batch id comes from the tick: a tick that is repeated after a failure or a restart asks only the mirrors
+// that are not in the batch yet.
+func (s *Scheduler) scheduleAll(ctx context.Context, all *smv1.ScheduleAllSpec, mirrors []smv1.StorageMirror, from, now time.Time) {
+	if !s.failedAll.IsZero() {
+		from = s.failedAll
+	}
+	s.failedAll = time.Time{}
+	if all == nil || !all.Enabled {
+		return
+	}
+	logger := log.FromContext(ctx)
+	opts, err := ValidateScheduleAll(all)
+	if err != nil {
+		logger.Error(err, "scheduleAll")
+		return
+	}
+	due, err := latestTick(all.Cron, "", from, now)
+	if err != nil || due.IsZero() {
+		return
+	}
+	names := SelectMirrors(mirrors, scheduleAllKinds(all))
+	if len(names) == 0 {
+		logger.Info("scheduleAll fired but selects no mirror", "tick", due)
+		return
+	}
+	batch := Batch{ID: scheduledBatchID(due), Size: len(names), At: due}
+	for _, name := range names {
+		req := SyncRequest{Mirror: client.ObjectKey{Namespace: s.Namespace, Name: name}, By: dispatch.SchedulerUser, From: dispatch.SubmittedFromAPI,
+			Options: opts, Batch: batch, Due: due}
+		// A mirror that was suspended or deleted since the list is not asked again.
+		if ans, err := RequestSync(ctx, s.Client, s.live(), req, now); err != nil {
+			logger.Error(err, "request scheduled batch sync", "mirror", name, "batchId", batch.ID)
+			if !ans.InBatch && !apierrors.IsNotFound(err) {
+				s.failedAll = from
+			}
+		}
+	}
+	logger.Info("scheduleAll fired", "tick", due, "batchId", batch.ID, "mirrors", len(names))
+}
+
+func scheduleAllKinds(all *smv1.ScheduleAllSpec) []string {
+	if len(all.Kinds) == 0 {
+		return []string{"repo"}
+	}
+	return all.Kinds
 }
 
 // DueAt returns the latest schedule tick in (from, now] that applies to the mirror, or zero.
 func DueAt(m *smv1.StorageMirror, schedules []smv1.ScheduleSpec, from, now time.Time) (time.Time, error) {
 	var latest time.Time
 	check := func(expr, tz string) error {
-		loc := time.UTC
-		if tz != "" {
-			l, err := time.LoadLocation(tz)
-			if err != nil {
-				return fmt.Errorf("time zone %q: %w", tz, err)
-			}
-			loc = l
+		t, err := latestTick(expr, tz, from, now)
+		if t.After(latest) {
+			latest = t
 		}
-		sched, err := cronParser.Parse(expr)
-		if err != nil {
-			return fmt.Errorf("cron %q: %w", expr, err)
-		}
-		for t := sched.Next(from.In(loc)); !t.After(now); t = sched.Next(t) {
-			// Next returns the zero time for an expression with no match (for example 0 0 30 2 *).
-			if t.IsZero() {
-				break
-			}
-			if t.After(latest) {
-				latest = t
-			}
-		}
-		return nil
+		return err
 	}
 	switch m.Spec.Schedule {
 	case smv1.ScheduleNone:
@@ -187,6 +231,28 @@ func DueAt(m *smv1.StorageMirror, schedules []smv1.ScheduleSpec, from, now time.
 		if err := check(m.Spec.Schedule, "UTC"); err != nil {
 			return time.Time{}, err
 		}
+	}
+	return latest, nil
+}
+
+// latestTick returns the latest tick of a cron expression in (from, now], or zero. An empty time zone means UTC.
+func latestTick(expr, tz string, from, now time.Time) (time.Time, error) {
+	loc := time.UTC
+	if tz != "" {
+		l, err := time.LoadLocation(tz)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("time zone %q: %w", tz, err)
+		}
+		loc = l
+	}
+	sched, err := cronParser.Parse(expr)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("cron %q: %w", expr, err)
+	}
+	var latest time.Time
+	// Next returns the zero time for an expression with no match (for example 0 0 30 2 *).
+	for t := sched.Next(from.In(loc)); !t.IsZero() && !t.After(now); t = sched.Next(t) {
+		latest = t
 	}
 	return latest, nil
 }
@@ -220,6 +286,30 @@ func ValidateSchedules(schedules []smv1.ScheduleSpec) error {
 		}
 	}
 	return nil
+}
+
+// ValidateScheduleAll checks an enabled spec.scheduleAll and returns the options for its runs.
+func ValidateScheduleAll(all *smv1.ScheduleAllSpec) (dispatch.RunOptions, error) {
+	if jenkinsHash.MatchString(all.Cron) {
+		return dispatch.RunOptions{}, errors.New("Jenkins hashed cron (H) is not supported; use explicit minutes and hours (UTC)")
+	}
+	if len(strings.Fields(all.Cron)) != 5 {
+		return dispatch.RunOptions{}, fmt.Errorf("cron %q: must have five fields (minute, hour, day of month, month, day of week; UTC)", all.Cron)
+	}
+	if err := ValidateSchedule(all.Cron, ""); err != nil {
+		return dispatch.RunOptions{}, err
+	}
+	if err := ValidateKinds(scheduleAllKinds(all)); err != nil {
+		return dispatch.RunOptions{}, err
+	}
+	var gc, timeout *string
+	if all.GC != "" {
+		gc = &all.GC
+	}
+	if all.SyncTimeout != "" {
+		timeout = &all.SyncTimeout
+	}
+	return dispatch.ParseRunOptions(gc, timeout, "syncTimeout")
 }
 
 func startedSince(m *smv1.StorageMirror, t time.Time) bool {

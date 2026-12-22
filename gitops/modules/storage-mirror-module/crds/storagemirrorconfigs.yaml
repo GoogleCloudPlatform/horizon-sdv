@@ -193,6 +193,48 @@ spec:
                     format: int32
                     type: integer
                 type: object
+              scheduleAll:
+                description: |-
+                  ScheduleAllSpec syncs all mirrors of the given kinds as one batch, in addition to the per-mirror schedules. Suspended
+                  mirrors are left out. The controller checks the rest of the expression (condition ScheduleAllValid).
+                properties:
+                  cron:
+                    description: Cron has five fields (minute, hour, day of month,
+                      month, day of week) and is in UTC.
+                    maxLength: 100
+                    type: string
+                    x-kubernetes-validations:
+                    - message: Jenkins hashed cron (H) is not supported; use explicit
+                        minutes and hours (UTC)
+                      rule: '!self.matches(''(^|[^A-Za-z])H([^A-Za-z]|$)'')'
+                  enabled:
+                    type: boolean
+                  gc:
+                    description: 'GC is the git gc after these runs; empty: retention.gc.'
+                    enum:
+                    - Aggressive
+                    - Auto
+                    - None
+                    type: string
+                  kinds:
+                    default:
+                    - repo
+                    items:
+                      enum:
+                      - repo
+                      - git
+                      type: string
+                    minItems: 1
+                    type: array
+                  syncTimeout:
+                    description: 'SyncTimeout is the maximum fetch time of these runs;
+                      empty: the setting of the mirror, else of its kind.'
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: cron is required when scheduleAll is enabled
+                  rule: '!has(self.enabled) || !self.enabled || (has(self.cron) &&
+                    size(self.cron) > 0)'
               schedules:
                 items:
                   description: ScheduleSpec is a cron schedule applied to mirrors
