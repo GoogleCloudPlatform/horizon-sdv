@@ -38,14 +38,18 @@ import (
 )
 
 // A volume destroy is a loop over destroySteps. Every pass starts at the first step and looks at the live objects, so a pass
-// after a failure or a restart goes on where the last one ended. The two annotations below are the only durable state: at
-// most one of them is set, and AlignDestroyStatus derives phase and conditions from them. The API confirms a destroy and
-// runs the first pass; the ConfigReconciler runs the others.
+// after a failure or a restart goes on where the last one ended. AnnotationDestroyInProgress and AnnotationVolumeDestroyed are
+// the only durable state: at most one of them is set, and AlignDestroyStatus derives phase and conditions from them. The API
+// confirms a destroy and runs the first pass; the ConfigReconciler runs the others. A DestroyRefusal pauses the destroy until
+// its cause is gone.
 
 const (
 	// AnnotationDestroyInProgress is set by a confirmed destroy before anything is deleted. The write that removes it sets
 	// AnnotationVolumeDestroyed.
 	AnnotationDestroyInProgress = "storagemirror.horizon-sdv.io/volume-destroy-in-progress"
+	// AnnotationDestroyInstance is the name of the instance that was confirmed. Without it, or when the config names another
+	// instance, AnnotationDestroyInProgress alone deletes nothing.
+	AnnotationDestroyInstance = "storagemirror.horizon-sdv.io/volume-destroy-instance"
 	// AnnotationDestroyRequestedBy records who confirmed the destroy that is in progress.
 	AnnotationDestroyRequestedBy = "storagemirror.horizon-sdv.io/volume-destroy-requested-by"
 
@@ -60,6 +64,11 @@ const (
 	stepDeleteInstance = "DeletingInstance"
 	// reasonDestroyNotAllowed pauses a destroy whose Git key was taken back.
 	reasonDestroyNotAllowed = "DestroyNotAllowed"
+	// reasonDestroyNotConfirmed pauses a destroy that was not confirmed for the instance of the config.
+	reasonDestroyNotConfirmed = "DestroyNotConfirmed"
+	// RefusedOtherInstance and RefusedInUse are the refusals of CheckDestroy.
+	RefusedOtherInstance = "OtherInstance"
+	RefusedInUse         = "InstanceInUse"
 
 	phaseDestroying = "Destroying"
 	phaseDestroyed  = "Destroyed"
@@ -76,8 +85,11 @@ const (
 
 var (
 	// errDestroyStarted ends a reconcile that would provision a volume whose destroy was confirmed in the meantime.
-	errDestroyStarted    = errors.New("a volume destroy has started")
-	errDestroyNotAllowed = errors.New("spec.volume.allowDestroy is not true")
+	errDestroyStarted = errors.New("a volume destroy has started")
+	// errDestroyEnded ends a pass whose config was replaced, as by a disable and enable of the module.
+	errDestroyEnded        = errors.New("the volume destroy is no longer in progress")
+	errDestroyNotAllowed   = &DestroyRefusal{reasonDestroyNotAllowed, PublicMessage(conditionDestroyFailed, reasonDestroyNotAllowed)}
+	errDestroyNotConfirmed = &DestroyRefusal{reasonDestroyNotConfirmed, PublicMessage(conditionDestroyFailed, reasonDestroyNotConfirmed)}
 )
 
 type destroyStep struct {
@@ -113,20 +125,40 @@ func (e *DestroyError) Error() string { return e.Step + ": " + e.Err.Error() }
 
 func (e *DestroyError) Unwrap() error { return e.Err }
 
-// NotAllowed reports a destroy that waits for spec.volume.allowDestroy.
-func (e *DestroyError) NotAllowed() bool { return errors.Is(e.Err, errDestroyNotAllowed) }
+// Refusal returns why the destroy is paused, or nil for a failure.
+func (e *DestroyError) Refusal() *DestroyRefusal {
+	var refusal *DestroyRefusal
+	errors.As(e.Err, &refusal)
+	return refusal
+}
 
 // Public returns the text for API clients.
 func (e *DestroyError) Public() string {
-	if e.NotAllowed() {
-		return PublicMessage(conditionDestroyFailed, reasonDestroyNotAllowed)
+	if refusal := e.Refusal(); refusal != nil {
+		return refusal.Detail
 	}
 	return PublicMessage(conditionDestroyFailed, e.Step)
 }
 
-// VolumeDestroying reports a destroy that was confirmed and has not finished.
+// DestroyRefusal is why a volume must not be destroyed. Detail is for API clients.
+type DestroyRefusal struct {
+	Reason string
+	Detail string
+}
+
+func (d *DestroyRefusal) Error() string { return d.Detail }
+
+// NotAllowed reports a destroy that waits for spec.volume.allowDestroy.
+func (d *DestroyRefusal) NotAllowed() bool { return d.Reason == reasonDestroyNotAllowed }
+
+// VolumeDestroying reports a destroy that has not finished.
 func VolumeDestroying(cfg *smv1.StorageMirrorConfig) bool {
 	return cfg.Annotations[AnnotationDestroyInProgress] == "true"
+}
+
+// DestroyConfirmed reports a destroy that was confirmed for the instance that the config names now.
+func DestroyConfirmed(cfg *smv1.StorageMirrorConfig) bool {
+	return VolumeDestroying(cfg) && cfg.Annotations[AnnotationDestroyInstance] == volume.InstanceID(cfg.Spec.Volume)
 }
 
 // VolumeDestroyed reports a volume that was destroyed through the API and not recreated since.
@@ -145,7 +177,7 @@ func VolumeRefusal(cfg *smv1.StorageMirrorConfig) string {
 	return ""
 }
 
-// StartDestroy records a confirmed destroy, bound to the version of the config that was checked.
+// StartDestroy records a destroy that was confirmed for the instance of cfg, bound to the version of the config that was checked.
 func StartDestroy(ctx context.Context, c client.Client, cfg *smv1.StorageMirrorConfig, by string) error {
 	patch := client.MergeFromWithOptions(cfg.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	if cfg.Annotations == nil {
@@ -153,6 +185,7 @@ func StartDestroy(ctx context.Context, c client.Client, cfg *smv1.StorageMirrorC
 	}
 	delete(cfg.Annotations, AnnotationVolumeDestroyed)
 	cfg.Annotations[AnnotationDestroyInProgress] = "true"
+	cfg.Annotations[AnnotationDestroyInstance] = volume.InstanceID(cfg.Spec.Volume)
 	cfg.Annotations[AnnotationDestroyRequestedBy] = by
 	return c.Patch(ctx, cfg, patch)
 }
@@ -286,6 +319,10 @@ func (r *ConfigReconciler) destroyPass(ctx context.Context, cfg *smv1.StorageMir
 		}
 	}
 	for i, s := range destroySteps {
+		// A change in Git takes effect at the next step.
+		if err := r.readConfirmed(ctx, cfg); err != nil {
+			return DestroyProgress{}, r.destroyFailed(ctx, cfg, st, destroySteps[max(i, shown)].name, err)
+		}
 		if i > shown {
 			setDestroyStep(st, s.name, false, cfg.Generation)
 			r.showDestroy(ctx, cfg, st)
@@ -315,6 +352,22 @@ func (r *ConfigReconciler) destroyPass(ctx context.Context, cfg *smv1.StorageMir
 	return DestroyProgress{Done: true}, nil
 }
 
+// readConfirmed reads the config live into cfg and fails unless it still has a destroy that was confirmed for its instance.
+func (r *ConfigReconciler) readConfirmed(ctx context.Context, cfg *smv1.StorageMirrorConfig) error {
+	var cur smv1.StorageMirrorConfig
+	if err := r.live().Get(ctx, client.ObjectKeyFromObject(cfg), &cur); err != nil {
+		return err
+	}
+	if !VolumeDestroying(&cur) {
+		return errDestroyEnded
+	}
+	*cfg = cur
+	if !DestroyConfirmed(cfg) {
+		return errDestroyNotConfirmed
+	}
+	return nil
+}
+
 func (r *ConfigReconciler) destroyWaits(ctx context.Context, cfg *smv1.StorageMirrorConfig, st *smv1.StorageMirrorConfigStatus, step string, left []string) DestroyProgress {
 	setDestroyStep(st, step, false, cfg.Generation)
 	r.showDestroy(ctx, cfg, st)
@@ -324,8 +377,20 @@ func (r *ConfigReconciler) destroyWaits(ctx context.Context, cfg *smv1.StorageMi
 func (r *ConfigReconciler) destroyFailed(ctx context.Context, cfg *smv1.StorageMirrorConfig, st *smv1.StorageMirrorConfigStatus, step string, err error) error {
 	failed := &DestroyError{Step: step, Err: err}
 	setDestroyStep(st, step, true, cfg.Generation)
-	if failed.NotAllowed() {
-		SetConfigCondition(st, conditionDestroyFailed, metav1.ConditionTrue, reasonDestroyNotAllowed, cfg.Generation)
+	if refusal := failed.Refusal(); refusal != nil {
+		switch refusal.Reason {
+		case reasonDestroyNotAllowed:
+			SetConfigCondition(st, conditionDestroyFailed, metav1.ConditionTrue, reasonDestroyNotAllowed, cfg.Generation)
+		case reasonDestroyNotConfirmed:
+			SetConfigCondition(st, conditionDestroyFailed, metav1.ConditionTrue, reasonDestroyNotConfirmed, cfg.Generation)
+		case RefusedInUse:
+			SetConfigCondition(st, conditionDestroyFailed, metav1.ConditionTrue, RefusedInUse, cfg.Generation)
+		case RefusedOtherInstance:
+			SetConfigCondition(st, conditionDestroyFailed, metav1.ConditionTrue, RefusedOtherInstance, cfg.Generation)
+		}
+		if err := r.keepInstance(ctx); err != nil {
+			log.FromContext(ctx).Error(err, "deletion policy of the FilestoreInstance not set back")
+		}
 	}
 	r.report(ctx, cfg, st, conditionDestroyFailed, failed.Error())
 	r.showDestroy(ctx, cfg, st)
@@ -352,6 +417,7 @@ func (r *ConfigReconciler) finishDestroy(ctx context.Context, cfg *smv1.StorageM
 		if VolumeDestroying(&cur) {
 			patch := client.MergeFromWithOptions(cur.DeepCopy(), client.MergeFromWithOptimisticLock{})
 			delete(cur.Annotations, AnnotationDestroyInProgress)
+			delete(cur.Annotations, AnnotationDestroyInstance)
 			delete(cur.Annotations, AnnotationDestroyRequestedBy)
 			cur.Annotations[AnnotationVolumeDestroyed] = "true"
 			if err := r.Patch(ctx, &cur, patch); err != nil {
@@ -487,32 +553,58 @@ func (r *ConfigReconciler) setDeletionPolicy(ctx context.Context, cfg *smv1.Stor
 		if err != nil || inst == nil {
 			return err
 		}
-		if err := checkInstance(inst, cfg); err != nil {
-			return err
-		}
-		want := volume.DeletionPolicyDelete
-		if !cfg.Spec.Volume.AllowDestroy {
+		if err := r.mayDeleteInstance(ctx, cfg); err != nil {
 			if !inst.GetDeletionTimestamp().IsZero() {
+				// The delete cannot be called back.
 				return nil
 			}
-			want = volume.DeletionPolicyAbandon
+			return err
 		}
-		ann := inst.GetAnnotations()
-		if ann[volume.AnnotationDeletionPolicy] != want {
-			if ann == nil {
-				ann = map[string]string{}
-			}
-			ann[volume.AnnotationDeletionPolicy] = want
-			inst.SetAnnotations(ann)
-			if err := r.Update(ctx, inst); err != nil {
-				return err
-			}
-		}
-		if !cfg.Spec.Volume.AllowDestroy {
-			return errDestroyNotAllowed
-		}
-		return nil
+		return r.writePolicy(ctx, inst, volume.DeletionPolicyDelete)
 	})
+}
+
+// keepInstance sets the deletion policy of a paused destroy back, unless the instance is being deleted already.
+func (r *ConfigReconciler) keepInstance(ctx context.Context) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		inst, err := filestoreInstance(ctx, r.live(), r.Namespace)
+		if err != nil || inst == nil || !inst.GetDeletionTimestamp().IsZero() {
+			return err
+		}
+		return r.writePolicy(ctx, inst, volume.DeletionPolicyAbandon)
+	})
+}
+
+func (r *ConfigReconciler) writePolicy(ctx context.Context, inst *unstructured.Unstructured, policy string) error {
+	ann := inst.GetAnnotations()
+	if ann[volume.AnnotationDeletionPolicy] == policy {
+		return nil
+	}
+	if ann == nil {
+		ann = map[string]string{}
+	}
+	ann[volume.AnnotationDeletionPolicy] = policy
+	inst.SetAnnotations(ann)
+	return r.Update(ctx, inst)
+}
+
+// mayDeleteInstance repeats the checks of a new destroy on live data, except the one for active runs. It is asked right before
+// each of the two writes that delete the instance in Google Cloud: the steps before them can take hours.
+func (r *ConfigReconciler) mayDeleteInstance(ctx context.Context, cfg *smv1.StorageMirrorConfig) error {
+	if err := r.readConfirmed(ctx, cfg); err != nil {
+		return err
+	}
+	if !cfg.Spec.Volume.AllowDestroy {
+		return errDestroyNotAllowed
+	}
+	refusal, err := CheckDestroy(ctx, r.live(), cfg)
+	if err != nil {
+		return err
+	}
+	if refusal != nil {
+		return refusal
+	}
+	return nil
 }
 
 func (r *ConfigReconciler) deleteInstance(ctx context.Context, cfg *smv1.StorageMirrorConfig) ([]string, error) {
@@ -527,11 +619,8 @@ func (r *ConfigReconciler) deleteInstance(ctx context.Context, cfg *smv1.Storage
 			}
 			return nil
 		}
-		if err := checkInstance(inst, cfg); err != nil {
+		if err := r.mayDeleteInstance(ctx, cfg); err != nil {
 			return err
-		}
-		if !cfg.Spec.Volume.AllowDestroy {
-			return errDestroyNotAllowed
 		}
 		if inst.GetAnnotations()[volume.AnnotationDeletionPolicy] != volume.DeletionPolicyDelete {
 			return errors.New("the deletion policy of the FilestoreInstance was changed")
@@ -577,28 +666,22 @@ func checkInstance(inst *unstructured.Unstructured, cfg *smv1.StorageMirrorConfi
 	return nil
 }
 
-// Reasons of a DestroyRefusal.
-const (
-	RefusedOtherInstance = "OtherInstance"
-	RefusedInUse         = "InstanceInUse"
-)
-
-// DestroyRefusal is why a volume must not be destroyed, for API clients.
-type DestroyRefusal struct {
-	Reason string
-	Detail string
-}
-
-// CheckDestroy looks for a reason against a new destroy that no parameter overrides.
+// CheckDestroy looks for a reason against the delete of the instance that no parameter overrides. Without a FilestoreInstance, or
+// when it is being deleted already, there is nothing left to protect.
 func CheckDestroy(ctx context.Context, live client.Reader, cfg *smv1.StorageMirrorConfig) (*DestroyRefusal, error) {
 	inst, err := filestoreInstance(ctx, live, cfg.Namespace)
 	if err != nil {
 		return nil, err
 	}
-	if inst != nil {
-		if err := checkInstance(inst, cfg); err != nil {
-			return &DestroyRefusal{RefusedOtherInstance, err.Error() + "; correct mirror.volume in Git"}, nil
-		}
+	if inst == nil || !inst.GetDeletionTimestamp().IsZero() {
+		return nil, nil
+	}
+	if err := checkInstance(inst, cfg); err != nil {
+		return &DestroyRefusal{RefusedOtherInstance, err.Error() + "; correct mirror.volume in Git"}, nil
+	}
+	ips := volume.InstanceIPs(inst)
+	if len(ips) == 0 && cfg.Status.Volume.IP != "" {
+		ips = []string{cfg.Status.Volume.IP}
 	}
 	// An adopted instance can still serve the volume it was created for.
 	var pvs corev1.PersistentVolumeList
@@ -608,7 +691,10 @@ func CheckDestroy(ctx context.Context, live client.Reader, cfg *smv1.StorageMirr
 	var others []string
 	for i := range pvs.Items {
 		pv := &pvs.Items[i]
-		if pv.Labels[smv1.LabelModule] != smv1.ModuleName && volume.InstanceOf(pv) == volume.InstanceID(cfg.Spec.Volume) {
+		if pv.Labels[smv1.LabelModule] == smv1.ModuleName {
+			continue
+		}
+		if volume.InstanceOf(pv) == volume.InstanceID(cfg.Spec.Volume) || volume.UsesAddress(pv, ips) {
 			others = append(others, pv.Name)
 		}
 	}

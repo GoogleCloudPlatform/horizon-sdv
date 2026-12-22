@@ -43,7 +43,8 @@ const testFinalizer = "test/hold"
 
 func destroying(cfg *smv1.StorageMirrorConfig) *smv1.StorageMirrorConfig {
 	cfg.Spec.Volume.AllowDestroy = true
-	cfg.Annotations = map[string]string{AnnotationDestroyInProgress: "true", AnnotationDestroyRequestedBy: "jane", "other": "kept"}
+	cfg.Annotations = map[string]string{AnnotationDestroyInProgress: "true", AnnotationDestroyInstance: volume.InstanceID(cfg.Spec.Volume),
+		AnnotationDestroyRequestedBy: "jane", "other": "kept"}
 	return cfg
 }
 
@@ -675,11 +676,11 @@ func TestInstanceIsKeptWithoutADestroy(t *testing.T) {
 }
 
 func TestDestroyOfAnotherInstanceStops(t *testing.T) {
-	cfg := destroying(config())
+	cfg := config()
 	inst := volume.FilestoreInstance("horizon", "proj-1", cfg.Spec.Volume)
 	cfg.Spec.Volume.ExistingInstance = "pvc-1234"
-	f := newDestroyFixture(t, cfg, inst)
-	f.wantCondition(f.pass(stepSetPolicy), conditionDestroyFailed, stepSetPolicy)
+	f := newDestroyFixture(t, destroying(cfg), inst)
+	f.wantCondition(f.pass(stepSetPolicy), conditionDestroyFailed, RefusedOtherInstance)
 	if n, _ := f.deleted("FilestoreInstance"); n != 0 || f.policy() != volume.DeletionPolicyAbandon {
 		t.Fatal("the other instance was touched")
 	}

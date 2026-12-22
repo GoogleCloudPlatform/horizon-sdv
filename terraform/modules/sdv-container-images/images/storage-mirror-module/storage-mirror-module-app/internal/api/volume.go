@@ -146,11 +146,14 @@ func (s *Server) destroyVolume(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "could not destroy the volume")
 			return
 		}
-		code := http.StatusInternalServerError
-		if failed.NotAllowed() {
-			code = http.StatusForbidden
+		code, body := http.StatusInternalServerError, map[string]string{"detail": failed.Public(), "step": failed.Step}
+		if paused := failed.Refusal(); paused != nil {
+			body["reason"] = paused.Reason
+			if code = http.StatusConflict; paused.NotAllowed() {
+				code = http.StatusForbidden
+			}
 		}
-		writeJSON(w, code, map[string]string{"detail": failed.Public(), "step": failed.Step})
+		writeJSON(w, code, body)
 		return
 	}
 	if progress.Done {
@@ -163,7 +166,7 @@ func (s *Server) destroyVolume(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirmDestroy checks every precondition and then records the destroy; before that nothing is changed. A destroy that is in
-// progress was checked when it began and needs the two keys only. gone reports a destroyed volume of which nothing is left.
+// progress and confirmed for this instance needs the two keys only; its steps check the instance again. gone reports a destroyed volume of which nothing is left.
 func (s *Server) confirmDestroy(ctx context.Context, r *http.Request) (instance string, gone bool, refused *refusal, err error) {
 	cfg, err := s.config(ctx)
 	if err != nil {
@@ -176,7 +179,7 @@ func (s *Server) confirmDestroy(ctx context.Context, r *http.Request) (instance 
 	if r.URL.Query().Get("confirm") != instance {
 		return instance, false, refuse(http.StatusBadRequest, needConfirm(instance)), nil
 	}
-	if controller.VolumeDestroying(cfg) {
+	if controller.DestroyConfirmed(cfg) {
 		return instance, false, nil, nil
 	}
 	check, err := controller.CheckDestroy(ctx, s.live(), cfg)

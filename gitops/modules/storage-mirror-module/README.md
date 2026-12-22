@@ -224,7 +224,7 @@ and agent), so a mirror cannot send other Secrets of that namespace to its upstr
 | Recreate the volume | `POST /api/v1/volume/recreate?confirm=<instance>` or `horizon mirror volume recreate --confirm <instance>`: a new, empty volume. Only after a destroy has finished, when no old run is active and no mirror exists. |
 
 **Volume destroy.** Refused with 409 and a `reason`, before anything is changed: `RunsActive` while a run is active or requested (`runs` names
-them; `force=true` stops them), `InstanceInUse` while PVs that do not belong to the module use the instance, `OtherInstance`
+them; `force=true` stops them), `InstanceInUse` while PVs that do not belong to the module use the instance (by its name or IP address), `OtherInstance`
 when the `FilestoreInstance` object stands for another instance. `force` overrides only `RunsActive`. Mirrors without a run need no `force`.
 
 The controller then stops the runs, deletes the claims, deletes the PVs, releases the mirrors and the catalog, sets the deletion policy of the
@@ -236,7 +236,22 @@ while the last attempt has failed (the cause is in the events of the `StorageMir
 - `DeletingClaims` can take hours: a claim stays while a pod uses it, also a build pod with the read-only claim. The controller does not stop
   such pods. Find them with `kubectl describe pvc -n workflows storage-mirror-ro` ("Used By").
 - Until the volume is recreated, create, sync, import and purge get 409 and schedules rest. Delete without purge works.
-- Setting `allowDestroy` back to `false` pauses the destroy; it does not bring deleted claims back. Set it to `true` again to finish.
+- The checks run again right before the instance is deleted. A paused destroy deletes nothing more, and the deletion policy goes back to `abandon`. The reason
+  of `VolumeDestroyFailed` tells what to do:
+
+  | Reason | What to do |
+  |---|---|
+  | `DestroyNotAllowed` | `allowDestroy` was set back to `false`. Set it to `true` to finish. |
+  | `InstanceInUse` | Remove the PVs named in the event. The destroy goes on by itself within 30 s. |
+  | `OtherInstance` | Correct `mirror.volume` in Git. The destroy goes on by itself. |
+  | `DestroyNotConfirmed` | The destroy was not confirmed for the instance configured now: `mirror.volume` was changed, or the annotation was set by hand. Send the `DELETE` with the name of the instance, or undo the change in Git. |
+
+- PVs that use the share by host name, and pods that mount it without a PV, are not found. As long as the IP address of the instance is unknown, only
+  its name is checked. Make sure that nobody else uses the share.
+- **Way back from a paused destroy:** set `allowDestroy` to `false`, then disable and enable the module. It provisions the missing PVs and claims again and
+  keeps the data. This works until the step `DeletingInstance` has deleted the `FilestoreInstance`; after that the volume is new and empty. Mirrors that
+  the destroy has already removed come back with an import (`POST /api/v1/import`). A claim that a pod still uses is replaced some minutes after the
+  pod has ended.
 - After switching the Jenkins consumer off, keep `mirror.consumers.jenkins.claimName` until the volume is destroyed: the chart grants the delete of the
   old claim by that name.
 

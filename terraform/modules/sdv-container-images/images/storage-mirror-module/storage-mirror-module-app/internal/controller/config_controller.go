@@ -28,6 +28,7 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -316,7 +317,7 @@ func (r *ConfigReconciler) ensureConsumers(ctx context.Context, cfg *smv1.Storag
 		if r.TestNFS != nil {
 			pv = volume.PersistentVolumeTestNFS(c, cfg.Spec.Volume, *r.TestNFS)
 		}
-		if err := r.ensurePV(ctx, pv); err != nil {
+		if err := r.ensurePV(ctx, pv, pvc.UID); err != nil {
 			return conflicts, err
 		}
 		if apierrors.IsNotFound(err) {
@@ -331,7 +332,8 @@ func (r *ConfigReconciler) ensureConsumers(ctx context.Context, cfg *smv1.Storag
 	return conflicts, nil
 }
 
-func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.PersistentVolume) error {
+// ensurePV creates or updates a PV. claim is the UID of its claim, "" when there is none.
+func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.PersistentVolume, claim types.UID) error {
 	var pv corev1.PersistentVolume
 	err := r.live().Get(ctx, client.ObjectKey{Name: want.Name}, &pv)
 	if apierrors.IsNotFound(err) {
@@ -346,14 +348,22 @@ func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.Persistent
 	if pv.Labels[smv1.LabelModule] != smv1.ModuleName {
 		return fmt.Errorf("PersistentVolume %s exists and is not owned by the module", want.Name)
 	}
+	changed := false
 	if pv.Spec.Capacity.Storage().Cmp(want.Spec.Capacity[corev1.ResourceStorage]) != 0 {
-		if err := r.mayProvision(ctx); err != nil {
-			return err
-		}
-		pv.Spec.Capacity = want.Spec.Capacity
-		return r.Update(ctx, &pv)
+		pv.Spec.Capacity, changed = want.Spec.Capacity, true
 	}
-	return nil
+	// After a destroy that was broken off (module disabled and enabled) the PV can be reserved for a deleted claim. Kubernetes
+	// binds it to no other claim, also not to one of the same name, until the UID is gone.
+	if ref := pv.Spec.ClaimRef; ref != nil && ref.UID != "" && ref.UID != claim && pv.DeletionTimestamp.IsZero() {
+		ref.UID, ref.ResourceVersion, changed = "", "", true
+	}
+	if !changed {
+		return nil
+	}
+	if err := r.mayProvision(ctx); err != nil {
+		return err
+	}
+	return r.Update(ctx, &pv)
 }
 
 // reconcileCatalog starts volume-init until the agent has reported the catalog, applies usage and adoption.

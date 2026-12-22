@@ -17,7 +17,9 @@ package volume
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -228,9 +230,18 @@ func InstanceNotReady(u *unstructured.Unstructured) (string, string) {
 	return "", ""
 }
 
-// InstanceIP returns the first IPv4 address KCC reports for the instance. Field placement differs between
-// KCC releases (status.observedState, status, or output-only spec fields), so every known location is checked.
+// InstanceIP returns the first IPv4 address KCC reports for the instance.
 func InstanceIP(u *unstructured.Unstructured) string {
+	if ips := InstanceIPs(u); len(ips) > 0 {
+		return ips[0]
+	}
+	return ""
+}
+
+// InstanceIPs returns the addresses KCC reports for the instance. Field placement differs between
+// KCC releases (status.observedState, status, or output-only spec fields), so every known location is checked.
+func InstanceIPs(u *unstructured.Unstructured) []string {
+	var out []string
 	paths := [][]string{
 		{"status", "observedState", "networks"},
 		{"status", "networks"},
@@ -243,12 +254,12 @@ func InstanceIP(u *unstructured.Unstructured) string {
 			ips, _ := m["ipAddresses"].([]interface{})
 			for _, ip := range ips {
 				if s, ok := ip.(string); ok && s != "" {
-					return s
+					out = append(out, s)
 				}
 			}
 		}
 	}
-	return ""
+	return out
 }
 
 // PersistentVolume renders the static PV for a consumer, pre-bound to its claim.
@@ -293,6 +304,29 @@ func InstanceOf(pv *corev1.PersistentVolume) string {
 		return p[2]
 	}
 	return h
+}
+
+// UsesAddress reports a PV that mounts one of the addresses: with an nfs: source, or with a CSI source whose attributes contain it
+// ("10.0.0.2", "10.0.0.2:/share"). A host name is not resolved.
+func UsesAddress(pv *corev1.PersistentVolume, ips []string) bool {
+	var values []string
+	if nfs := pv.Spec.NFS; nfs != nil {
+		values = append(values, nfs.Server)
+	}
+	if csi := pv.Spec.CSI; csi != nil {
+		for _, v := range csi.VolumeAttributes {
+			values = append(values, v)
+		}
+	}
+	for _, v := range values {
+		parts := strings.FieldsFunc(v, func(c rune) bool { return c != '.' && !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+		for _, ip := range ips {
+			if v == ip || slices.Contains(parts, ip) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TestNFS replaces the Filestore instance with a plain NFS export (kind end-to-end tests only; see

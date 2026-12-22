@@ -100,7 +100,7 @@ func hooked(s *Server, c client.Client, hook func(verb string, o client.Object) 
 func allowDestroy(cfg *smv1.StorageMirrorConfig) { cfg.Spec.Volume.AllowDestroy = true }
 
 func markDestroying(cfg *smv1.StorageMirrorConfig) {
-	cfg.Annotations = map[string]string{controller.AnnotationDestroyInProgress: "true"}
+	cfg.Annotations = map[string]string{controller.AnnotationDestroyInProgress: "true", controller.AnnotationDestroyInstance: "sdv-storage-mirror"}
 }
 
 func answer(t *testing.T, rec *httptest.ResponseRecorder) map[string]interface{} {
@@ -119,6 +119,7 @@ func TestDestroyPreconditions(t *testing.T) {
 	asked := gitMirror("asked")
 	asked.Annotations = map[string]string{smv1.AnnotationSyncRequestedAt: "2026-11-25T11:59:00Z", controller.AnnotationSyncRequestID: "r8"}
 	other := volume.FilestoreInstance("horizon", "proj-1", smv1.VolumeSpec{CapacityGb: 2048, ResourceID: "another"})
+	instance := volume.FilestoreInstance("horizon", "proj-1", smv1.VolumeSpec{CapacityGb: 2048})
 	jenkins := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "pvc-1234"}, Spec: corev1.PersistentVolumeSpec{PersistentVolumeSource: corev1.PersistentVolumeSource{
 		CSI: &corev1.CSIPersistentVolumeSource{Driver: volume.CSIDriver, VolumeHandle: "modeInstance/europe-west1-d/sdv-storage-mirror/vol1"}}}}
 	for name, tc := range map[string]struct {
@@ -137,7 +138,7 @@ func TestDestroyPreconditions(t *testing.T) {
 		"requested run":          {objs: []client.Object{asked}, config: allowDestroy, code: 409, detail: "asked (requested)", reason: "RunsActive", forced: 202},
 		"run without a mirror":   {objs: []client.Object{moduleWorkflow("init-1", "", "Running")}, config: allowDestroy, code: 409, detail: "init-1", reason: "RunsActive", forced: 202},
 		"object of another name": {objs: []client.Object{other}, config: allowDestroy, code: 409, detail: "another", reason: controller.RefusedOtherInstance, forced: 409},
-		"used by another PV":     {objs: []client.Object{jenkins}, config: allowDestroy, code: 409, detail: "pvc-1234", reason: controller.RefusedInUse, forced: 409},
+		"used by another PV":     {objs: []client.Object{instance, jenkins}, config: allowDestroy, code: 409, detail: "pvc-1234", reason: controller.RefusedInUse, forced: 409},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := destroyPath
@@ -306,6 +307,74 @@ func TestDestroyFailureAndResume(t *testing.T) {
 	// Argo has not ended the run yet.
 	if rec := do(t, s, "POST", recreatePath, "hapi", ""); rec.Code != 409 || !strings.Contains(rec.Body.String(), "sync-7") {
 		t.Fatalf("recreate with a run of the old volume: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestDestroyNotConfirmed: volume-destroy-in-progress was set by hand. A DELETE is checked like the first one and confirms the
+// destroy, so that nobody needs kubectl.
+func TestDestroyNotConfirmed(t *testing.T) {
+	foreign := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}, Spec: corev1.PersistentVolumeSpec{PersistentVolumeSource: corev1.PersistentVolumeSource{
+		CSI: &corev1.CSIPersistentVolumeSource{Driver: volume.CSIDriver, VolumeHandle: "modeInstance/europe-west1-d/sdv-storage-mirror/vol1"}}}}
+	busy := gitMirror("busy")
+	busy.Status.CurrentRun = &smv1.RunStatus{WorkflowName: "sync-7"}
+	s, c := newServer(t, append(moduleVolume(), foreign, busy)...)
+	changeConfig(t, c, func(cfg *smv1.StorageMirrorConfig) {
+		allowDestroy(cfg)
+		cfg.Annotations = map[string]string{controller.AnnotationDestroyInProgress: "true"}
+	})
+	if rec := do(t, s, "DELETE", destroyPath+"&force=true", "hapi", ""); rec.Code != 409 || answer(t, rec)["reason"] != controller.RefusedInUse {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if err := c.Delete(context.Background(), foreign); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, s, "DELETE", destroyPath, "hapi", ""); rec.Code != 409 || answer(t, rec)["reason"] != "RunsActive" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if left, err := controller.VolumeRemains(context.Background(), c, getConfig(t, c)); err != nil || len(left) != 5 {
+		t.Fatalf("%v %v", left, err)
+	}
+	if rec := do(t, s, "DELETE", destroyPath+"&force=true", "hapi", ""); rec.Code != 202 || !controller.VolumeDestroyed(getConfig(t, c)) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestDestroyPausedByAPV: the PV came after the start, so the DELETE that goes on names it and the step.
+func TestDestroyPausedByAPV(t *testing.T) {
+	s, c := newServer(t, moduleVolume()...)
+	changeConfig(t, c, func(cfg *smv1.StorageMirrorConfig) {
+		allowDestroy(cfg)
+		markDestroying(cfg)
+		cfg.Status.Volume.IP = "10.9.9.9"
+	})
+	foreign := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}, Spec: corev1.PersistentVolumeSpec{PersistentVolumeSource: corev1.PersistentVolumeSource{
+		NFS: &corev1.NFSVolumeSource{Server: "10.9.9.9", Path: "/mirror"}}}}
+	if err := c.Create(context.Background(), foreign); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, s, "DELETE", destroyPath, "hapi", "")
+	out := answer(t, rec)
+	if rec.Code != 409 || out["reason"] != controller.RefusedInUse || out["step"] != "SettingDeletionPolicy" || !strings.Contains(out["detail"].(string), "legacy") {
+		t.Fatalf("%d %v", rec.Code, out)
+	}
+	if body := do(t, s, "GET", "/api/v1/volume", "hapi", "").Body.String(); !strings.Contains(body, controller.PublicMessage("VolumeDestroyFailed", controller.RefusedInUse)) || strings.Contains(body, "legacy") {
+		t.Fatalf("%s", body)
+	}
+	if err := c.Delete(context.Background(), foreign); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, s, "DELETE", destroyPath, "hapi", ""); rec.Code != 202 || !controller.VolumeDestroyed(getConfig(t, c)) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	// The PV is back, but there is no instance any more that it could protect: what is left can still be removed.
+	if err := c.Create(context.Background(), &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}, Spec: foreign.Spec}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create(context.Background(), volume.PersistentVolumeClaim(volume.Consumers(smv1.StorageMirrorConfigSpec{})[0])); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, s, "DELETE", destroyPath, "hapi", ""); rec.Code != 202 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -483,5 +552,15 @@ func TestDestroyThenRecreate(t *testing.T) {
 	}
 	if rec := do(t, s, "POST", "/api/v1/mirrors", "hapi", `{"name":"new","kind":"git","git":{"url":"https://example.com/n.git"}}`); rec.Code != 201 {
 		t.Fatalf("create on the new volume: %d %s", rec.Code, rec.Body)
+	}
+	// The first confirmation does not hold for the new volume.
+	if _, ok := cfg.Annotations[controller.AnnotationDestroyInstance]; ok {
+		t.Fatalf("%v", cfg.Annotations)
+	}
+	if rec := do(t, s, "DELETE", destroyPath, "hapi", ""); rec.Code != 409 || answer(t, rec)["reason"] != "RunsActive" {
+		t.Fatalf("second destroy: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, s, "DELETE", destroyPath+"&force=true", "hapi", ""); rec.Code != 202 || !controller.VolumeDestroyed(getConfig(t, c)) {
+		t.Fatalf("second destroy: %d %s", rec.Code, rec.Body)
 	}
 }

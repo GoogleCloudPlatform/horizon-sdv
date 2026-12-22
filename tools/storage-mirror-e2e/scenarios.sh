@@ -784,6 +784,10 @@ sc_sim_destroy() {
   check "sim: destroy with an active run gets HTTP 409" test "$(destroy "confirm=${name}")" = 409
   check "sim: ... and names the run" jq -e '.reason == "RunsActive" and .runs == [{"mirror":"doomed","runId":"storage-mirror-create-doomed","requestId":"'"${rid}"'"}]' "${WORK_DIR}/last-body"
   check "sim: a refused destroy changes nothing" test "$(deleting pv)/$(deleting pvc)/$(api GET /volume | jq -r .status.phase)" = 0/3/0/3/Ready
+  k annotate storagemirrorconfig default -n horizon storagemirror.horizon-sdv.io/volume-destroy-in-progress=true >/dev/null
+  TIMEOUT=30 POLL=1 wait_for condition_is VolumeDestroyFailed True/DestroyNotConfirmed
+  check "sim: the in-progress annotation set by hand deletes nothing" test "$?/$(deleting pv)/$(deleting pvc)/$(k -n workflows get workflow storage-mirror-create-doomed -o jsonpath='{.spec.shutdown}')" = 0/0/3/0/3/
+  check "sim: ... and a DELETE is checked like the first one" test "$(destroy "confirm=${name}")/$(jq -r .reason "${WORK_DIR}/last-body")" = 409/RunsActive
   sent="$(wc -l <"${EVENTS}")"
 
   check "sim: destroy with force accepted" test "$(destroy "confirm=${name}&force=true")" = 202
