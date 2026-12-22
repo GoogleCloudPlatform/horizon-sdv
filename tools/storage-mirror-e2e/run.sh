@@ -268,7 +268,7 @@ for d in yaml.safe_load_all(sys.stdin):
   (cd "${IMAGES}/storage-mirror-module-app" && go build -o "${WORK_DIR}/bin/manager" ./cmd/manager)
 
   KCFG="${WORK_DIR}/apiserver.kubeconfig"
-  rm -f "${KCFG}" "${WORK_DIR}/events.jsonl"
+  rm -f "${KCFG}" "${WORK_DIR}/events.jsonl" "${WORK_DIR}/events.jsonl.down"
   KUBEBUILDER_ASSETS="${assets}" "${WORK_DIR}/bin/apiserver" "${KCFG}" "${MODULE_CHART}/crds" "${argo_dir}" "${WORK_DIR}/crds/argo-events" \
     >"${WORK_DIR}/apiserver.log" 2>&1 &
   pids+=($!)

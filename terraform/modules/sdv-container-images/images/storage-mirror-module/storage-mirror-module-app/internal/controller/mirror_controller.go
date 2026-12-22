@@ -16,6 +16,7 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -52,6 +52,7 @@ const (
 
 	pendingRequestTTL = 2 * time.Minute
 	statusWriteEvery  = 15 * time.Second
+	conflictRetry     = time.Second
 	progressStaleAge  = 60 * time.Second
 )
 
@@ -63,6 +64,8 @@ type Dispatcher interface {
 // MirrorReconciler keeps StorageMirror status in step with the module's Workflows and starts runs.
 type MirrorReconciler struct {
 	client.Client
+	// APIReader reads from the API server; it is used where the cache may not show a run or a write yet.
+	APIReader         client.Reader
 	Namespace         string
 	WorkflowNamespace string
 	Dispatcher        Dispatcher
@@ -71,8 +74,8 @@ type MirrorReconciler struct {
 	Events chan event.GenericEvent
 	Now    func() time.Time
 
-	// inflight remembers dispatches until their Workflow shows up: the cached CR read by the next reconcile may not
-	// carry the pendingRequestId yet, and the webhook returns no Workflow name to check against.
+	// inflight remembers dispatches until their Workflow shows up. status.dispatch is the durable record; this one
+	// also holds when that record was lost (status edited or cleared by hand).
 	mu       sync.Mutex
 	inflight map[string]inflightRequest
 }
@@ -103,13 +106,14 @@ func (r *MirrorReconciler) inFlight(name string, runs []Run) bool {
 	return true
 }
 
-func (r *MirrorReconciler) remember(name, id string) {
+// remember starts the guard at the time saved in status.dispatch, so that both end together.
+func (r *MirrorReconciler) remember(name, id string, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.inflight == nil {
 		r.inflight = map[string]inflightRequest{}
 	}
-	r.inflight[name] = inflightRequest{id: id, at: r.now()}
+	r.inflight[name] = inflightRequest{id: id, at: at}
 }
 
 func (r *MirrorReconciler) now() time.Time {
@@ -117,6 +121,13 @@ func (r *MirrorReconciler) now() time.Time {
 		return r.Now()
 	}
 	return time.Now()
+}
+
+func (r *MirrorReconciler) live() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
 }
 
 // SetupWithManager registers watches on StorageMirror, module Workflows and the API event channel.
@@ -144,20 +155,31 @@ func (r *MirrorReconciler) mapWorkflow(_ context.Context, o client.Object) []rec
 	return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: r.Namespace, Name: m}}}
 }
 
-// Reconcile handles one mirror.
+// Reconcile handles one mirror. Every write is bound to the version that was read; after a conflict the mirror is
+// looked at again from the start.
 func (r *MirrorReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
-	runs, err := ListRuns(ctx, r.Client, r.WorkflowNamespace, req.Name)
-	if err != nil {
-		return ctrl.Result{}, err
+	res, err := r.reconcile(ctx, req)
+	if apierrors.IsConflict(err) {
+		log.FromContext(ctx).V(1).Info("mirror changed during the reconcile; retrying", "mirror", req.Name)
+		return ctrl.Result{RequeueAfter: conflictRetry}, nil
 	}
+	return res, err
+}
+
+func (r *MirrorReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	logger := log.FromContext(ctx)
 	var m smv1.StorageMirror
 	if err := r.Get(ctx, req.NamespacedName, &m); err != nil {
-		if apierrors.IsNotFound(err) {
-			// Workflows of a mirror without a CR (deleted, or posted straight to the webhook) are not adopted;
-			// POST /api/v1/import brings their catalog entry under management.
-			return ctrl.Result{}, nil
-		}
+		// Workflows of a mirror without a CR (deleted, or posted straight to the webhook) are not adopted;
+		// POST /api/v1/import brings their catalog entry under management.
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	var runReader client.Reader = r.Client
+	if unsettled(&m) {
+		runReader = r.live()
+	}
+	runs, err := ListRuns(ctx, runReader, r.WorkflowNamespace, req.Name)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 	var cfg smv1.StorageMirrorConfig
@@ -180,45 +202,17 @@ func (r *MirrorReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 
 	status := ComputeStatus(&m, runs, r.Progress, cfg.Spec.Retention, r.now())
-	active := status.CurrentRun != nil || status.PendingRequestID != "" || r.inFlight(m.Name, runs)
-
-	switch {
-	case !hasRun(runs, dispatch.TemplateCreate) && status.Phase == smv1.PhasePending && !active && !imported(&m):
-		if err := dispatch.ValidateCreate(dispatch.MirrorRunParams(&m, &cfg.Spec)); err != nil {
-			setCondition(&status, "Dispatched", metav1.ConditionFalse, "InvalidSpec", err.Error(), m.Generation)
-			break
-		}
-		id, err := r.dispatchMirror(ctx, &m, &cfg, dispatch.TemplateCreate)
-		if err != nil {
-			setCondition(&status, "Dispatched", metav1.ConditionFalse, "DispatchFailed", err.Error(), m.Generation)
-		} else {
-			r.remember(m.Name, id)
-			markPending(&status, id, r.now())
-		}
-	case syncRequested(&m):
-		requested := m.Annotations[smv1.AnnotationSyncRequestedAt]
-		status.LastHandledSyncRequest = requested
-		if active {
-			logger.Info("sync request folded into active run", "mirror", m.Name)
-			break
-		}
-		if m.Spec.Suspend {
-			setCondition(&status, "Dispatched", metav1.ConditionFalse, "Suspended", "mirror is suspended", m.Generation)
-			break
-		}
-		id, err := r.dispatchMirror(ctx, &m, &cfg, dispatch.TemplateSync)
-		if err != nil {
-			setCondition(&status, "Dispatched", metav1.ConditionFalse, "DispatchFailed", err.Error(), m.Generation)
-		} else {
-			r.remember(m.Name, id)
-			markPending(&status, id, r.now())
-		}
-	}
-
-	if err := r.writeStatus(ctx, &m, status); err != nil {
+	wait, err := r.serveRequest(ctx, &m, &cfg, runs, &status)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if status.CurrentRun != nil || status.PendingRequestID != "" {
+	if err := r.writeStatus(ctx, &m, status); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	switch {
+	case wait > 0:
+		return ctrl.Result{RequeueAfter: wait}, nil
+	case status.CurrentRun != nil || status.PendingRequestID != "":
 		return ctrl.Result{RequeueAfter: statusWriteEvery}, nil
 	}
 	return ctrl.Result{RequeueAfter: 10 * time.Minute}, nil
@@ -231,58 +225,8 @@ func imported(m *smv1.StorageMirror) bool {
 	return ok
 }
 
-func syncRequested(m *smv1.StorageMirror) bool {
-	v := m.Annotations[smv1.AnnotationSyncRequestedAt]
-	return v != "" && v != m.Status.LastHandledSyncRequest
-}
-
 func hasRun(runs []Run, template string) bool {
-	for _, run := range runs {
-		if run.Template == template {
-			return true
-		}
-	}
-	return false
-}
-
-func markPending(st *smv1.StorageMirrorStatus, id string, now time.Time) {
-	st.PendingRequestID = id
-	t := metav1.NewTime(now)
-	st.PendingRequestAt = &t
-}
-
-func (r *MirrorReconciler) dispatchMirror(ctx context.Context, m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfig, template string) (string, error) {
-	params := dispatch.MirrorRunParams(m, &cfg.Spec)
-	params["requestId"] = m.Annotations[AnnotationSyncRequestID]
-	if params["requestId"] == "" || params["requestId"] == m.Status.PendingRequestID || runWithRequest(m, params["requestId"]) {
-		params["requestId"] = dispatch.NewRequestID()
-	}
-	by := m.Annotations[AnnotationSyncRequestedBy]
-	if template == dispatch.TemplateCreate {
-		by = m.Annotations[smv1.AnnotationCreatedBy]
-	}
-	if by == "" {
-		by = dispatch.ControllerUser
-	}
-	params["submittedBy"] = by
-	return r.Dispatcher.Dispatch(ctx, dispatch.Request{
-		Template:      template,
-		SubmittedBy:   by,
-		SubmittedFrom: m.Annotations[AnnotationSubmittedFrom],
-		Params:        params,
-	})
-}
-
-func runWithRequest(m *smv1.StorageMirror, id string) bool {
-	if m.Status.LastRun != nil && m.Status.LastRun.RequestID == id {
-		return true
-	}
-	for _, h := range m.Status.History {
-		if h.RequestID == id {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(runs, func(run Run) bool { return run.Template == template })
 }
 
 func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfig, runs []Run) (ctrl.Result, error) {
@@ -293,58 +237,60 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 		controllerutil.RemoveFinalizer(m, smv1.Finalizer)
 		return ctrl.Result{}, r.Update(ctx, m)
 	}
-	reqID := m.Annotations[smv1.AnnotationDeleteRequestID]
-	if reqID != "" {
-		for _, run := range runs {
-			if run.Template != dispatch.TemplateDelete || run.RequestID != reqID {
-				continue
-			}
-			if run.Succeeded() {
-				controllerutil.RemoveFinalizer(m, smv1.Finalizer)
-				return ctrl.Result{}, r.Update(ctx, m)
-			}
-			if !run.Active() {
-				st := ComputeStatus(m, runs, r.Progress, cfg.Spec.Retention, r.now())
-				setCondition(&st, "Deleted", metav1.ConditionFalse, "DeleteFailed", run.Message, m.Generation)
-				return ctrl.Result{RequeueAfter: time.Minute}, r.writeStatus(ctx, m, st)
-			}
-			return ctrl.Result{RequeueAfter: statusWriteEvery}, nil
-		}
-		if at := m.Status.PendingRequestAt; at != nil && r.now().Sub(at.Time) < pendingRequestTTL {
-			return ctrl.Result{RequeueAfter: statusWriteEvery}, nil
-		}
-	}
-	for _, run := range runs {
-		if run.Active() && run.Template != dispatch.TemplateDelete {
-			// Wait for the running create or sync; the per-mirror mutex would hold the delete anyway.
-			return ctrl.Result{RequeueAfter: statusWriteEvery}, nil
-		}
-	}
-	if r.inFlight(m.Name, runs) {
-		return ctrl.Result{RequeueAfter: statusWriteEvery}, nil
-	}
-	id := dispatch.NewRequestID()
-	if _, err := r.Dispatcher.Dispatch(ctx, dispatch.Request{
-		Template:    dispatch.TemplateDelete,
-		SubmittedBy: firstNonEmpty(m.Annotations[smv1.AnnotationDeleteRequestedBy], dispatch.ControllerUser),
-		Params: map[string]string{
-			"requestId": id, "mirror": m.Name, "directory": m.DirectoryOrName(), "confirm": m.DirectoryOrName(),
-		},
-	}); err != nil {
-		return ctrl.Result{RequeueAfter: time.Minute}, err
-	}
-	r.remember(m.Name, id)
-	if m.Annotations == nil {
-		m.Annotations = map[string]string{}
-	}
-	m.Annotations[smv1.AnnotationDeleteRequestID] = id
-	if err := r.Update(ctx, m); err != nil {
-		return ctrl.Result{}, err
-	}
 	st := ComputeStatus(m, runs, r.Progress, cfg.Spec.Retention, r.now())
-	st.Phase = smv1.PhaseDeleting
-	markPending(&st, id, r.now())
-	return ctrl.Result{RequeueAfter: statusWriteEvery}, r.writeStatus(ctx, m, st)
+	awaiting := awaitsRun(m, &st, r.now())
+	if at, open := openSyncRequest(m); open && !awaiting {
+		// The delete replaces a sync request that was not sent.
+		closeRequest(&st, at, requestID(m))
+	}
+	id := m.Annotations[smv1.AnnotationDeleteRequestID]
+	requeue := statusWriteEvery
+	run := deleteRun(runs, id)
+	switch {
+	case run != nil && run.Succeeded():
+		controllerutil.RemoveFinalizer(m, smv1.Finalizer)
+		return ctrl.Result{}, r.Update(ctx, m)
+	case run != nil && !run.Active():
+		setCondition(&st, "Deleted", metav1.ConditionFalse, "DeleteFailed", run.Message, m.Generation)
+		requeue = time.Minute
+	case run != nil || st.CurrentRun != nil || awaiting || r.inFlight(m.Name, runs):
+		// Wait for the delete run, or for the create or sync before it; the per-mirror mutex would hold the delete
+		// anyway.
+	default:
+		if wait := retryIn(&st, id, r.now()); wait > 0 {
+			requeue = wait
+			break
+		}
+		if id == "" {
+			id = dispatch.NewRequestID()
+			if err := annotate(ctx, r.Client, m, map[string]string{smv1.AnnotationDeleteRequestID: id}); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		wait, err := r.dispatchRun(ctx, m, &st, "", dispatch.Request{
+			Template:    dispatch.TemplateDelete,
+			SubmittedBy: firstNonEmpty(m.Annotations[smv1.AnnotationDeleteRequestedBy], dispatch.ControllerUser),
+			Params: map[string]string{
+				"requestId": id, "mirror": m.Name, "directory": m.DirectoryOrName(), "confirm": m.DirectoryOrName(),
+			},
+		})
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if wait > 0 {
+			requeue = wait
+		}
+	}
+	return ctrl.Result{RequeueAfter: requeue}, client.IgnoreNotFound(r.writeStatus(ctx, m, st))
+}
+
+func deleteRun(runs []Run, id string) *Run {
+	for i := range runs {
+		if id != "" && runs[i].Template == dispatch.TemplateDelete && runs[i].RequestID == id {
+			return &runs[i]
+		}
+	}
+	return nil
 }
 
 func splitCSV(s string) []string {
@@ -366,19 +312,15 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
+// writeStatus replaces the status of the version that was read; it returns a conflict when the mirror has changed since,
+// so it cannot undo a request the API recorded in the meantime.
 func (r *MirrorReconciler) writeStatus(ctx context.Context, m *smv1.StorageMirror, st smv1.StorageMirrorStatus) error {
 	st.ObservedGeneration = m.Generation
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		var cur smv1.StorageMirror
-		if err := r.Get(ctx, client.ObjectKeyFromObject(m), &cur); err != nil {
-			return client.IgnoreNotFound(err)
-		}
-		if !statusChanged(cur.Status, st, r.now()) {
-			return nil
-		}
-		cur.Status = st
-		return r.Status().Update(ctx, &cur)
-	})
+	if !statusChanged(m.Status, st, r.now()) {
+		return nil
+	}
+	m.Status = *st.DeepCopy()
+	return r.Status().Update(ctx, m)
 }
 
 // statusChanged skips progress-only writes more often than statusWriteEvery.

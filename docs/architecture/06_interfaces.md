@@ -47,9 +47,9 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `GET /v1/storage-mirror/mirrors/{name}` | viewer | Get a mirror's configuration, status and catalog entry. |
 | `PATCH /v1/storage-mirror/mirrors/{name}` | admin | Update mutable fields. |
 | `DELETE /v1/storage-mirror/mirrors/{name}` | admin | Unregister a mirror. `purge=true&confirm=<name>` also deletes its data. |
-| `POST /v1/storage-mirror/mirrors/{name}/sync` | admin | Request a sync. Returns `requestId` or the `runId` of an active run. |
+| `POST /v1/storage-mirror/mirrors/{name}/sync` | admin | Request a sync. Returns the `requestId` to follow, plus the `runId` when it joined an active run. |
 | `POST /v1/storage-mirror/mirrors/{name}/sync/cancel` | admin | Stop the active sync. |
-| `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress. |
+| `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress and the pending request id. |
 | `GET /v1/storage-mirror/mirrors/{name}/runs` | viewer | List runs for a mirror. |
 | `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`). |
 | `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. |

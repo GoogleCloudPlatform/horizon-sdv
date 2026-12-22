@@ -79,19 +79,19 @@ func openapiMirrorPaths() map[string]interface{} {
 			"delete": writeOp("deleteMirror", "Delete a mirror", "Unregisters the mirror and keeps its data. `purge=true&confirm=<name>` deletes the data too.", []interface{}{nameParam, q("purge", "true deletes the mirror directory"), q("confirm", "mirror name, required with purge")}, nil),
 		},
 		"/v1/storage-mirror/mirrors/{name}/sync": map[string]interface{}{
-			"post": writeOp("syncMirror", "Sync a mirror", "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `requestId`, or `runId` when a run is already active.", byName, nil),
+			"post": writeOp("syncMirror", "Sync a mirror", "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. Follow `requestId` in the status.", byName, nil),
 		},
 		"/v1/storage-mirror/mirrors/{name}/sync/cancel": map[string]interface{}{
 			"post": writeOp("cancelMirrorSync", "Stop the active run", "", byName, nil),
 		},
 		"/v1/storage-mirror/mirrors/{name}/status": map[string]interface{}{
-			"get": op("getMirrorStatus", "Sync status and live progress", "phase, currentRun.progress (projects/refs done, percentages, state), lastRun.", byName, nil),
+			"get": op("getMirrorStatus", "Sync status and live progress", "phase, currentRun.progress (projects/refs done, percentages, state), lastRun. To follow a request id: `pendingRequestId` (accepted, no Workflow yet), then `currentRun.requestId`, then `lastRun.requestId`. The condition `Dispatched` tells why a request is still pending (`DispatchFailed`, retried) or got no run (`Folded`, `Suspended`, `InvalidSpec`, `RunNotStarted`).", byName, nil),
 		},
 		"/v1/storage-mirror/mirrors/{name}/runs": map[string]interface{}{
 			"get": op("listMirrorRuns", "Run history", "Run IDs are Workflow names; use /v1/workflows/{workflowName}/log for logs.", byName, nil),
 		},
 		"/v1/storage-mirror/syncs": map[string]interface{}{
-			"post": writeOp("syncMirrors", "Sync several mirrors", "Body `{\"all\":true}` or `{\"mirrors\":[...]}`.", nil, jsonBody("Selection")),
+			"post": writeOp("syncMirrors", "Sync several mirrors", "Body `{\"all\":true}` or `{\"mirrors\":[...]}`. Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.", nil, jsonBody("Selection")),
 		},
 		"/v1/storage-mirror/import": map[string]interface{}{
 			"post": writeOp("importMirrors", "Manage catalog-only mirrors", "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{}` or `{\"mirrors\":[...]}`.", nil, jsonBody("")),

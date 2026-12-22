@@ -534,7 +534,7 @@
     },
     "/v1/storage-mirror/mirrors/{name}/status": {
       "get": {
-        "description": "phase, currentRun.progress (projects/refs done, percentages, state), lastRun.",
+        "description": "phase, currentRun.progress (projects/refs done, percentages, state), lastRun. To follow a request id: `pendingRequestId` (accepted, no Workflow yet), then `currentRun.requestId`, then `lastRun.requestId`. The condition `Dispatched` tells why a request is still pending (`DispatchFailed`, retried) or got no run (`Folded`, `Suspended`, `InvalidSpec`, `RunNotStarted`).",
         "operationId": "getMirrorStatus",
         "parameters": [
           {
@@ -596,7 +596,7 @@
     },
     "/v1/storage-mirror/mirrors/{name}/sync": {
       "post": {
-        "description": "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `requestId`, or `runId` when a run is already active.",
+        "description": "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. Follow `requestId` in the status.",
         "operationId": "syncMirror",
         "parameters": [
           {
@@ -720,7 +720,7 @@
     },
     "/v1/storage-mirror/syncs": {
       "post": {
-        "description": "Body `{\"all\":true}` or `{\"mirrors\":[...]}`.",
+        "description": "Body `{\"all\":true}` or `{\"mirrors\":[...]}`. Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.",
         "operationId": "syncMirrors",
         "requestBody": {
           "content": {

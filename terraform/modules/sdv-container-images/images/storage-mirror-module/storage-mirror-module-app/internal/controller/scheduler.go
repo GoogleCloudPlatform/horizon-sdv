@@ -16,6 +16,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -31,13 +32,17 @@ import (
 
 // Scheduler turns cron schedules into sync requests (annotation sync-requested-at). It runs on the leader only.
 type Scheduler struct {
-	Client    client.Client
+	Client client.Client
+	// APIReader reads from the API server; a tick that fires decides on the live mirror.
+	APIReader client.Reader
 	Namespace string
 	Interval  time.Duration
 	// MissedWindow is how far back a tick missed during downtime still fires once.
 	MissedWindow time.Duration
 	Now          func() time.Time
 	last         time.Time
+	// failed holds, per mirror, the start of the window whose tick could not be requested; it is tried again.
+	failed map[string]time.Time
 }
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
@@ -77,6 +82,13 @@ func (s *Scheduler) now() time.Time {
 	return time.Now()
 }
 
+func (s *Scheduler) live() client.Reader {
+	if s.APIReader != nil {
+		return s.APIReader
+	}
+	return s.Client
+}
+
 // Tick requests syncs for every schedule that fired since the previous tick.
 func (s *Scheduler) Tick(ctx context.Context) error {
 	now := s.now()
@@ -84,21 +96,30 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if from.IsZero() {
 		from = now.Add(-time.Minute)
 	}
-	s.last = now
 	var cfg smv1.StorageMirrorConfig
-	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: smv1.ConfigName}, &cfg); err != nil {
-		return client.IgnoreNotFound(err)
+	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: smv1.ConfigName}, &cfg); client.IgnoreNotFound(err) != nil {
+		return err
+	} else if err != nil {
+		s.last = now
+		return nil
 	}
 	var list smv1.StorageMirrorList
 	if err := s.Client.List(ctx, &list, client.InNamespace(s.Namespace)); err != nil {
 		return err
 	}
+	s.last = now
+	retry := s.failed
+	s.failed = map[string]time.Time{}
 	for i := range list.Items {
 		m := &list.Items[i]
 		if m.Spec.Suspend || !m.DeletionTimestamp.IsZero() {
 			continue
 		}
-		due, err := DueAt(m, cfg.Spec.Schedules, from, now)
+		since := from
+		if t, ok := retry[m.Name]; ok {
+			since = t
+		}
+		due, err := DueAt(m, cfg.Spec.Schedules, since, now)
 		if err != nil {
 			log.FromContext(ctx).Error(err, "schedule", "mirror", m.Name)
 			continue
@@ -106,8 +127,12 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		if due.IsZero() || startedSince(m, due) {
 			continue
 		}
-		if err := RequestSync(ctx, s.Client, m, dispatch.SchedulerUser, dispatch.SubmittedFromAPI, "", now); err != nil {
+		req := SyncRequest{Mirror: client.ObjectKeyFromObject(m), By: dispatch.SchedulerUser, From: dispatch.SubmittedFromAPI}
+		if _, err := RequestSync(ctx, s.Client, s.live(), req, now); err != nil {
 			log.FromContext(ctx).Error(err, "request scheduled sync", "mirror", m.Name)
+			if !errors.Is(err, ErrMirrorSuspended) && !errors.Is(err, ErrMirrorDeleting) {
+				s.failed[m.Name] = since
+			}
 		}
 	}
 	return nil
@@ -198,27 +223,11 @@ func ValidateSchedules(schedules []smv1.ScheduleSpec) error {
 }
 
 func startedSince(m *smv1.StorageMirror, t time.Time) bool {
-	if m.Status.CurrentRun != nil || m.Status.PendingRequestID != "" {
+	if m.Status.CurrentRun != nil || PendingRequest(m) != "" {
 		return true
 	}
 	if lr := m.Status.LastRun; lr != nil && lr.StartedAt != nil && !lr.StartedAt.Time.Before(t) {
 		return true
 	}
 	return false
-}
-
-// RequestSync records a sync request on the CR; the MirrorReconciler dispatches it.
-func RequestSync(ctx context.Context, c client.Client, m *smv1.StorageMirror, by, from, requestID string, now time.Time) error {
-	patch := client.MergeFrom(m.DeepCopy())
-	if m.Annotations == nil {
-		m.Annotations = map[string]string{}
-	}
-	if requestID == "" {
-		requestID = dispatch.NewRequestID()
-	}
-	m.Annotations[smv1.AnnotationSyncRequestedAt] = now.UTC().Format(time.RFC3339Nano)
-	m.Annotations[AnnotationSyncRequestID] = requestID
-	m.Annotations[AnnotationSyncRequestedBy] = by
-	m.Annotations[AnnotationSubmittedFrom] = from
-	return c.Patch(ctx, m, patch)
 }

@@ -43,6 +43,10 @@ const (
 	PhaseError        = "Error"
 	PhaseDeleting     = "Deleting"
 
+	DispatchSending = "Sending"
+	DispatchSent    = "Sent"
+	DispatchFailed  = "Failed"
+
 	// Finalizer guards mirror data: the CR goes away only after Retain or a successful purge.
 	Finalizer = "storagemirror.horizon-sdv.io/data"
 
@@ -432,6 +436,26 @@ type RunStatus struct {
 	Progress *Progress `json:"progress,omitempty"`
 }
 
+// DispatchStatus is the last attempt to start a run. It is saved before the event is posted, so a restarted controller
+// knows that a run for the request may already exist.
+type DispatchStatus struct {
+	// +optional
+	RequestID string `json:"requestId,omitempty"`
+	// SyncRequest is the sync-requested-at value the attempt serves; empty for a create or delete request.
+	// +optional
+	SyncRequest string `json:"syncRequest,omitempty"`
+	// State is Sending until the outcome is known, then Sent or Failed.
+	// +kubebuilder:validation:Enum=Sending;Sent;Failed
+	// +optional
+	State string `json:"state,omitempty"`
+	// AttemptedAt is when the event was posted and, once the outcome is known, when the webhook answered.
+	// +optional
+	AttemptedAt *metav1.Time `json:"attemptedAt,omitempty"`
+	// Failures counts the consecutive failed attempts for the request.
+	// +optional
+	Failures int32 `json:"failures,omitempty"`
+}
+
 // StorageMirrorStatus is the observed state of a mirror.
 type StorageMirrorStatus struct {
 	// +optional
@@ -443,13 +467,16 @@ type StorageMirrorStatus struct {
 	CatalogStatus string `json:"catalogStatus,omitempty"`
 	// +optional
 	LastSuccessfulSyncTime *metav1.Time `json:"lastSuccessfulSyncTime,omitempty"`
+	// LastHandledSyncRequest is the sync-requested-at value that was sent, joined to an active run or refused.
 	// +optional
 	LastHandledSyncRequest string `json:"lastHandledSyncRequest,omitempty"`
-	// PendingRequestID is the last dispatched request not yet seen as a Workflow.
+	// PendingRequestID is the accepted request that has no Workflow yet.
 	// +optional
 	PendingRequestID string `json:"pendingRequestId,omitempty"`
 	// +optional
 	PendingRequestAt *metav1.Time `json:"pendingRequestAt,omitempty"`
+	// +optional
+	Dispatch *DispatchStatus `json:"dispatch,omitempty"`
 	// +optional
 	LFSDetected bool `json:"lfsDetected,omitempty"`
 	// +optional

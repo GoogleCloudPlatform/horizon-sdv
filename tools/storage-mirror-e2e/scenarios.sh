@@ -40,6 +40,22 @@ api_up() {
   curl -fsS -o /dev/null --cacert "${WORK_DIR}/ca.crt" -H "Authorization: Bearer $(cat "${WORK_DIR}/token")" \
     --resolve "${API_HOST}:18443:127.0.0.1" "${API}/config"
 }
+# parallel_sync NAME sends two sync requests at the same time; prints "<http codes> <request ids>" and succeeds when both
+# were accepted with the same request id.
+parallel_sync() {
+  local i pids=() codes ids
+  for i in 1 2; do
+    curl -sS --cacert "${WORK_DIR}/ca.crt" -H "Authorization: Bearer $(cat "${WORK_DIR}/token")" -H "X-Horizon-User: e2e-user-${i}" \
+      --resolve "${API_HOST}:18443:127.0.0.1" -X POST -o "${WORK_DIR}/parallel-${i}.json" -w '%{http_code}\n' \
+      "${API}/mirrors/$1/sync" >"${WORK_DIR}/parallel-${i}.code" &
+    pids+=($!)
+  done
+  wait "${pids[@]}"
+  codes="$(cat "${WORK_DIR}"/parallel-[12].code | sort -u | tr '\n' ' ')"
+  ids="$(jq -r '.requestId // "none"' "${WORK_DIR}"/parallel-[12].json | sort -u | tr '\n' ' ')"
+  echo "${codes}${ids}"
+  [[ "${codes}" == "202 " && "${ids}" =~ ^[0-9a-f]{24}\ $ ]]
+}
 phase() { api GET "/mirrors/$1/status" | jq -r '.phase // empty'; }
 phase_is() { [[ "$(phase "$1")" == "$2" ]]; }
 
@@ -209,12 +225,15 @@ sc_create_git_credentials() {
 sc_sync_progress() {
   seed update
   rm -f "${WORK_DIR}/status-aosp-e2e.jsonl"
-  api POST /mirrors/aosp-e2e/sync >/dev/null
-  check "sync request: HTTP 202" test "$(status_code)" = 202
+  local req
+  parallel_sync aosp-e2e
+  check "two parallel sync requests: HTTP 202 with one request id" test $? -eq 0
+  req="$(jq -r .requestId "${WORK_DIR}/parallel-1.json")"
   wait_phase aosp-e2e Ready 900
   check "sync finishes Ready" test $? -eq 0
   check "Syncing phase with fetch progress observed" seen_progress aosp-e2e '.phase == "Syncing" and .currentRun.progress.phase != null'
   check "lastRun is a successful storage-mirror-sync" bash -c "[ \"\$(curl -sS --cacert ${WORK_DIR}/ca.crt -H 'Authorization: Bearer $(cat "${WORK_DIR}/token")' --resolve ${API_HOST}:18443:127.0.0.1 ${API}/mirrors/aosp-e2e/status | jq -r '.lastRun.template + \"/\" + .lastRun.phase')\" = storage-mirror-sync/Succeeded ]"
+  check "one Workflow for the two parallel requests" eval "workflows_json | jq -e --arg r '${req}' '[.items[] | select(.metadata.labels[\"storagemirror.horizon-sdv.io/request-id\"] == \$r)] | length == 1'"
 }
 
 sc_batch_semaphore() {
@@ -432,8 +451,9 @@ sc_sim_lifecycle() {
   ev="$(event_for "${rid}")"
   check "sim: create event carries template, mirror, defaults and submitter" jq -e '.workflowTemplateName == "storage-mirror-create" and .mirror == "aosp" and .directory == "aosp" and .kind == "repo" and (.manifestUrl | length > 0) and .horizonSubmittedBy == "e2e-user" and .submittedBy == "e2e-user"' <<<"${ev}"
   check "sim: data finalizer added" jq -e '.metadata.finalizers | index("storagemirror.horizon-sdv.io/data") != null' <<<"$(cr_json aosp)"
-  api POST /mirrors/aosp/sync >/dev/null
+  res="$(api POST /mirrors/aosp/sync)"
   check "sim: sync while a request is pending is folded into it" test "$(status_code)/$(events_with '"mirror":"aosp"')" = "202/1"
+  check "sim: the folded sync returns the pending request id" test "$(jq -r .requestId <<<"${res}")" = "${rid}"
 
   sim_workflow storage-mirror-create-sim1 storage-mirror-create aosp "${rid}" Running
   check "sim: agent progress accepted (204)" test "$(agent_progress storage-mirror-create-sim1 aosp '{"phase":"fetch","state":"running","projectsDone":2,"projectsTotal":3,"overallPercent":54}')" = 204
@@ -492,11 +512,66 @@ WF
   check "sim: Retain delete releases the CR without a delete run" test "$?/$(events_with storage-mirror-delete)" = "0/1"
 }
 
+pending_id() { api GET "/mirrors/$1/status" | jq -r '.pendingRequestId // empty'; }
+not_pending() { [[ -z "$(pending_id "$1")" ]]; }
+dispatch_failed() { api GET "/mirrors/$1/status" | jq -e '.conditions[] | select(.type == "Dispatched" and .reason == "DispatchFailed")' >/dev/null; }
+handled() { jq -e '.status.lastHandledSyncRequest == .metadata.annotations["storagemirror.horizon-sdv.io/sync-requested-at"]' <<<"$(cr_json "$1")" >/dev/null; }
+
+# Request tracking against a real API server: parallel requests, and an events webhook that is down.
+sc_sim_requests() {
+  local rid
+  rid="$(api POST /mirrors '{"name":"track","kind":"git","git":{"url":"https://example.com/track.git"}}' | jq -r .requestId)"
+  check "sim: status shows the create request id right after the 201" test "$(pending_id track)" = "${rid}"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+  sim_workflow storage-mirror-create-track storage-mirror-create track "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for phase_is track Ready
+
+  parallel_sync track
+  check "sim: two parallel syncs get HTTP 202 and one request id" test $? -eq 0
+  rid="$(jq -r .requestId "${WORK_DIR}/parallel-1.json")"
+  check "sim: status shows the sync request id right after the 202" test "$(pending_id track)" = "${rid}"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+  sleep 3
+  check "sim: two parallel syncs dispatch one event" test "$(grep storage-mirror-sync "${EVENTS}" | grep -c '"mirror":"track"')" = 1
+  sim_workflow storage-mirror-sync-track1 storage-mirror-sync track "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for not_pending track
+
+  touch "${EVENTS}.down"
+  rid="$(api POST /mirrors/track/sync | jq -r .requestId)"
+  TIMEOUT=30 POLL=1 wait_for dispatch_failed track
+  check "sim: failed dispatch keeps the request pending and not handled" bash -c "[ '$?' = 0 ] && [ '$(pending_id track)' = '${rid}' ] && [ '$(handled track && echo handled)' = '' ]"
+  rm -f "${EVENTS}.down"
+  TIMEOUT=60 POLL=1 wait_for has_event_for "${rid}"
+  check "sim: the same request id is sent again when the webhook is back" test $? -eq 0
+  TIMEOUT=10 POLL=1 wait_for handled track
+  check "sim: the request is handled after the successful dispatch, once" test "$?/$(events_with "\"requestId\":\"${rid}\"")" = "0/1"
+  sim_workflow storage-mirror-sync-track2 storage-mirror-sync track "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for not_pending track
+  api DELETE /mirrors/track >/dev/null
+  TIMEOUT=30 POLL=1 wait_for cr_absent track
+
+  touch "${EVENTS}.down"
+  api POST /mirrors '{"name":"replaced","kind":"git","git":{"url":"https://example.com/replaced.git"}}' >/dev/null
+  TIMEOUT=30 POLL=1 wait_for dispatch_failed replaced
+  sim_workflow storage-mirror-create-replaced storage-mirror-create replaced e2e-other-request Succeeded
+  TIMEOUT=30 POLL=1 wait_for phase_is replaced Ready
+  check "sim: a create request that failed to dispatch is closed when another run creates the mirror" not_pending replaced
+  rm -f "${EVENTS}.down"
+  rid="$(api POST /mirrors/replaced/sync | jq -r .requestId)"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+  check "sim: the next sync of that mirror is dispatched" test $? -eq 0
+  sim_workflow storage-mirror-sync-replaced storage-mirror-sync replaced "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for not_pending replaced
+  api DELETE /mirrors/replaced >/dev/null
+  TIMEOUT=30 POLL=1 wait_for cr_absent replaced
+}
+
 run_apiserver_scenarios() {
   set +e +o pipefail
   sc_cel
   sc_vap
   sc_sim_volume
   sc_sim_lifecycle
+  sc_sim_requests
   skip "NFS, git, repo, git-lfs, Argo runtime (labelsFrom, semaphores, mutexes) and flock need the kind run"
 }

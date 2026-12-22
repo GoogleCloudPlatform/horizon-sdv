@@ -16,6 +16,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -148,6 +149,7 @@ func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
 }
 
 func view(m *smv1.StorageMirror, snap *catalog.Snapshot) MirrorView {
+	m.Status.PendingRequestID = controller.PendingRequest(m)
 	v := MirrorView{Name: m.Name, Directory: m.DirectoryOrName(), Kind: strings.ToLower(m.Spec.Kind), Managed: true, Spec: &m.Spec, Status: &m.Status}
 	if snap != nil {
 		v.Catalog = snap.Entries[m.DirectoryOrName()]
@@ -429,7 +431,8 @@ func (s *Server) syncMirror(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, res)
 }
 
-// SyncResult is the outcome of one sync request.
+// SyncResult is the outcome of one sync request. RequestID is the id to follow in GET .../status: the new request, or
+// the pending request or active run that serves the caller.
 type SyncResult struct {
 	Mirror    string `json:"mirror"`
 	RequestID string `json:"requestId,omitempty"`
@@ -438,32 +441,28 @@ type SyncResult struct {
 }
 
 func (s *Server) requestSync(r *http.Request, name string) (SyncResult, int) {
-	ctx := r.Context()
-	m, err := s.mirror(ctx, name)
-	if apierrors.IsNotFound(err) {
+	req := controller.SyncRequest{Mirror: client.ObjectKey{Namespace: s.Namespace, Name: name}, By: user(r), From: submittedFrom(r)}
+	ans, err := controller.RequestSync(r.Context(), s.Client, s.live(), req, s.now())
+	switch {
+	case apierrors.IsNotFound(err):
 		return SyncResult{Mirror: name, Detail: "mirror not found or not managed (use POST /api/v1/import)"}, http.StatusNotFound
-	}
-	if err != nil {
+	case errors.Is(err, controller.ErrMirrorDeleting), errors.Is(err, controller.ErrMirrorSuspended):
+		return SyncResult{Mirror: name, Detail: err.Error()}, http.StatusConflict
+	case apierrors.IsConflict(err):
+		return SyncResult{Mirror: name, Detail: "mirror was changed by another request; try again"}, http.StatusConflict
+	case err != nil:
 		return SyncResult{Mirror: name, Detail: err.Error()}, http.StatusInternalServerError
 	}
-	if !m.DeletionTimestamp.IsZero() {
-		return SyncResult{Mirror: name, Detail: "mirror is being deleted"}, http.StatusConflict
+	res := SyncResult{Mirror: name, RequestID: ans.RequestID, RunID: ans.RunID}
+	switch {
+	case ans.RunID != "":
+		res.Detail = "a run is already active"
+	case ans.Joined:
+		res.Detail = "a run was already requested"
+	default:
+		s.wakeMirror(name)
 	}
-	if m.Spec.Suspend {
-		return SyncResult{Mirror: name, Detail: "mirror is suspended (PATCH suspend=false to resume)"}, http.StatusConflict
-	}
-	if m.Status.CurrentRun != nil {
-		return SyncResult{Mirror: name, RunID: m.Status.CurrentRun.WorkflowName, Detail: "a run is already active"}, http.StatusAccepted
-	}
-	if m.Status.PendingRequestID != "" {
-		return SyncResult{Mirror: name, RequestID: m.Status.PendingRequestID, Detail: "a run was already requested"}, http.StatusAccepted
-	}
-	id := dispatch.NewRequestID()
-	if err := controller.RequestSync(ctx, s.Client, m, user(r), submittedFrom(r), id, s.now()); err != nil {
-		return SyncResult{Mirror: name, Detail: err.Error()}, http.StatusInternalServerError
-	}
-	s.wakeMirror(name)
-	return SyncResult{Mirror: name, RequestID: id}, http.StatusAccepted
+	return res, http.StatusAccepted
 }
 
 func (s *Server) batchSync(w http.ResponseWriter, r *http.Request) {
@@ -518,7 +517,7 @@ func (s *Server) mirrorStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"mirror": m.Name, "phase": st.Phase, "catalogStatus": st.CatalogStatus,
-		"currentRun": st.CurrentRun, "lastRun": st.LastRun, "pendingRequestId": st.PendingRequestID,
+		"currentRun": st.CurrentRun, "lastRun": st.LastRun, "pendingRequestId": controller.PendingRequest(m),
 		"lastSuccessfulSyncTime": st.LastSuccessfulSyncTime, "conditions": st.Conditions,
 	})
 }

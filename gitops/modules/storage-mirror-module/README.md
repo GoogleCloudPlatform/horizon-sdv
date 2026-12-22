@@ -148,10 +148,16 @@ signed-in user may make every call, as on the other Horizon API routes. Each mut
 | `POST /api/v1/mirrors` | Create (`{"name","kind":"repo|git","repo":{...}|"git":{"url",...},"lfs","schedule"}`) |
 | `GET/PATCH/DELETE /api/v1/mirrors/{name}` | Get, update mutable fields, unregister (`?purge=true&confirm=<name>` deletes data) |
 | `POST /api/v1/mirrors/{name}/sync`, `POST /api/v1/syncs` | Sync one, or `{"all":true}` / `{"mirrors":[..]}` |
-| `GET /api/v1/mirrors/{name}/status`, `/runs` | Live progress and run history |
+| `GET /api/v1/mirrors/{name}/status`, `/runs` | Live progress, pending request id and run history |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Stop the active run |
 | `POST /api/v1/import` | Create Retain CRs for catalog entries without one |
 | `GET/DELETE /api/v1/volume`, `GET /api/v1/config` | Volume state, two-key destroy, effective config |
+
+Create and sync return a `requestId`. It shows up in `GET .../status` as `pendingRequestId` at once, then as
+`currentRun.requestId`, then as `lastRun.requestId`. A sync requested while another request is pending or a run is active
+starts no second run and returns the id of the first one; scheduled syncs behave the same. If the Argo Events webhook
+cannot be reached, the request stays pending (condition `Dispatched=False/DispatchFailed`) and is sent again after 15 s,
+doubling up to 5 min.
 
 Private git upstreams take `"git":{"credentialsSecretName":"storage-mirror-git-<name>"}`: a Secret in the `workflows`
 namespace with `username` and `password` keys. Names without the `storage-mirror-git-` prefix are rejected (API, CRD

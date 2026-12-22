@@ -127,12 +127,12 @@ func main() {
 		fail("config controller", err)
 	}
 	if err := (&controller.MirrorReconciler{
-		Client: mgr.GetClient(), Namespace: ns, WorkflowNamespace: wfNS,
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Namespace: ns, WorkflowNamespace: wfNS,
 		Dispatcher: d, Progress: progress, Events: mirrorEvents,
 	}).SetupWithManager(mgr); err != nil {
 		fail("mirror controller", err)
 	}
-	if err := mgr.Add(&controller.Scheduler{Client: mgr.GetClient(), Namespace: ns}); err != nil {
+	if err := mgr.Add(&controller.Scheduler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Namespace: ns}); err != nil {
 		fail("scheduler", err)
 	}
 

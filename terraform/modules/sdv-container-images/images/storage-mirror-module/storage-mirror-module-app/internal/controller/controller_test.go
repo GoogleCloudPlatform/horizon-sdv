@@ -160,7 +160,7 @@ func TestImportedUninitializedWaitsForSync(t *testing.T) {
 	if len(d.reqs) != 0 || got.Status.Phase != smv1.PhasePending {
 		t.Fatalf("imported mirror created automatically: %+v %s", d.reqs, got.Status.Phase)
 	}
-	if err := RequestSync(context.Background(), c, &got, "jane", "api", "req-1", now); err != nil {
+	if _, err := RequestSync(context.Background(), c, c, SyncRequest{Mirror: client.ObjectKeyFromObject(&got), By: "jane", From: "api"}, now); err != nil {
 		t.Fatal(err)
 	}
 	reconcileMirror(t, r, "aosp")

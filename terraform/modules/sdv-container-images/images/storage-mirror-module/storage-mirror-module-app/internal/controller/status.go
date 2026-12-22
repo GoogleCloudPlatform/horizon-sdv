@@ -39,9 +39,9 @@ func ComputeStatus(m *smv1.StorageMirror, runs []Run, store *state.Store, ret sm
 	for i := range runs {
 		run := runs[i]
 		if run.RequestID != "" && run.RequestID == st.PendingRequestID {
-			st.PendingRequestID = ""
-			st.PendingRequestAt = nil
+			clearPending(&st)
 		}
+		confirmDispatch(&st, run.RequestID, m.Generation)
 		if run.Active() {
 			current = &runs[i]
 			continue
@@ -64,11 +64,6 @@ func ComputeStatus(m *smv1.StorageMirror, runs []Run, store *state.Store, ret sm
 			store.Forget(run.Name)
 		}
 	}
-	if st.PendingRequestAt != nil && now.Sub(st.PendingRequestAt.Time) > pendingRequestTTL {
-		st.PendingRequestID = ""
-		st.PendingRequestAt = nil
-	}
-
 	st.CurrentRun = nil
 	if current != nil {
 		rs := runStatus(*current)
@@ -88,6 +83,7 @@ func ComputeStatus(m *smv1.StorageMirror, runs []Run, store *state.Store, ret sm
 	if !m.DeletionTimestamp.IsZero() {
 		st.Phase = smv1.PhaseDeleting
 	}
+	expirePending(m, runs, &st, now)
 	stale := metav1.ConditionFalse
 	reason := "Fresh"
 	days := ret.StaleAfterDays

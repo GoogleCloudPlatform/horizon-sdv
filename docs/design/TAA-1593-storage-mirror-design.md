@@ -609,7 +609,7 @@ Backward-compatibility rules for `metadata.yaml`:
 | Volume state: instance IP, capacity, used/free bytes | `StorageMirrorConfig.status.volume` (usage from the last run's `statfs` report) | n/a | n/a |
 | Mirror definition | `StorageMirror.spec` | n/a | Mirrored into `metadata.yaml` |
 | Mirror lifecycle status | `StorageMirror.status.phase` and conditions | n/a | `metadata.yaml` `status`, `last_successful_sync_time` |
-| Sync requests | Annotation `storagemirror.horizon-sdv.io/sync-requested-at` compared with `status.lastHandledSyncRequest` (CRD as internal API) | Dispatched-but-not-yet-seen request IDs per mirror (2 min TTL, de-duplication only) | n/a |
+| Sync requests | Annotation `storagemirror.horizon-sdv.io/sync-requested-at` compared with `status.lastHandledSyncRequest` (CRD as internal API) | Dispatched-but-not-yet-seen request IDs per mirror (2 min TTL, de-duplication only; the durable record is `status.dispatch`) | n/a |
 | Runs (the queue) | Argo `Workflow` objects in `{prefix}workflows`; pending ones wait on the Argo semaphore | Informer cache of module-labelled Workflows | n/a |
 | Live progress (every 5 s) | `status.currentRun.progress`, throttled to every 15 s and on phase change | Latest report per run (served by the API) | `.storage-mirror/progress/<dir>.json` (agent) |
 | Run history | `status.history[]`, bounded by `retention.syncHistoryLimit` | n/a | Argo archived logs in `{project}-argo-workflows` |
@@ -764,9 +764,10 @@ run ID (Workflow name) appears in `status.currentRun` once the informer sees the
    `managed_by`.)
 2. If the directory has never been created (`status.phase` is `Pending`) and no create Workflow exists, dispatch
    **create**.
-3. If `sync-requested-at` is newer than `lastHandledSyncRequest`, set `lastHandledSyncRequest` and dispatch **sync**,
-   unless a Pending or Running Workflow for this mirror exists or a request is still in flight (de-duplication). Argo
-   holds queued runs at the semaphore; the controller does not queue.
+3. If `sync-requested-at` differs from `lastHandledSyncRequest`, dispatch **sync** and then set `lastHandledSyncRequest`,
+   unless a Pending or Running Workflow for this mirror exists or a request is still in flight (de-duplication). A failed
+   dispatch is repeated with the same request id after 15 s, doubling up to 5 min. Argo holds queued runs at the
+   semaphore; the controller does not queue.
 4. On deletion: with `Retain`, release the finalizer (data and catalog entry stay). With `Delete`, dispatch
    **delete** once (annotation `storagemirror.horizon-sdv.io/delete-request-id`), then wait for the watcher to see it
    succeed.
@@ -790,7 +791,7 @@ the controller falls back to the caller name if the header is absent. `/health` 
 | `POST /api/v1/mirrors` | **Create** | Body is a `MirrorSpec` (below). `201` with the mirror. Always starts the create run; returns `requestId`. `409` if the name or directory exists (suggests `import`). |
 | `GET /api/v1/mirrors/{name}` | **Get** | spec, status, catalog entry |
 | `PATCH /api/v1/mirrors/{name}` | Update mutable fields | `manifestRef`, `manifestFile`, `syncJobs`, `branches`, `lfs`, `schedule`, `suspend`. `422` on immutable fields. |
-| `POST /api/v1/mirrors/{name}/sync` | **Sync** one mirror | `202` with `{requestId}`, or `{runId}` of the existing run if one is already Pending or Running (idempotent). |
+| `POST /api/v1/mirrors/{name}/sync` | **Sync** one mirror | `202` with `{requestId}`; the id (and `runId`) of the existing request or run if one is already pending or running (idempotent). |
 | `POST /api/v1/syncs` | **Batch sync** | Body `{"all": true}` or `{"mirrors": [..]}`. Returns per-mirror request IDs. Parity with *Sync All*. |
 | `GET /api/v1/mirrors/{name}/status` | **Get sync status** | `phase`, `currentRun` with latest `progress` when available, `lastRun`, `pendingRequestId` |
 | `GET /api/v1/mirrors/{name}/runs` | Run history | From `status.history` |

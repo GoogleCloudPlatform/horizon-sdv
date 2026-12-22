@@ -317,6 +317,36 @@ spec:
                     description: WorkflowName is the run ID.
                     type: string
                 type: object
+              dispatch:
+                description: |-
+                  DispatchStatus is the last attempt to start a run. It is saved before the event is posted, so a restarted controller
+                  knows that a run for the request may already exist.
+                properties:
+                  attemptedAt:
+                    description: AttemptedAt is when the event was posted and, once
+                      the outcome is known, when the webhook answered.
+                    format: date-time
+                    type: string
+                  failures:
+                    description: Failures counts the consecutive failed attempts for
+                      the request.
+                    format: int32
+                    type: integer
+                  requestId:
+                    type: string
+                  state:
+                    description: State is Sending until the outcome is known, then
+                      Sent or Failed.
+                    enum:
+                    - Sending
+                    - Sent
+                    - Failed
+                    type: string
+                  syncRequest:
+                    description: SyncRequest is the sync-requested-at value the attempt
+                      serves; empty for a create or delete request.
+                    type: string
+                type: object
               history:
                 items:
                   description: RunStatus is one Argo Workflow run for the mirror.
@@ -408,6 +438,8 @@ spec:
                   type: object
                 type: array
               lastHandledSyncRequest:
+                description: LastHandledSyncRequest is the sync-requested-at value
+                  that was sent, joined to an active run or refused.
                 type: string
               lastRun:
                 description: RunStatus is one Argo Workflow run for the mirror.
@@ -509,8 +541,8 @@ spec:
                 format: date-time
                 type: string
               pendingRequestId:
-                description: PendingRequestID is the last dispatched request not yet
-                  seen as a Workflow.
+                description: PendingRequestID is the accepted request that has no
+                  Workflow yet.
                 type: string
               phase:
                 type: string

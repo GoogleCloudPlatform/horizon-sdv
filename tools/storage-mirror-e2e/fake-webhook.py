@@ -15,11 +15,13 @@
 # limitations under the License.
 
 """Stands in for the Argo Events webhook in run.sh --apiserver-only: records every workflow-dispatch body.
+While OUT.jsonl.down exists it answers 503 and records nothing.
 
 usage: fake-webhook.py PORT OUT.jsonl
 """
 
 import http.server
+import os
 import sys
 
 PORT = int(sys.argv[1])
@@ -29,6 +31,10 @@ OUT = sys.argv[2]
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if os.path.exists(OUT + ".down"):
+            self.send_response(503)
+            self.end_headers()
+            return
         with open(OUT, "a") as f:
             f.write(body.decode() + "\n")
         self.send_response(200)
