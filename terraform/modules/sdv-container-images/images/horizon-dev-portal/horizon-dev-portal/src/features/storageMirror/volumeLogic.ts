@@ -42,7 +42,8 @@ const PAUSE_ADVICE: Record<string, string> = {
     'Confirm the destroy again to go on. When mirror.volume was changed in Git, undoing that change lets the destroy go on as well.',
   InstanceInUse:
     'Remove the PersistentVolumes that use the instance and do not belong to the module. The destroy then goes on by itself within 30 seconds.',
-  OtherInstance: 'Correct mirror.volume in Git. The destroy then goes on by itself.',
+  OtherInstance:
+    'The destroy was confirmed for the configured instance. After the correction in Git it stays paused until it is confirmed again for the new name.',
 };
 
 export type VolumeStateKind =
@@ -250,7 +251,31 @@ export function volumeAction(volume: MirrorVolume): VolumeAction | null {
   }
 }
 
-/** Whether the volume is still the one, and in the state, that a dialog was opened for. */
+/**
+ * Conditions whose times tell a volume from a later one with the same name; the API has no id for it. A destroy sets
+ * VolumeReady to False and removes the others (AlignDestroyStatus in destroy.go). VolumeReady alone is not enough: for a
+ * volume that was never ready it stays False, with its old time, until the next volume is ready.
+ */
+const IDENTITY_CONDITIONS = [
+  'VolumeReady',
+  'VolumeInitialized',
+  'ResizeAccepted',
+  'VolumeDestroying',
+];
+
+/**
+ * Differs for a volume that was destroyed and recreated. It can also change for the same volume, for example when that
+ * becomes ready. A missing condition is a value of its own. null when VolumeReady has no time: such a volume cannot be told
+ * from a new one.
+ */
+export function volumeIdentity(volume: MirrorVolume): string | null {
+  const times = IDENTITY_CONDITIONS.map(
+    (type) => condition(volume, type)?.lastTransitionTime ?? null
+  );
+  return times[0] ? times.join() : null;
+}
+
+/** Whether the volume has the name and the state that a dialog was opened for. See volumeIdentity for a new volume. */
 export function actionApplies(
   volume: MirrorVolume,
   action: VolumeAction,

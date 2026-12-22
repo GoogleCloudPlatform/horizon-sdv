@@ -74,14 +74,19 @@ export function mirrorVolume(overrides: Partial<MirrorVolume> = {}): MirrorVolum
       availableBytes: 1536 * GIB,
       usageReportedAt: '2026-12-20T03:00:00Z',
     },
-    conditions: null,
+    conditions: [volumeCondition('VolumeReady', 'True', 'Ready')],
     ...overrides,
   };
 }
 
 /** A condition with a message that names type and reason, so that a test can see where a text comes from. */
-export function volumeCondition(type: string, status: string, reason: string): MirrorCondition {
-  return { type, status, reason, message: `Message of ${type} ${reason}.` };
+export function volumeCondition(
+  type: string,
+  status: string,
+  reason: string,
+  lastTransitionTime = '2026-12-20T02:00:00Z'
+): MirrorCondition {
+  return { type, status, reason, message: `Message of ${type} ${reason}.`, lastTransitionTime };
 }
 
 /** A volume whose destroy is at `step`; `failed` is the reason of VolumeDestroyFailed. */

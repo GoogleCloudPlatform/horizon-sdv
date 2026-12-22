@@ -21,14 +21,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * when it is a function; it is asked after each run, so the interval can follow what the run has loaded.
  *
  * `refresh` runs the task now, also in a hidden tab. During a run it asks for one more run after it, so the result is never
- * older than the call. The promise ends with that run. `refreshing` covers only these calls, not the polling.
+ * older than the call. The promise ends with that run; it is false when the component is gone, because the run can have been
+ * broken off then. `refreshing` covers only these calls, not the polling.
  */
 export function useVisiblePolling(
   task: (signal: AbortSignal) => Promise<void>,
   intervalMs: number | (() => number)
-): { refresh: () => Promise<void>; refreshing: boolean } {
+): { refresh: () => Promise<boolean>; refreshing: boolean } {
   const [refreshing, setRefreshing] = useState(false);
-  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const refreshRef = useRef<() => Promise<boolean>>(async () => false);
 
   useEffect(() => {
     const unmount = new AbortController();
@@ -72,7 +73,7 @@ export function useVisiblePolling(
 
     refreshRef.current = async () => {
       if (signal.aborted) {
-        return;
+        return false;
       }
       setRefreshing(true);
       try {
@@ -82,6 +83,7 @@ export function useVisiblePolling(
           setRefreshing(false);
         }
       }
+      return !signal.aborted;
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);

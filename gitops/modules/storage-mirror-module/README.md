@@ -243,7 +243,7 @@ while the last attempt has failed (the cause is in the events of the `StorageMir
   |---|---|
   | `DestroyNotAllowed` | `allowDestroy` was set back to `false`. Set it to `true` to finish. |
   | `InstanceInUse` | Remove the PVs named in the event. The destroy goes on by itself within 30 s. |
-  | `OtherInstance` | Correct `mirror.volume` in Git. The destroy goes on by itself. |
+  | `OtherInstance` | Correct `mirror.volume` in Git. The destroy was confirmed for the old name, so it then pauses with `DestroyNotConfirmed`: send the `DELETE` with the name of the corrected instance. |
   | `DestroyNotConfirmed` | The destroy was not confirmed for the instance configured now: `mirror.volume` was changed, or the annotation was set by hand. Send the `DELETE` with the name of the instance, or undo the change in Git. |
 
 - PVs that use the share by host name, and pods that mount it without a PV, are not found. As long as the IP address of the instance is unknown, only

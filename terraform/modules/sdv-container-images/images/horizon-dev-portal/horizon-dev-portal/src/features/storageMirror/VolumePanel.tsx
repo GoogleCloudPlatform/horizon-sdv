@@ -38,6 +38,7 @@ import {
   formatGiB,
   usageText,
   volumeAction,
+  volumeIdentity,
   volumeProblems,
   volumeState,
   type VolumeAction,
@@ -58,7 +59,11 @@ export function VolumePanel({
   mirrors: Polled<MirrorList>;
 }) {
   const access = usePortalAccess();
-  const [dialog, setDialog] = useState<{ action: VolumeAction; instance: string } | null>(null);
+  const [dialog, setDialog] = useState<{
+    action: VolumeAction;
+    instance: string;
+    identity: string | null;
+  } | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [finished, setFinished] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
@@ -76,9 +81,9 @@ export function VolumePanel({
     setOutcome(null);
   }
 
-  const open = (action: VolumeAction, instance: string) => {
+  const open = (action: VolumeAction, shown: MirrorVolume) => {
     setOutcome(null);
-    setDialog({ action, instance });
+    setDialog({ action, instance: shown.instance, identity: volumeIdentity(shown) });
     // The dialog names the mirrors that are lost.
     void volume.refresh();
     void mirrors.refresh();
@@ -86,6 +91,7 @@ export function VolumePanel({
 
   const dialogProps = dialog && {
     instance: dialog.instance,
+    identity: dialog.identity,
     volume,
     mirrors,
     refresh: volume.refresh,
@@ -129,7 +135,7 @@ export function VolumePanel({
               outdated={error !== null}
               canManage={hasGrant(access, CAP.mirrorsAdmin)}
               canOpenModules={hasGrant(access, CAP.modules)}
-              onOpen={(action) => open(action, data.instance)}
+              onOpen={(action) => open(action, data)}
             />
           </>
         ) : error === null ? (

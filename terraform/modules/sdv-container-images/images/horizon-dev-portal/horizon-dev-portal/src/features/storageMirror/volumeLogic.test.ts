@@ -32,6 +32,7 @@ import {
   mirrorsOnVolume,
   usageText,
   volumeAction,
+  volumeIdentity,
   volumeProblems,
   volumeState,
 } from './volumeLogic';
@@ -50,11 +51,16 @@ const PAUSES = ['DestroyNotAllowed', 'DestroyNotConfirmed', 'InstanceInUse', 'Ot
 
 describe('volumeState', () => {
   it.each<[string, MirrorVolume, string, string]>([
-    ['nothing reported yet', mirrorVolume({ status: {} }), 'none', 'No volume yet'],
+    [
+      'nothing reported yet',
+      mirrorVolume({ status: {}, conditions: null }),
+      'none',
+      'No volume yet',
+    ],
     ['a first creation', notReady('Provisioning'), 'provisioning', 'Provisioning'],
     [
       'a phase without conditions',
-      mirrorVolume({ status: { phase: 'Provisioning' } }),
+      mirrorVolume({ status: { phase: 'Provisioning' }, conditions: null }),
       'provisioning',
       'Provisioning',
     ],
@@ -122,6 +128,12 @@ describe('volumeState', () => {
     expect(state.messages[0]).toBe(`Message of VolumeDestroyFailed ${reason}.`);
   });
 
+  it('asks for a new confirmation after OtherInstance, and not for a wait', () => {
+    const { messages } = volumeState(destroyingVolume('SettingDeletionPolicy', 'OtherInstance'));
+    expect(messages.join(' ')).toContain('stays paused until it is confirmed again');
+    expect(messages.join(' ')).not.toContain('goes on by itself');
+  });
+
   it('follows allowDestroy where the conditions are behind it', () => {
     const again = volumeState(destroyingVolume('DeletingVolumes', 'DestroyNotAllowed'));
     expect(again.kind).toBe('destroyPaused');
@@ -168,7 +180,7 @@ describe('volumeAction', () => {
   it('offers what the state allows', () => {
     expect(volumeAction(mirrorVolume())).toBe('destroy');
     expect(volumeAction(notReady('InstanceError'))).toBe('destroy');
-    expect(volumeAction(mirrorVolume({ status: {} }))).toBeNull();
+    expect(volumeAction(mirrorVolume({ status: {}, conditions: null }))).toBeNull();
     expect(volumeAction(mirrorVolume({ status: { phase: 'Moving' } }))).toBeNull();
     expect(volumeAction(destroyingVolume('DeletingClaims'))).toBeNull();
     expect(volumeAction(destroyingVolume('DeletingClaims', 'DeletingClaims'))).toBeNull();
@@ -192,6 +204,56 @@ describe('volumeAction', () => {
     expect(actionApplies(destroyedVolume({ allowDestroy: false }), 'recreate', open.instance)).toBe(
       true
     );
+  });
+});
+
+describe('volumeIdentity', () => {
+  const T1 = '2026-12-20T02:00:00Z';
+  const T2 = '2026-12-22T09:00:00Z';
+  const identity = (...times: [type: string, time?: string][]) =>
+    volumeIdentity(
+      mirrorVolume({
+        conditions: times.map(([type, time]) => ({
+          ...volumeCondition(type, 'True', 'Any'),
+          lastTransitionTime: time,
+        })),
+      })
+    );
+  const ready: [string, string][] = [
+    ['VolumeReady', T1],
+    ['VolumeInitialized', T1],
+    ['ResizeAccepted', T1],
+  ];
+
+  it('stays the same for other values, conditions and orders', () => {
+    const same = identity(...ready);
+    expect(same).not.toBeNull();
+    expect(identity(['ConsumersReady', T2], ...[...ready].reverse())).toBe(same);
+    expect(identity(['VolumeDestroyFailed', T2], ...ready)).toBe(same);
+  });
+
+  it.each(['VolumeReady', 'VolumeInitialized', 'ResizeAccepted'])(
+    'differs when the time of %s does',
+    (type) => {
+      const later = ready.map(([t, time]): [string, string] => [t, t === type ? T2 : time]);
+      expect(identity(...later)).not.toBe(identity(...ready));
+    }
+  );
+
+  it('differs when a condition is missing on one side', () => {
+    expect(identity(['VolumeReady', T1])).not.toBe(identity(...ready));
+    expect(identity(['VolumeReady', T1], ['VolumeInitialized', T1])).not.toBe(
+      identity(['VolumeReady', T1], ['ResizeAccepted', T1])
+    );
+    expect(identity(['VolumeReady', T1], ['VolumeDestroying', T1])).not.toBe(
+      identity(['VolumeReady', T1], ['VolumeDestroying', T2])
+    );
+  });
+
+  it('is not known without the time of VolumeReady', () => {
+    expect(volumeIdentity(mirrorVolume({ conditions: null }))).toBeNull();
+    expect(identity(['VolumeInitialized', T1])).toBeNull();
+    expect(identity(['VolumeReady', undefined], ['VolumeInitialized', T1])).toBeNull();
   });
 });
 

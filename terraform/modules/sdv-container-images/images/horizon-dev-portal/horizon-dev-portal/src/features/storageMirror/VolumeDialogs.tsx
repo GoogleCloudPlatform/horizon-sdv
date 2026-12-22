@@ -30,13 +30,16 @@ import {
   formatGiB,
   mirrorsOnVolume,
   shortList,
+  volumeIdentity,
   type VolumeAction,
 } from './volumeLogic';
 
 const CHANGED =
-  'The volume or its state has changed since this dialog was opened. Close the dialog and check the state before you start again.';
+  'The volume or its state has changed since this dialog was opened. It can be a new volume with the same name. Close the dialog and check the state before you start again.';
+const NO_IDENTITY =
+  'The API does not report since when the volume is in its state, so it cannot be told from a new volume with the same name. It cannot be confirmed here.';
 const NOT_LOADED =
-  'The current state of the volume could not be loaded. You can confirm when it is loaded again.';
+  'The current state of the volume could not be loaded, and nothing is sent without it. You can confirm when it is loaded again.';
 
 /** The API has refused the request. Any other failure, also a 5xx, does not tell whether the change has started. */
 function isRefusal(error: unknown): error is MirrorApiError {
@@ -46,11 +49,13 @@ function isRefusal(error: unknown): error is MirrorApiError {
 interface VolumeDialogProps {
   /** Name of the instance when the dialog was opened: the user types it, and the request sends it. */
   instance: string;
+  /** volumeIdentity of the volume that was shown when the dialog was opened. */
+  identity: string | null;
   /** The current volume; `error` is set while it cannot be loaded. */
   volume: Loaded<MirrorVolume>;
   mirrors: Loaded<MirrorList>;
-  /** Loads the volume. The result is never older than the call. */
-  refresh: () => Promise<void>;
+  /** Loads the volume. The result is never older than the call; null when the page was left. */
+  refresh: () => Promise<Loaded<MirrorVolume> | null>;
   /**
    * The request has ended and the state was loaded again. `error` is null when the API accepted it, else the message of a
    * failure after which the change may have started all the same.
@@ -65,17 +70,18 @@ interface VolumeDialogProps {
  */
 function useVolumeRequest(
   action: VolumeAction,
-  { instance, volume, refresh, onDone }: VolumeDialogProps
+  { instance, identity, volume, refresh, onDone }: VolumeDialogProps
 ) {
   // The state of `busy` reaches a second click only after a render.
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<MirrorApiError | null>(null);
   const [changed, setChanged] = useState(false);
+  const isSame = (now: MirrorVolume) =>
+    actionApplies(now, action, instance) && volumeIdentity(now) === identity;
 
-  // Kept once seen: a volume that was destroyed and recreated has the same name, but it is not the one that was confirmed.
-  // During the request the change is usually its own result.
-  if (!busy && !changed && volume.data && !actionApplies(volume.data, action, instance)) {
+  // Kept once seen, also when the volume looks the same again. During the request the change is usually its own result.
+  if (!busy && !changed && volume.data && !isSame(volume.data)) {
     setChanged(true);
   }
 
@@ -86,6 +92,19 @@ function useVolumeRequest(
     running.current = true;
     setBusy(true);
     setRefusal(null);
+    // The volume can have been replaced since the last load: in a hidden tab, during an outage or between two polls.
+    const now = await refresh();
+    if (!now) {
+      return;
+    }
+    if (now.error !== null || !now.data || !isSame(now.data)) {
+      if (now.error === null) {
+        setChanged(true);
+      }
+      running.current = false;
+      setBusy(false);
+      return;
+    }
     let message: string | null = null;
     try {
       await send();
@@ -105,7 +124,14 @@ function useVolumeRequest(
     onDone(message);
   };
 
-  const blocked = changed ? CHANGED : volume.error !== null && !busy ? NOT_LOADED : null;
+  const blocked =
+    identity === null
+      ? NO_IDENTITY
+      : changed
+        ? CHANGED
+        : volume.error !== null && !busy
+          ? NOT_LOADED
+          : null;
   return { busy, refusal, blocked, run };
 }
 

@@ -68,6 +68,12 @@ function held(answer: Answer): { answer: Answer; send: () => void } {
 const unlocked = (overrides: Partial<MirrorVolume> = {}) =>
   mirrorVolume({ allowDestroy: true, ...overrides });
 
+const LATER = '2026-12-22T09:00:00Z';
+
+/** The volume of `unlocked` after a destroy and a recreate by somebody else: only the times differ. */
+const replaced = () =>
+  unlocked({ conditions: [volumeCondition('VolumeReady', 'True', 'Ready', LATER)] });
+
 const runsActive = json(
   {
     detail: 'runs are active: aosp (aosp-sync-1); wait for them, or pass force=true to stop them',
@@ -90,6 +96,11 @@ describe('VolumePanel', () => {
       .mocked(apiHorizon)
       .mock.calls.filter(([path, init]) => `${init?.method ?? 'GET'} ${path}` === key).length;
   const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const showTab = async (visible: boolean) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visible ? 'visible' : 'hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    await advance(0);
+  };
   const renderPanel = async (volume: MirrorVolume, role = 'admin') => {
     accessBox.current = portalAccess(role);
     answers[VOLUME] = json(volume);
@@ -216,6 +227,12 @@ describe('VolumePanel', () => {
       expect(panel().queryByText(/To keep the data instead/)).not.toBeInTheDocument();
     });
 
+    it('shows a viewer a paused destroy without the way back', async () => {
+      await renderPanel(destroyingVolume('SettingDeletionPolicy', 'InstanceInUse'), 'viewer');
+      expect(panel().getByRole('status')).toHaveTextContent('Remove the PersistentVolumes');
+      expect(panel().queryByText(/To keep the data instead/)).not.toBeInTheDocument();
+    });
+
     it('says when the volume cannot be loaded, and offers nothing on old data', async () => {
       await renderPanel(unlocked());
       answers[VOLUME] = () => new Response('storage-mirror module error', { status: 502 });
@@ -274,6 +291,19 @@ describe('VolumePanel', () => {
       await confirmDestroy();
       expect(within(dialog()).getByText(/^Admin role required\./)).toBeInTheDocument();
       expect(field()).toHaveValue(NAME);
+    });
+
+    it('loads the state again at once after a refusal', async () => {
+      await openDestroy();
+      const detail = 'volume destroy needs spec.volume.allowDestroy=true in Git';
+      answers[DESTROY] = () => {
+        answers[VOLUME] = json(mirrorVolume());
+        return json({ detail }, 403)();
+      };
+      await confirmDestroy();
+      expect(within(dialog()).getByText(detail)).toBeInTheDocument();
+      expect(within(dialog()).getByText(/has changed since/)).toBeInTheDocument();
+      expect(button('Destroy volume')).toBeDisabled();
     });
   });
 
@@ -405,6 +435,161 @@ describe('VolumePanel', () => {
       await advance(POLL_MS);
       expect(button('Destroy volume')).toBeEnabled();
       expect(field()).toHaveValue(NAME);
+    });
+  });
+
+  describe('a volume that was replaced by a new one with the same name', () => {
+    const expectBlocked = (action = 'Destroy volume') => {
+      expect(sent()).toEqual([]);
+      expect(button(action)).toBeDisabled();
+      expect(within(dialog()).getByText(/can be a new volume with the same/)).toBeInTheDocument();
+      expect(field()).toHaveValue(NAME);
+    };
+
+    it('is not confirmed after the browser tab was hidden', async () => {
+      await openDestroy();
+      type(NAME);
+      await showTab(false);
+      answers[VOLUME] = json(replaced());
+      await advance(4 * POLL_MS);
+      await showTab(true);
+      expectBlocked();
+      // A new dialog is for the new volume.
+      await click('Cancel');
+      await advance(1_000);
+      await click('Destroy volume');
+      answers[DESTROY] = json({ status: 'destroying' }, 202);
+      await confirmDestroy();
+      expect(sent()).toEqual([DESTROY]);
+    });
+
+    it('is not confirmed after an outage', async () => {
+      await openDestroy();
+      type(NAME);
+      answers[VOLUME] = () => Promise.reject(new Error('offline'));
+      await advance(2 * POLL_MS);
+      expect(within(dialog()).getByText(/could not be loaded/)).toBeInTheDocument();
+      answers[VOLUME] = json(replaced());
+      await advance(POLL_MS);
+      expectBlocked();
+    });
+
+    it('is not destroyed by a click before the hidden tab has loaded it', async () => {
+      await openDestroy();
+      type(NAME);
+      await showTab(false);
+      const slow = held(json(replaced()));
+      answers[VOLUME] = slow.answer;
+      answers[DESTROY] = json({ status: 'destroying' }, 202);
+      await showTab(true);
+      await click('Destroy volume');
+      expect(sent()).toEqual([]);
+      slow.send();
+      await advance(0);
+      expectBlocked();
+    });
+
+    it('is found by the load before the request, also between two polls', async () => {
+      await openDestroy();
+      answers[VOLUME] = json(replaced());
+      answers[DESTROY] = json({ status: 'destroying' }, 202);
+      await confirmDestroy();
+      expectBlocked();
+      await advance(2 * POLL_MS);
+      expectBlocked();
+    });
+
+    it('is found when neither volume was ever ready', async () => {
+      const creating = (time: string) =>
+        unlocked({
+          status: { phase: 'Provisioning' },
+          conditions: [
+            volumeCondition('VolumeReady', 'False', 'Provisioning'),
+            volumeCondition('ResizeAccepted', 'True', 'Steady', time),
+          ],
+        });
+      await openDestroy(creating('2026-12-20T02:00:00Z'));
+      type(NAME);
+      answers[VOLUME] = json(creating(LATER));
+      await advance(POLL_MS);
+      expectBlocked();
+    });
+
+    it('is not recreated by the confirmation for an earlier destroy', async () => {
+      await renderPanel(destroyedVolume());
+      await click('Recreate volume');
+      answers[VOLUME] = json(
+        destroyedVolume({
+          conditions: [volumeCondition('VolumeReady', 'False', 'Destroyed', LATER)],
+        })
+      );
+      answers[RECREATE] = json({ status: 'recreating' }, 202);
+      type(NAME);
+      await click('Recreate volume');
+      expectBlocked('Recreate volume');
+    });
+  });
+
+  describe('load before the request', () => {
+    it('sends nothing when it fails, and can be confirmed again later', async () => {
+      await openDestroy();
+      answers[VOLUME] = () => new Response('storage-mirror module error', { status: 502 });
+      answers[DESTROY] = json({ status: 'destroying' }, 202);
+      await confirmDestroy();
+      expect(sent()).toEqual([]);
+      expect(within(dialog()).getByText(/nothing is sent without it/)).toBeInTheDocument();
+      expect(button('Destroy volume')).toBeDisabled();
+      expect(button('Cancel')).toBeEnabled();
+      expect(field()).toHaveValue(NAME);
+      answers[VOLUME] = json(unlocked());
+      await advance(POLL_MS);
+      await click('Destroy volume');
+      expect(sent()).toEqual([DESTROY]);
+    });
+
+    it('sends one request for clicks during it', async () => {
+      await openDestroy();
+      type(NAME);
+      const slow = held(json(unlocked()));
+      answers[VOLUME] = slow.answer;
+      answers[DESTROY] = held(json({ status: 'destroying' }, 202)).answer;
+      const before = calls(VOLUME);
+      const confirm = button('Destroy volume');
+      act(() => {
+        confirm.click();
+        confirm.click();
+      });
+      await advance(0);
+      fireEvent.click(confirm);
+      await advance(0);
+      expect(confirm).toHaveTextContent('Please wait…');
+      expect(button('Cancel')).toBeDisabled();
+      expect(sent()).toEqual([]);
+      slow.send();
+      await advance(0);
+      expect(sent()).toEqual([DESTROY]);
+      expect(calls(VOLUME)).toBe(before + 1);
+    });
+
+    it('sends nothing when the user leaves the page during it', async () => {
+      const view = await openDestroy();
+      type(NAME);
+      const slow = held(json(unlocked()));
+      answers[VOLUME] = slow.answer;
+      answers[DESTROY] = json({ status: 'destroying' }, 202);
+      await click('Destroy volume');
+      view.unmount();
+      slow.send();
+      await advance(0);
+      expect(sent()).toEqual([]);
+    });
+
+    it('confirms nothing for a volume without the time of its state', async () => {
+      await openDestroy(unlocked({ conditions: null }));
+      type(NAME);
+      expect(within(dialog()).getByText(/cannot be told from a new volume/)).toBeInTheDocument();
+      expect(button('Destroy volume')).toBeDisabled();
+      expect(sent()).toEqual([]);
     });
   });
 

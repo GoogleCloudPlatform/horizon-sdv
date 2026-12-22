@@ -34,8 +34,8 @@ export interface Loaded<T> {
 }
 
 export interface Polled<T> extends Loaded<T> {
-  /** Loads only this data now. See useVisiblePolling. */
-  refresh: () => Promise<void>;
+  /** Loads only this data now. The result is never older than the call; null when the component is gone. */
+  refresh: () => Promise<Loaded<T> | null>;
   refreshing: boolean;
 }
 
@@ -45,29 +45,32 @@ function usePolled<T>(
   interval: (data: T | null) => number
 ): Polled<T> {
   const [loaded, setLoaded] = useState<Loaded<T>>({ data: null, error: null });
-  const latest = useRef<T | null>(null);
+  const latest = useRef(loaded);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
       try {
         const data = await request(signal);
         if (!signal.aborted) {
-          latest.current = data;
-          setLoaded({ data, error: null });
+          latest.current = { data, error: null };
+          setLoaded(latest.current);
         }
       } catch (e: unknown) {
         if (!signal.aborted) {
           const error = e instanceof Error ? e.message : 'load failed';
-          setLoaded((prev) => ({ ...prev, error }));
+          latest.current = { ...latest.current, error };
+          setLoaded(latest.current);
         }
       }
     },
     [request]
   );
 
-  const nextInterval = useCallback(() => interval(latest.current), [interval]);
+  const nextInterval = useCallback(() => interval(latest.current.data), [interval]);
+  const { refresh: run, refreshing } = useVisiblePolling(load, nextInterval);
+  const refresh = useCallback(async () => ((await run()) ? latest.current : null), [run]);
 
-  return { ...loaded, ...useVisiblePolling(load, nextInterval) };
+  return { ...loaded, refresh, refreshing };
 }
 
 /**
