@@ -49,7 +49,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -113,7 +113,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -183,7 +183,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -198,13 +198,29 @@
         ]
       },
       "post": {
-        "description": "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|\u003ccron\u003e\",\"syncTimeout\"}`. Starts the create run.",
+        "description": "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|\u003ccron\u003e\",\"syncTimeout\",\"gc\",\"firstRunSyncTimeout\"}`. Starts the create run. `gc` and `firstRunSyncTimeout` apply to that run only; `syncTimeout` is stored in the mirror.",
         "operationId": "createMirror",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "additionalProperties": true,
+                "properties": {
+                  "firstRunSyncTimeout": {
+                    "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
+                    "example": "6h",
+                    "type": "string"
+                  },
+                  "gc": {
+                    "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
+                    "enum": [
+                      "None",
+                      "Auto",
+                      "Aggressive"
+                    ],
+                    "type": "string"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -245,7 +261,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -323,7 +339,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -383,7 +399,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -455,7 +471,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -517,7 +533,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -579,7 +595,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -596,7 +612,7 @@
     },
     "/v1/storage-mirror/mirrors/{name}/sync": {
       "post": {
-        "description": "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. Follow `requestId` in the status.",
+        "description": "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. The joined run keeps its own options; `detail` then ends with `; not applied: gc, syncTimeout` (the requested options it was not given). Follow `requestId` in the status.",
         "operationId": "syncMirror",
         "parameters": [
           {
@@ -608,6 +624,34 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "properties": {
+                  "gc": {
+                    "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
+                    "enum": [
+                      "None",
+                      "Auto",
+                      "Aggressive"
+                    ],
+                    "type": "string"
+                  },
+                  "syncTimeout": {
+                    "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
+                    "example": "6h",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Options of this run (optional)",
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "OK"
@@ -641,7 +685,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -703,7 +747,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -720,18 +764,34 @@
     },
     "/v1/storage-mirror/syncs": {
       "post": {
-        "description": "Body `{\"all\":true}` or `{\"mirrors\":[...]}`. Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.",
+        "description": "Body `{\"all\":true}` or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.",
         "operationId": "syncMirrors",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "additionalProperties": true,
+                "properties": {
+                  "gc": {
+                    "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
+                    "enum": [
+                      "None",
+                      "Auto",
+                      "Aggressive"
+                    ],
+                    "type": "string"
+                  },
+                  "syncTimeout": {
+                    "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
+                    "example": "6h",
+                    "type": "string"
+                  }
+                },
                 "type": "object"
               }
             }
           },
-          "description": "Selection",
+          "description": "Selection and options of the runs",
           "required": true
         },
         "responses": {
@@ -767,7 +827,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -837,7 +897,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"
@@ -887,7 +947,7 @@
             "description": "Conflict (directory in use, run active, mirrors still exist)"
           },
           "422": {
-            "description": "Validation failed (immutable field, bad kind)"
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
           },
           "502": {
             "description": "storage-mirror module error"

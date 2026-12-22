@@ -36,6 +36,10 @@ const (
 	ScheduleInherit = "Inherit"
 	ScheduleNone    = "None"
 
+	GCNone       = "None"
+	GCAuto       = "Auto"
+	GCAggressive = "Aggressive"
+
 	PhasePending      = "Pending"
 	PhaseInitializing = "Initializing"
 	PhaseSyncing      = "Syncing"
@@ -175,8 +179,9 @@ type RetentionSpec struct {
 	SyncHistoryLimit int32 `json:"syncHistoryLimit,omitempty"`
 	// +optional
 	PruneRefs []string `json:"pruneRefs,omitempty"`
+	// GC is the git gc after each run; a sync or create request can override it for its own run.
 	// +kubebuilder:validation:Enum=Aggressive;Auto;None
-	// +kubebuilder:default=Aggressive
+	// +kubebuilder:default=None
 	// +optional
 	GC string `json:"gc,omitempty"`
 	// +kubebuilder:default=14

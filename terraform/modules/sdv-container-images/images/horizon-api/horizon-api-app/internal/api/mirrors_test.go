@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -216,6 +217,79 @@ func TestOpenAPIDocumentsMirrorPaths(t *testing.T) {
 	for _, rt := range mirrorRoutes() {
 		if _, ok := doc.Paths[rt.pattern]; !ok {
 			t.Errorf("OpenAPI misses %s", rt.pattern)
+		}
+	}
+}
+
+// TestOpenAPIDocumentsRunOptions: the per-run options of the storage-mirror controller, by body.
+func TestOpenAPIDocumentsRunOptions(t *testing.T) {
+	t.Parallel()
+	b, err := catalog.OpenAPISpec(nil, catalog.RetentionOpenAPI{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			RequestBody struct {
+				Required bool `json:"required"`
+				Content  map[string]struct {
+					Schema struct {
+						Properties map[string]struct {
+							Enum []string `json:"enum"`
+						} `json:"properties"`
+					} `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, timeout string
+		required      bool
+	}{
+		{"/v1/storage-mirror/mirrors", "firstRunSyncTimeout", true},
+		{"/v1/storage-mirror/mirrors/{name}/sync", "syncTimeout", false},
+		{"/v1/storage-mirror/syncs", "syncTimeout", true},
+	} {
+		body := doc.Paths[tc.path]["post"].RequestBody
+		props := body.Content["application/json"].Schema.Properties
+		_, timeout := props[tc.timeout]
+		if body.Required != tc.required || !timeout || strings.Join(props["gc"].Enum, ",") != "None,Auto,Aggressive" {
+			t.Errorf("%s: required %v, properties %v", tc.path, body.Required, props)
+		}
+	}
+}
+
+// TestCLIOpenAPICopyMatchesMirrorPaths compares the mirror paths with the copy embedded in the CLI.
+func TestCLIOpenAPICopyMatchesMirrorPaths(t *testing.T) {
+	t.Parallel()
+	dir, _ := os.Getwd()
+	var embedded []byte
+	for i := 0; i < 12 && dir != "/" && embedded == nil; i++ {
+		embedded, _ = os.ReadFile(filepath.Join(dir, "tools", "horizon", "internal", "openapi_embed.json"))
+		dir = filepath.Dir(dir)
+	}
+	if embedded == nil {
+		t.Skip("CLI not found (image build context)")
+	}
+	b, err := catalog.OpenAPISpec(nil, catalog.RetentionOpenAPI{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got struct {
+		Paths map[string]interface{} `json:"paths"`
+	}
+	if err := json.Unmarshal(b, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(embedded, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, rt := range mirrorRoutes() {
+		if !reflect.DeepEqual(got.Paths[rt.pattern], want.Paths[rt.pattern]) {
+			t.Errorf("tools/horizon/internal/openapi_embed.json differs for %s", rt.pattern)
 		}
 	}
 }

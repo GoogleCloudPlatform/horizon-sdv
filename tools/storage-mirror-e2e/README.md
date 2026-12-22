@@ -88,6 +88,7 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 | create, sync, Ready, Error, history, live progress through the controller API | real runs | simulated Workflows + agent progress API |
 | Two parallel sync requests: one request id, one run | real Workflow | one event |
 | Events webhook down: the request stays pending and is sent again with the same id | no | yes |
+| Per-run `gc` and timeout of create, sync and batch sync: sent with their run only (also after a retry), shown as not applied to a joining sync, 422 for bad values | no | yes |
 | A create Workflow without a StorageMirror (posted to the webhook) is not adopted | n/a | yes |
 | Purge (delete run, then CR released) and Retain delete | yes | yes |
 | repo mirror (`repo init --mirror`, prune-refs), git mirror, git-lfs auto detection and fetch | yes | no |

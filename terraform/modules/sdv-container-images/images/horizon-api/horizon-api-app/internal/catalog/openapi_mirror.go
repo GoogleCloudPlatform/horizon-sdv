@@ -26,6 +26,19 @@ func openapiMirrorPaths() map[string]interface{} {
 			}},
 		}
 	}
+	// optionsBody adds the per-run options to a body; timeout is the name of its timeout field.
+	optionsBody := func(desc, timeout string, required bool) map[string]interface{} {
+		b := jsonBody(desc)
+		b["required"] = required
+		schema := b["content"].(map[string]interface{})["application/json"].(map[string]interface{})["schema"].(map[string]interface{})
+		schema["properties"] = map[string]interface{}{
+			"gc": map[string]interface{}{"type": "string", "enum": []interface{}{"None", "Auto", "Aggressive"},
+				"description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is."},
+			timeout: map[string]interface{}{"type": "string", "example": "6h",
+				"description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module."},
+		}
+		return b
+	}
 	op := func(id, summary, desc string, params []interface{}, body map[string]interface{}) map[string]interface{} {
 		o := map[string]interface{}{
 			"tags":        []interface{}{"Storage Mirror"},
@@ -41,7 +54,7 @@ func openapiMirrorPaths() map[string]interface{} {
 				"403": forbiddenResponseDoc("viewer", ""),
 				"404": map[string]interface{}{"description": "Not found, or the storage-mirror module is not enabled"},
 				"409": map[string]interface{}{"description": "Conflict (directory in use, run active, mirrors still exist)"},
-				"422": map[string]interface{}{"description": "Validation failed (immutable field, bad kind)"},
+				"422": map[string]interface{}{"description": "Validation failed (immutable field, bad kind, gc or timeout)"},
 				"502": map[string]interface{}{"description": "storage-mirror module error"},
 				"503": map[string]interface{}{"description": "storage-mirror module URL, token or CA not configured"},
 			},
@@ -71,7 +84,7 @@ func openapiMirrorPaths() map[string]interface{} {
 		"/v1/storage-mirror/mirrors": map[string]interface{}{
 			"get": op("listMirrors", "List mirrors", "Managed mirrors (StorageMirror resources) and catalog-only entries of metadata.yaml (`managed: false`).",
 				[]interface{}{q("kind", "repo or git"), q("phase", "Pending, Initializing, Syncing, Ready, Error, Deleting")}, nil),
-			"post": writeOp("createMirror", "Create a mirror", "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|<cron>\",\"syncTimeout\"}`. Starts the create run.", nil, jsonBody("Mirror definition")),
+			"post": writeOp("createMirror", "Create a mirror", "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|<cron>\",\"syncTimeout\",\"gc\",\"firstRunSyncTimeout\"}`. Starts the create run. `gc` and `firstRunSyncTimeout` apply to that run only; `syncTimeout` is stored in the mirror.", nil, optionsBody("Mirror definition", "firstRunSyncTimeout", true)),
 		},
 		"/v1/storage-mirror/mirrors/{name}": map[string]interface{}{
 			"get":    op("getMirror", "Get a mirror", "Spec, status and catalog entry.", byName, nil),
@@ -79,7 +92,7 @@ func openapiMirrorPaths() map[string]interface{} {
 			"delete": writeOp("deleteMirror", "Delete a mirror", "Unregisters the mirror and keeps its data. `purge=true&confirm=<name>` deletes the data too.", []interface{}{nameParam, q("purge", "true deletes the mirror directory"), q("confirm", "mirror name, required with purge")}, nil),
 		},
 		"/v1/storage-mirror/mirrors/{name}/sync": map[string]interface{}{
-			"post": writeOp("syncMirror", "Sync a mirror", "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. Follow `requestId` in the status.", byName, nil),
+			"post": writeOp("syncMirror", "Sync a mirror", "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. The joined run keeps its own options; `detail` then ends with `; not applied: gc, syncTimeout` (the requested options it was not given). Follow `requestId` in the status.", byName, optionsBody("Options of this run (optional)", "syncTimeout", false)),
 		},
 		"/v1/storage-mirror/mirrors/{name}/sync/cancel": map[string]interface{}{
 			"post": writeOp("cancelMirrorSync", "Stop the active run", "", byName, nil),
@@ -91,7 +104,7 @@ func openapiMirrorPaths() map[string]interface{} {
 			"get": op("listMirrorRuns", "Run history", "Run IDs are Workflow names; use /v1/workflows/{workflowName}/log for logs.", byName, nil),
 		},
 		"/v1/storage-mirror/syncs": map[string]interface{}{
-			"post": writeOp("syncMirrors", "Sync several mirrors", "Body `{\"all\":true}` or `{\"mirrors\":[...]}`. Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.", nil, jsonBody("Selection")),
+			"post": writeOp("syncMirrors", "Sync several mirrors", "Body `{\"all\":true}` or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{results:[{mirror, requestId, runId?, detail?}]}`; a mirror that cannot be synced has a `detail` and no `requestId`.", nil, optionsBody("Selection and options of the runs", "syncTimeout", true)),
 		},
 		"/v1/storage-mirror/import": map[string]interface{}{
 			"post": writeOp("importMirrors", "Manage catalog-only mirrors", "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{}` or `{\"mirrors\":[...]}`.", nil, jsonBody("")),

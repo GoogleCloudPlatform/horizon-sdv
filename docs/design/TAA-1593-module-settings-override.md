@@ -123,7 +123,7 @@ calls, is viewer). `PUT` is audited as `modules.updateSettings`. The portal show
 With `roleChecks` off, every signed-in user can call both, as for the other Module Manager calls.
 
 **Upgrade:** a new Module Manager image; no CRD, RBAC or Terraform change. Until the first save there is no `mirror`
-block, so nothing re-syncs. When B3a changes the GC default to `None`, environments without a stored `retention.gc`
+block, so nothing re-syncs. The chart default of `retention.gc` is `None`; environments without a stored `retention.gc`
 follow it. After a downgrade the ConfigMap is ignored, and the next target-revision change drops the overrides.
 
 ## 8. Differences between the task brief and the code

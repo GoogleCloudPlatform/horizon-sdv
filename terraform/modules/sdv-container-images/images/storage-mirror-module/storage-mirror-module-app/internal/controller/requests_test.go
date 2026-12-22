@@ -40,6 +40,7 @@ var aospKey = client.ObjectKey{Namespace: "horizon", Name: "aosp"}
 type hookDispatcher struct {
 	mu   sync.Mutex
 	ids  []string
+	reqs []dispatch.Request
 	hook func(dispatch.Request) error
 }
 
@@ -47,6 +48,7 @@ func (d *hookDispatcher) Dispatch(_ context.Context, r dispatch.Request) (string
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.ids = append(d.ids, r.Params["requestId"])
+	d.reqs = append(d.reqs, r)
 	if d.hook != nil {
 		if err := d.hook(r); err != nil {
 			return "", err
@@ -62,6 +64,8 @@ type tracker struct {
 	d   *hookDispatcher
 	r   *MirrorReconciler
 	now time.Time
+	// opts go into the next requests.
+	opts dispatch.RunOptions
 }
 
 func newTracker(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) *tracker {
@@ -104,7 +108,7 @@ func (k *tracker) mirror() smv1.StorageMirror {
 
 func (k *tracker) request() SyncAnswer {
 	k.t.Helper()
-	ans, err := RequestSync(context.Background(), k.c, k.c, SyncRequest{Mirror: aospKey, By: "jane", From: "api"}, k.now)
+	ans, err := RequestSync(context.Background(), k.c, k.c, SyncRequest{Mirror: aospKey, By: "jane", From: "api", Options: k.opts}, k.now)
 	if err != nil {
 		k.t.Fatalf("RequestSync: %v", err)
 	}

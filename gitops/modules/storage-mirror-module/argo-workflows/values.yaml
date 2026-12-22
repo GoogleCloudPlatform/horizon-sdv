@@ -40,7 +40,7 @@ defaults:
   lfs: Disabled
 retention:
   pruneRefs: ["refs/changes/*"]
-  gc: Aggressive
+  gc: None
 resources:
   repo:
     cpu: "98"

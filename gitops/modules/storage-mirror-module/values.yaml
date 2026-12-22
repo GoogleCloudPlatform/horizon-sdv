@@ -94,7 +94,9 @@ mirror:
   retention:
     syncHistoryLimit: 10
     pruneRefs: ["refs/changes/*"]
-    gc: Aggressive
+    # git gc after every sync: None, Auto or Aggressive (slow on large mirrors). A create or sync request can override it
+    # for its own run ("gc" in the body, --gc in the CLI).
+    gc: None
     staleAfterDays: 14
   consumers:
     jenkins:

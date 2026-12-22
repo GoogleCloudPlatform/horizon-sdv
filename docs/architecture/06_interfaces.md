@@ -43,15 +43,15 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `GET /v1/artifacts/buckets` | viewer | The GCS buckets reachable through the API: the static `ARTIFACTS_ALLOWED_BUCKETS` allowlist plus `GCSBucket` resources, filtered by bucket-name rules and an optional project-id prefix. |
 | `GET /v1/artifacts/buckets/{bucket}/objects` | viewer | Objects in a bucket by name. Takes `prefix`, `pageToken` and `limit` (1–1000). Proxied in-cluster to the storage-gcs module. |
 | `GET /v1/storage-mirror/mirrors` | viewer | List managed mirrors and catalog-only entries. |
-| `POST /v1/storage-mirror/mirrors` | admin | Create a mirror. |
+| `POST /v1/storage-mirror/mirrors` | admin | Create a mirror. `gc` and `firstRunSyncTimeout` apply to its first run only. |
 | `GET /v1/storage-mirror/mirrors/{name}` | viewer | Get a mirror's configuration, status and catalog entry. |
 | `PATCH /v1/storage-mirror/mirrors/{name}` | admin | Update mutable fields. |
 | `DELETE /v1/storage-mirror/mirrors/{name}` | admin | Unregister a mirror. `purge=true&confirm=<name>` also deletes its data. |
-| `POST /v1/storage-mirror/mirrors/{name}/sync` | admin | Request a sync. Returns the `requestId` to follow, plus the `runId` when it joined an active run. |
+| `POST /v1/storage-mirror/mirrors/{name}/sync` | admin | Request a sync. Returns the `requestId` to follow, plus the `runId` when it joined an active run. Optional body: `gc` and `syncTimeout` for this run only; `detail` names those that a joined run was not given. |
 | `POST /v1/storage-mirror/mirrors/{name}/sync/cancel` | admin | Stop the active sync. |
 | `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress and the pending request id. |
 | `GET /v1/storage-mirror/mirrors/{name}/runs` | viewer | List runs for a mirror. |
-| `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`). |
+| `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`), optionally with `gc` and `syncTimeout` for these runs. |
 | `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. |
 | `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, capacity and usage. |
 | `DELETE /v1/storage-mirror/volume` | admin | Destroy the volume and all mirror data. Requires `mirror.volume.allowDestroy=true` in Git and `confirm=<instance>`. |

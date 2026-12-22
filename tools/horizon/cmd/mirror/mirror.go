@@ -89,6 +89,7 @@ func createCmd() *cobra.Command {
 	var (
 		kind, directory, manifestURL, manifestRef, manifestFile string
 		gitURL, credentials, lfs, schedule, timeout             string
+		gc, runTimeout                                          string
 		branches                                                []string
 		jobs                                                    int32
 		wait                                                    bool
@@ -131,6 +132,8 @@ func createCmd() *cobra.Command {
 			setIf(body, "lfs", lfs)
 			setIf(body, "schedule", schedule)
 			setIf(body, "syncTimeout", timeout)
+			setChanged(cmd, body, "gc", "gc", gc)
+			setChanged(cmd, body, "timeout", "firstRunSyncTimeout", runTimeout)
 			c, err := client()
 			if err != nil {
 				return err
@@ -162,7 +165,9 @@ func createCmd() *cobra.Command {
 	f.StringVar(&credentials, "credentials-secret", "", "git: basic-auth Secret name in the workflows namespace")
 	f.StringVar(&lfs, "lfs", "", "inherit, disabled, enabled or auto")
 	f.StringVar(&schedule, "schedule", "", "inherit, none or a cron expression")
-	f.StringVar(&timeout, "sync-timeout", "", "Maximum fetch time, e.g. 20h")
+	f.StringVar(&timeout, "sync-timeout", "", "Maximum fetch time of every run, e.g. 20h (stored in the mirror)")
+	f.StringVar(&gc, "gc", "", "git gc of the first run only: None, Auto or Aggressive (default from the module)")
+	f.StringVar(&runTimeout, "timeout", "", "Maximum fetch time of the first run only, e.g. 30h")
 	f.BoolVar(&wait, "watch", false, "Follow progress until the first sync finishes")
 	f.DurationVar(&interval, "interval", 5*time.Second, "Poll interval for --watch")
 	return cmd
@@ -170,6 +175,13 @@ func createCmd() *cobra.Command {
 
 func setIf(m map[string]interface{}, k, v string) {
 	if v != "" {
+		m[k] = v
+	}
+}
+
+// setChanged sends a flag that was given, also when its value is empty or wrong: the API refuses it with a message.
+func setChanged(cmd *cobra.Command, m map[string]interface{}, flag, k, v string) {
+	if cmd.Flags().Changed(flag) {
 		m[k] = v
 	}
 }
@@ -242,10 +254,14 @@ func updateCmd() *cobra.Command {
 
 func syncCmd() *cobra.Command {
 	var all, watch bool
+	var gc, timeout string
 	var interval time.Duration
 	cmd := &cobra.Command{
 		Use:   "sync [NAME...]",
 		Short: "Sync one or more mirrors (or --all)",
+		Long: "Sync one or more mirrors (or --all). --gc and --timeout apply to the requested runs only and override the mirror and module settings.\n" +
+			"A mirror with a pending request or an active run gets no second run; \"detail\" in the output then names the options that were not applied.",
+		Example: "  horizon mirror sync aosp-16 --gc Aggressive --timeout 30h",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all == (len(args) > 0) {
 				return fmt.Errorf("give mirror names or --all")
@@ -256,10 +272,17 @@ func syncCmd() *cobra.Command {
 			}
 			ctx := cmd.Context()
 			var b []byte
+			body := map[string]interface{}{}
+			setChanged(cmd, body, "gc", "gc", gc)
+			setChanged(cmd, body, "timeout", "syncTimeout", timeout)
 			if len(args) == 1 {
-				b, err = c.MirrorDo(ctx, http.MethodPost, horizon.MirrorPath(args[0], "/sync"), nil)
+				var opts interface{}
+				if len(body) > 0 {
+					opts = body
+				}
+				b, err = c.MirrorDo(ctx, http.MethodPost, horizon.MirrorPath(args[0], "/sync"), opts)
 			} else {
-				body := map[string]interface{}{"all": all}
+				body["all"] = all
 				if !all {
 					body["mirrors"] = args
 				}
@@ -282,6 +305,8 @@ func syncCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "Sync every mirror that is not suspended")
+	cmd.Flags().StringVar(&gc, "gc", "", "git gc of this run: None, Auto or Aggressive (default from the module)")
+	cmd.Flags().StringVar(&timeout, "timeout", "", "Maximum fetch time of this run, e.g. 6h (default from the mirror or the module)")
 	cmd.Flags().BoolVar(&watch, "watch", false, "Follow progress of the named mirrors until done")
 	cmd.Flags().DurationVar(&interval, "interval", 5*time.Second, "Poll interval for --watch")
 	return cmd

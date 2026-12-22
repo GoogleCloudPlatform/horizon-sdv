@@ -612,12 +612,13 @@ func (a *Agent) lfs(ctx context.Context) error {
 func (a *Agent) gc(ctx context.Context) error {
 	var args []string
 	switch a.Cfg.GC {
-	case "none":
-		return nil
+	case "aggressive":
+		args = []string{"gc", "--aggressive", "--prune=all", "--quiet"}
 	case "auto":
 		args = []string{"gc", "--auto", "--quiet"}
 	default:
-		args = []string{"gc", "--aggressive", "--prune=all", "--quiet"}
+		// none, or empty in an event posted straight to the webhook: gc runs only when asked for.
+		return nil
 	}
 	return a.forProjects(ctx, progress.PhaseGC, func(ctx context.Context, p string) error {
 		_, err := a.gitQuiet(ctx, p, "", args...)

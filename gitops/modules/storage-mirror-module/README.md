@@ -145,9 +145,9 @@ signed-in user may make every call, as on the other Horizon API routes. Each mut
 | Method and path | Purpose |
 |---|---|
 | `GET /api/v1/mirrors` | List managed and unmanaged (catalog-only) mirrors |
-| `POST /api/v1/mirrors` | Create (`{"name","kind":"repo|git","repo":{...}|"git":{"url",...},"lfs","schedule"}`) |
+| `POST /api/v1/mirrors` | Create (`{"name","kind":"repo|git","repo":{...}|"git":{"url",...},"lfs","schedule","syncTimeout"}`; for the first run only: `"gc"`, `"firstRunSyncTimeout"`) |
 | `GET/PATCH/DELETE /api/v1/mirrors/{name}` | Get, update mutable fields, unregister (`?purge=true&confirm=<name>` deletes data) |
-| `POST /api/v1/mirrors/{name}/sync`, `POST /api/v1/syncs` | Sync one, or `{"all":true}` / `{"mirrors":[..]}` |
+| `POST /api/v1/mirrors/{name}/sync`, `POST /api/v1/syncs` | Sync one, or `{"all":true}` / `{"mirrors":[..]}`; for these runs only: `"gc"`, `"syncTimeout"` |
 | `GET /api/v1/mirrors/{name}/status`, `/runs` | Live progress, pending request id and run history |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Stop the active run |
 | `POST /api/v1/import` | Create Retain CRs for catalog entries without one |
@@ -158,6 +158,15 @@ Create and sync return a `requestId`. It shows up in `GET .../status` as `pendin
 starts no second run and returns the id of the first one; scheduled syncs behave the same. If the Argo Events webhook
 cannot be reached, the request stays pending (condition `Dispatched=False/DispatchFailed`) and is sent again after 15 s,
 doubling up to 5 min.
+
+**Options of one run.** `gc` (`None`, `Auto`, `Aggressive`) and the timeout (`6h`, `90m`; greater than zero) in a request win
+over the mirror (`syncTimeout`) and the module (`mirror.retention.gc`, `mirror.defaults.*.syncTimeout`), for that run only.
+A field that is absent changes nothing; `"gc":"None"` switches gc off whatever the module says. Bad values get 422. In a
+create body the option is called `firstRunSyncTimeout`, because `syncTimeout` is the lasting setting of the mirror. A
+request that joins a pending request or an active run does not change that run: `detail` in the answer then ends with, for
+example, `; not applied: gc, syncTimeout`. CLI: `horizon mirror sync NAME --gc Aggressive --timeout 30h`.
+
+`git gc` after a sync is off by default (`mirror.retention.gc: None`), because an aggressive gc is slow on large mirrors.
 
 Private git upstreams take `"git":{"credentialsSecretName":"storage-mirror-git-<name>"}`: a Secret in the `workflows`
 namespace with `username` and `password` keys. Names without the `storage-mirror-git-` prefix are rejected (API, CRD

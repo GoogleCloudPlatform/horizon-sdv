@@ -106,6 +106,11 @@ to reuse the Filestore instance of an existing Jenkins mirror, set `mirror.volum
 `POST /api/v1/import`. Users who manage mirrors need the `admin` client role of `horizon-api` (members of the Keycloak
 `administrators` group have it); `viewer` can read mirrors.
 
+**If the module is already installed** from an earlier build: the default of `mirror.retention.gc` changed from `Aggressive` to
+`None`. After the upgrade syncs no longer run `git gc`, unless the installation sets the value itself. Nothing else has to be
+done; mirrors and their data are not touched. To keep the former behaviour, set `mirror.retention.gc: Aggressive`. To run it
+only when it is needed, use `horizon mirror sync NAME --gc Aggressive`.
+
 ## Related documentation
 
 - [gitops/modules/storage-gcs-module/README.md](../../gitops/modules/storage-gcs-module/README.md)

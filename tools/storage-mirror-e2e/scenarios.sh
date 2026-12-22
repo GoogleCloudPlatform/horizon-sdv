@@ -566,6 +566,54 @@ sc_sim_requests() {
   TIMEOUT=30 POLL=1 wait_for cr_absent replaced
 }
 
+# stored_options MIRROR: the option annotations of the pending request as for/gc/timeout.
+stored_options() { jq -r '.metadata.annotations as $a | ["for", "gc", "timeout"] | map($a["storagemirror.horizon-sdv.io/sync-" + {for: "options-for", gc: "gc", timeout: "timeout"}[.]] // "") | join("/")' <<<"$(cr_json "$1")"; }
+no_options() { [[ "$(stored_options "$1")" == "//" ]]; }
+event_options() { jq -r '.gc + "/" + .syncTimeout' <<<"$(event_for "$1")"; }
+
+# Options of one run (gc, timeout). The module values set gc Auto and a git timeout of 30m.
+sc_sim_options() {
+  local rid res
+  rid="$(api POST /mirrors '{"name":"opts","kind":"git","git":{"url":"https://example.com/opts.git"},"syncTimeout":"2h","gc":"Aggressive","firstRunSyncTimeout":"5h"}' | jq -r .requestId)"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+  check "sim: create options go to the first run, syncTimeout stays in the mirror" test "$(event_options "${rid}")/$(cr_json opts | jq -r .spec.syncTimeout)" = "Aggressive/5h0m0s/2h"
+  sim_workflow storage-mirror-create-opts storage-mirror-create opts "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for phase_is opts Ready
+  TIMEOUT=10 POLL=1 wait_for no_options opts
+  check "sim: create options are removed when the run exists" test $? -eq 0
+
+  api POST /mirrors/opts/sync '{"gc":"Sometimes"}' >/dev/null
+  check "sim: sync with an unknown gc gets HTTP 422 and records nothing" test "$(status_code)/$(pending_id opts)" = "422/"
+  api POST /syncs '{"mirrors":["opts"],"syncTimeout":"0h"}' >/dev/null
+  check "sim: batch sync with a zero timeout gets HTTP 422 and records nothing" test "$(status_code)/$(pending_id opts)" = "422/"
+
+  touch "${EVENTS}.down"
+  rid="$(api POST /mirrors/opts/sync '{"gc":"None","syncTimeout":"90m"}' | jq -r .requestId)"
+  TIMEOUT=30 POLL=1 wait_for dispatch_failed opts
+  check "sim: options are stored with their request while the webhook is down" test "$(stored_options opts)" = "${rid}/None/1h30m0s"
+  res="$(api POST /mirrors/opts/sync '{"gc":"Auto","syncTimeout":"90m"}')"
+  check "sim: a joining sync is told which options were not applied" test "$(jq -r '.requestId + ": " + .detail' <<<"${res}")" = "${rid}: a run was already requested; not applied: gc"
+  rm -f "${EVENTS}.down"
+  TIMEOUT=60 POLL=1 wait_for has_event_for "${rid}"
+  check "sim: the retry sends the options; gc None wins over the module's Auto" test "$(event_options "${rid}")" = "None/1h30m0s"
+  sim_workflow storage-mirror-sync-opts1 storage-mirror-sync opts "${rid}" Running
+  TIMEOUT=30 POLL=1 wait_for phase_is opts Syncing
+  TIMEOUT=10 POLL=1 wait_for no_options opts
+  check "sim: sync options are removed when the run exists" test $? -eq 0
+  res="$(api POST /mirrors/opts/sync '{"syncTimeout":"1h"}')"
+  check "sim: a sync during the run is told that its timeout was not applied" test "$(jq -r .detail <<<"${res}")" = "a run is already active; not applied: syncTimeout"
+  sim_workflow storage-mirror-sync-opts1 storage-mirror-sync opts "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for phase_is opts Ready
+
+  rid="$(api POST /mirrors/opts/sync | jq -r .requestId)"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+  check "sim: the next sync uses the module gc and the mirror timeout again" test "$(event_options "${rid}")" = "Auto/2h"
+  sim_workflow storage-mirror-sync-opts2 storage-mirror-sync opts "${rid}" Succeeded
+  TIMEOUT=30 POLL=1 wait_for not_pending opts
+  api DELETE /mirrors/opts >/dev/null
+  TIMEOUT=30 POLL=1 wait_for cr_absent opts
+}
+
 run_apiserver_scenarios() {
   set +e +o pipefail
   sc_cel
@@ -573,5 +621,6 @@ run_apiserver_scenarios() {
   sc_sim_volume
   sc_sim_lifecycle
   sc_sim_requests
+  sc_sim_options
   skip "NFS, git, repo, git-lfs, Argo runtime (labelsFrom, semaphores, mutexes) and flock need the kind run"
 }

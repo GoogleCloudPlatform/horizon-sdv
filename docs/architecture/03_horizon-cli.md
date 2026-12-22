@@ -445,9 +445,9 @@ command fails with `404`. Runs are ordinary workflows, so `horizon workflow logs
 |---|---|
 | `mirror list` | Lists managed mirrors and catalog-only entries of `metadata.yaml` (`--kind`, `--phase`). |
 | `mirror get NAME` | Prints one mirror: spec, status and catalog entry. |
-| `mirror create NAME --kind repo\|git` | Creates a mirror and starts its first sync. repo: `--manifest-url`, `--manifest-ref`, `--manifest-file`, `--sync-jobs`. git: `--url`, `--branches`, `--credentials-secret`. Both: `--lfs`, `--schedule`, `--sync-timeout`, `--watch`. |
+| `mirror create NAME --kind repo\|git` | Creates a mirror and starts its first sync. repo: `--manifest-url`, `--manifest-ref`, `--manifest-file`, `--sync-jobs`. git: `--url`, `--branches`, `--credentials-secret`. Both: `--lfs`, `--schedule`, `--sync-timeout`, `--watch`. For the first run only: `--gc None\|Auto\|Aggressive`, `--timeout`. |
 | `mirror update NAME` | Changes mutable settings (`--manifest-ref`, `--manifest-file`, `--sync-jobs`, `--branches`, `--lfs`, `--schedule`, `--suspend`, `--resume`). |
-| `mirror sync NAME... \| --all` | Requests a sync; `--watch` follows the named mirrors until done. |
+| `mirror sync NAME... \| --all` | Requests a sync; `--watch` follows the named mirrors until done. `--gc None\|Auto\|Aggressive` and `--timeout` (for example `6h`) override the mirror and module settings for these runs only. If a run is already pending or active, `detail` in the output names the options that were not applied. |
 | `mirror status NAME [--watch]` | Shows phase and live progress (projects or objects done, refs updated, percentage, time left); `--watch` polls until no run is active and exits non-zero if it failed. |
 | `mirror runs NAME` | Lists recent runs. |
 | `mirror cancel NAME` | Stops the active run. |

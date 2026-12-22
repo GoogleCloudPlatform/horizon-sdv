@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -59,6 +60,8 @@ type SyncRequest struct {
 	Mirror client.ObjectKey
 	By     string
 	From   string
+	// Options apply to the run of this request only.
+	Options dispatch.RunOptions
 }
 
 // SyncAnswer names the run that serves a sync request.
@@ -68,6 +71,8 @@ type SyncAnswer struct {
 	RunID string
 	// Joined is set when an earlier request or run serves the caller.
 	Joined bool
+	// NotApplied names the requested options that the joined request or run was not given.
+	NotApplied []string
 }
 
 // RequestSync records a sync request on the CR; the MirrorReconciler dispatches it. A mirror with an active run or a
@@ -85,10 +90,10 @@ func RequestSync(ctx context.Context, c client.Client, live client.Reader, req S
 			return SyncAnswer{}, ErrMirrorSuspended
 		}
 		if run := m.Status.CurrentRun; run != nil {
-			return SyncAnswer{RequestID: run.RequestID, RunID: run.WorkflowName, Joined: true}, nil
+			return SyncAnswer{RequestID: run.RequestID, RunID: run.WorkflowName, Joined: true, NotApplied: req.Options.Given()}, nil
 		}
 		if id := PendingRequest(&m); id != "" {
-			return SyncAnswer{RequestID: id, Joined: true}, nil
+			return SyncAnswer{RequestID: id, Joined: true, NotApplied: req.Options.NotIn(runOptions(&m, id))}, nil
 		}
 		id := dispatch.NewRequestID()
 		err := recordRequest(ctx, c, &m, req, id, now)
@@ -113,12 +118,12 @@ func recordRequest(ctx context.Context, c client.Client, m *smv1.StorageMirror, 
 		// The value identifies the request, so two requests must never share it.
 		at = now.UTC().Add(time.Nanosecond).Format(time.RFC3339Nano)
 	}
-	return annotate(ctx, c, m, map[string]string{
-		smv1.AnnotationSyncRequestedAt: at,
-		AnnotationSyncRequestID:        id,
-		AnnotationSyncRequestedBy:      req.By,
-		AnnotationSubmittedFrom:        req.From,
-	})
+	values := OptionAnnotations(id, req.Options)
+	values[smv1.AnnotationSyncRequestedAt] = at
+	values[AnnotationSyncRequestID] = id
+	values[AnnotationSyncRequestedBy] = req.By
+	values[AnnotationSubmittedFrom] = req.From
+	return annotate(ctx, c, m, values)
 }
 
 // recordPending shows the request in the status. It writes the two pending fields only, and only while the request is
@@ -141,13 +146,18 @@ func recordPending(ctx context.Context, c client.Client, live client.Reader, m *
 	})
 }
 
-// annotate patches annotations on exactly the version of the mirror that was read (409 otherwise).
+// annotate patches annotations on exactly the version of the mirror that was read (409 otherwise). An empty value removes
+// the annotation.
 func annotate(ctx context.Context, c client.Client, m *smv1.StorageMirror, values map[string]string) error {
 	old := m.DeepCopy()
 	if m.Annotations == nil {
 		m.Annotations = map[string]string{}
 	}
 	for k, v := range values {
+		if v == "" {
+			delete(m.Annotations, k)
+			continue
+		}
 		m.Annotations[k] = v
 	}
 	return c.Patch(ctx, m, client.MergeFromWithOptions(old, client.MergeFromWithOptimisticLock{}))
@@ -381,7 +391,7 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 		if open {
 			log.FromContext(ctx).Info("sync request folded into active run", "mirror", m.Name, "requestId", id)
 			closeRequest(st, at, id)
-			setCondition(st, conditionDispatched, metav1.ConditionTrue, reasonFolded, foldedMessage(id, st), m.Generation)
+			setCondition(st, conditionDispatched, metav1.ConditionTrue, reasonFolded, foldedMessage(id, st, runOptions(m, id)), m.Generation)
 		}
 		return 0, nil
 	}
@@ -394,7 +404,7 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 		return conflictRetry, nil
 	}
 
-	params := dispatch.MirrorRunParams(m, &cfg.Spec)
+	params := dispatch.MirrorRunParams(m, &cfg.Spec, runOptions(m, id))
 	template, by := dispatch.TemplateSync, m.Annotations[AnnotationSyncRequestedBy]
 	if create {
 		template, by = dispatch.TemplateCreate, m.Annotations[smv1.AnnotationCreatedBy]
@@ -430,14 +440,18 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 	})
 }
 
-func foldedMessage(id string, st *smv1.StorageMirrorStatus) string {
+func foldedMessage(id string, st *smv1.StorageMirrorStatus, opts dispatch.RunOptions) string {
 	into := "the run being started"
 	if st.CurrentRun != nil {
 		into = "run " + st.CurrentRun.WorkflowName
 	} else if st.PendingRequestID != "" {
 		into = "request " + st.PendingRequestID
 	}
-	return fmt.Sprintf("sync request %s joined %s", id, into)
+	msg := fmt.Sprintf("sync request %s joined %s", id, into)
+	if given := opts.Given(); len(given) > 0 {
+		msg += "; not applied: " + strings.Join(given, ", ")
+	}
+	return msg
 }
 
 // dispatchRun saves the attempt, posts the event and saves the outcome. Saving the attempt fails with a conflict when

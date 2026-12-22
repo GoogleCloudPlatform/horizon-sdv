@@ -657,7 +657,7 @@ spec:
   retention:
     syncHistoryLimit: 10
     pruneRefs: ["refs/changes/*"]  # parity with utils.sh:533
-    gc: Aggressive                 # Aggressive (parity, utils.sh:637) | Auto | None
+    gc: None                       # None | Auto | Aggressive (as utils.sh:637); a request can override it for its run
     staleAfterDays: 14             # sets condition Stale=True; never deletes
   consumers:
     jenkins: { enabled: true, namespace: jenkins, claimName: sdv-mirror-filestore-pvc, readOnly: true }
@@ -788,11 +788,11 @@ the controller falls back to the caller name if the header is absent. `/health` 
 | Method and path | Purpose | Notes |
 |---|---|---|
 | `GET /api/v1/mirrors` | List managed and unmanaged mirrors | Filters: `kind`, `phase`. Each item has a `managed` boolean. |
-| `POST /api/v1/mirrors` | **Create** | Body is a `MirrorSpec` (below). `201` with the mirror. Always starts the create run; returns `requestId`. `409` if the name or directory exists (suggests `import`). |
+| `POST /api/v1/mirrors` | **Create** | Body is a `MirrorSpec` (below), optionally with `gc` and `firstRunSyncTimeout` for the first run only. `201` with the mirror. Always starts the create run; returns `requestId`. `409` if the name or directory exists (suggests `import`). |
 | `GET /api/v1/mirrors/{name}` | **Get** | spec, status, catalog entry |
 | `PATCH /api/v1/mirrors/{name}` | Update mutable fields | `manifestRef`, `manifestFile`, `syncJobs`, `branches`, `lfs`, `schedule`, `suspend`. `422` on immutable fields. |
-| `POST /api/v1/mirrors/{name}/sync` | **Sync** one mirror | `202` with `{requestId}`; the id (and `runId`) of the existing request or run if one is already pending or running (idempotent). |
-| `POST /api/v1/syncs` | **Batch sync** | Body `{"all": true}` or `{"mirrors": [..]}`. Returns per-mirror request IDs. Parity with *Sync All*. |
+| `POST /api/v1/mirrors/{name}/sync` | **Sync** one mirror | `202` with `{requestId}`; the id (and `runId`) of the existing request or run if one is already pending or running (idempotent). Optional body `{"gc", "syncTimeout"}` for this run only; `detail` names options that a joined run was not given. |
+| `POST /api/v1/syncs` | **Batch sync** | Body `{"all": true}` or `{"mirrors": [..]}`, optionally with `gc` and `syncTimeout` for these runs. Returns per-mirror request IDs. Parity with *Sync All*. |
 | `GET /api/v1/mirrors/{name}/status` | **Get sync status** | `phase`, `currentRun` with latest `progress` when available, `lastRun`, `pendingRequestId` |
 | `GET /api/v1/mirrors/{name}/runs` | Run history | From `status.history` |
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Request cancellation | `202` after requesting `Stop` on the Workflow. Agent cleanup requires that the agent has started. |
@@ -879,10 +879,10 @@ verbs support `--json` (`horizon.IsJSON()`) and the common API flags (`horizon.A
 |---|---|
 | `horizon mirror list [--kind repo\|git] [--phase ...]` | `GET /v1/storage-mirror/mirrors` |
 | `horizon mirror get <name>` | `GET .../mirrors/{name}` |
-| `horizon mirror create <name> --kind repo [--manifest-url U] [--manifest-ref R] [--manifest-file F] [--sync-jobs N] [--schedule CRON\|none\|inherit] [--lfs ...] [--no-sync] [--wait]` | `POST .../mirrors` |
-| `horizon mirror create <name> --kind git --url U [--branches a,b] [--credentials-secret S] [--lfs auto]` | `POST .../mirrors` |
+| `horizon mirror create <name> --kind repo [--manifest-url U] [--manifest-ref R] [--manifest-file F] [--sync-jobs N] [--schedule CRON\|none\|inherit] [--lfs ...] [--gc G] [--timeout T] [--no-sync] [--wait]` | `POST .../mirrors` |
+| `horizon mirror create <name> --kind git --url U [--branches a,b] [--credentials-secret S] [--lfs auto] [--gc G] [--timeout T]` | `POST .../mirrors` |
 | `horizon mirror update <name> [--manifest-ref R] [--manifest-file F] [--sync-jobs N] [--branches ...] [--lfs ...] [--schedule ...] [--suspend\|--resume]` | `PATCH .../mirrors/{name}` |
-| `horizon mirror sync <name>... \| --all [--wait] [--watch]` | `POST .../mirrors/{name}/sync`, `POST .../syncs` |
+| `horizon mirror sync <name>... \| --all [--gc G] [--timeout T] [--wait] [--watch]` | `POST .../mirrors/{name}/sync`, `POST .../syncs` |
 | `horizon mirror status <name> [--watch] [--interval 5s]` | `GET .../mirrors/{name}/status` |
 | `horizon mirror runs <name>` | `GET .../mirrors/{name}/runs` |
 | `horizon mirror cancel <name>` | `POST .../mirrors/{name}/sync/cancel` |
@@ -954,9 +954,9 @@ have a mirror label. All use KSA `storage-mirror-sync`. For both create and sync
 
 ### 9.3 GC and schedules
 
-- *Update 2026-11-27 (TAA-2207):* repository gc defaults differ between the two paths. The module keeps
-  `retention.gc: Aggressive` (parity with the old Jenkins behaviour; `None` turns it off). The Jenkins Sync Mirror job
-  skips gc unless `RUN_GARBAGE_COLLECTOR` is checked. Section 19 records why.
+- *Update 2026-12-21:* repository gc is off by default on both paths. The module has `retention.gc: None`; `Auto` or
+  `Aggressive` turn it on for every run, `gc` in a create or sync request for one run. The Jenkins Sync Mirror job skips gc
+  unless `RUN_GARBAGE_COLLECTOR` is checked. Section 19 records why.
 - `ttlStrategy` from `retention.workflowTtl*`, `podGC: OnPodCompletion`, and logs archived to GCS by the platform
   default. The controller copies the result into `status.history` before the TTL removes the Workflow.
 - Schedules are controller-driven (section 6.4), not CronWorkflows: the schedules live in the config CRD, the controller
@@ -1305,9 +1305,13 @@ Dated decisions explain deviations from the original proposal. See the
 - **2026-11-27, TAA-2207 (gc in the Jenkins Sync Mirror job): default off, Jenkins only.** The user decided that the
   Jenkins job gets a `RUN_GARBAGE_COLLECTOR` boolean parameter, default false, so `git gc --aggressive --prune=all` no
   longer runs after every sync (before, it always ran). `repo sync --auto-gc` still runs. The change is scoped to Jenkins:
-  the module keeps `retention.gc: Aggressive` as its default (settable to `Auto` or `None` in Git). The two paths
-  therefore have different defaults (Jenkins off, module on); this is intentional, because the user limited the change
-  to Jenkins.
+  the module kept `retention.gc: Aggressive` as its default. *Superseded for the module on 2026-12-21, see below.*
+- **2026-12-21, gc in the module: default off, as in Jenkins.** `mirror.retention.gc` is `None` in the chart and the CRD.
+  An aggressive gc of every project after every sync is slow on a large mirror. Whoever wants it sets `Auto` or
+  `Aggressive` for the module, or `gc` for one create or sync. The options of one request (`gc`, timeout) win over
+  the mirror and the module, are stored with the request id and never reach another run. A request that joins an existing
+  run does not change it; the answer says which options were not applied. A create calls its timeout option
+  `firstRunSyncTimeout`, because `syncTimeout` in a create body is already the permanent setting of the mirror.
 - **2026-11-27, TAA-2371-1 (controller child Application): the controller stays in the parent chart.** The parent
   chart renders the controller Deployment, RBAC and policies directly, as storage-gcs-module does; only the Argo
   WorkflowTemplates and Sensors are a child Application (`mod-storage-mirror-argo-workflows`), because Argo CD must

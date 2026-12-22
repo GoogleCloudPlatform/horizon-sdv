@@ -184,13 +184,14 @@ func ValidateCreate(p map[string]string) error {
 	return nil
 }
 
-// MirrorRunParams merges a mirror with the config defaults into create/sync parameters.
-func MirrorRunParams(m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfigSpec) map[string]string {
+// MirrorRunParams merges the options of the request, the mirror and the config defaults, in this order of precedence,
+// into create/sync parameters.
+func MirrorRunParams(m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfigSpec, opts RunOptions) map[string]string {
 	p := map[string]string{
 		"mirror":    m.Name,
 		"directory": m.DirectoryOrName(),
 		"kind":      strings.ToLower(m.Spec.Kind),
-		"gc":        cfg.Retention.GC,
+		"gc":        firstNonEmpty(opts.GC, cfg.Retention.GC, smv1.GCNone),
 		"pruneRefs": strings.Join(cfg.Retention.PruneRefs, ","),
 		// The templates choose run-git-credentials on this flag; the Secret name is used only as the volume source.
 		"useGitCredentials": "false",
@@ -219,7 +220,7 @@ func MirrorRunParams(m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfigSpec) m
 			}
 		}
 		p["excludeRefs"] = strings.Join(d.ExcludeRefs, ",")
-		p["syncTimeout"] = firstNonEmpty(m.Spec.SyncTimeout, d.SyncTimeout, "6h")
+		p["syncTimeout"] = firstNonEmpty(opts.SyncTimeout, m.Spec.SyncTimeout, d.SyncTimeout, "6h")
 	default:
 		d := cfg.Defaults.Repo
 		r := smv1.RepoSpec{}
@@ -237,7 +238,7 @@ func MirrorRunParams(m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfigSpec) m
 			jobs = 3
 		}
 		p["syncJobs"] = strconv.Itoa(int(jobs))
-		p["syncTimeout"] = firstNonEmpty(m.Spec.SyncTimeout, d.SyncTimeout, "20h")
+		p["syncTimeout"] = firstNonEmpty(opts.SyncTimeout, m.Spec.SyncTimeout, d.SyncTimeout, "20h")
 	}
 	return p
 }

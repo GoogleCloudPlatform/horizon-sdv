@@ -209,6 +209,9 @@ func (r *MirrorReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if err := r.writeStatus(ctx, &m, status); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if err := r.dropOptions(ctx, &m, runs, &status); err != nil {
+		return ctrl.Result{}, err
+	}
 	switch {
 	case wait > 0:
 		return ctrl.Result{RequeueAfter: wait}, nil
@@ -281,7 +284,10 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 			requeue = wait
 		}
 	}
-	return ctrl.Result{RequeueAfter: requeue}, client.IgnoreNotFound(r.writeStatus(ctx, m, st))
+	if err := r.writeStatus(ctx, m, st); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	return ctrl.Result{RequeueAfter: requeue}, r.dropOptions(ctx, m, runs, &st)
 }
 
 func deleteRun(runs []Run, id string) *Run {

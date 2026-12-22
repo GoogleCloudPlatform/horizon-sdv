@@ -69,6 +69,9 @@ type CreateRequest struct {
 	Schedule       string       `json:"schedule,omitempty"`
 	SyncTimeout    string       `json:"syncTimeout,omitempty"`
 	DeletionPolicy string       `json:"deletionPolicy,omitempty"`
+	// GC and FirstRunSyncTimeout apply to the create run only. SyncTimeout above is a setting of the mirror.
+	GC                  *string `json:"gc,omitempty"`
+	FirstRunSyncTimeout *string `json:"firstRunSyncTimeout,omitempty"`
 }
 
 // PatchRequest holds the mutable mirror fields.
@@ -294,6 +297,11 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	opts, err := parseRunOptions(req.GC, req.FirstRunSyncTimeout, "firstRunSyncTimeout")
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	cfg, err := s.config(ctx)
 	if err != nil {
 		writeK8sErr(w, err)
@@ -324,7 +332,7 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := dispatch.ValidateCreate(dispatch.MirrorRunParams(m, &cfg.Spec)); err != nil {
+	if err := dispatch.ValidateCreate(dispatch.MirrorRunParams(m, &cfg.Spec, opts)); err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -332,6 +340,11 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 	m.Annotations[smv1.AnnotationCreatedBy] = user(r)
 	m.Annotations[controller.AnnotationSyncRequestID] = id
 	m.Annotations[controller.AnnotationSubmittedFrom] = submittedFrom(r)
+	for k, v := range controller.OptionAnnotations(id, opts) {
+		if v != "" {
+			m.Annotations[k] = v
+		}
+	}
 	if err := s.Client.Create(ctx, m); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			writeErr(w, http.StatusConflict, "mirror already exists")
@@ -427,12 +440,18 @@ func ApplyPatch(m *smv1.StorageMirror, req PatchRequest) error {
 }
 
 func (s *Server) syncMirror(w http.ResponseWriter, r *http.Request) {
-	res, code := s.requestSync(r, r.PathValue("name"))
+	var req SyncOptions
+	opts, ok := decodeSync(w, r, &req, &req)
+	if !ok {
+		return
+	}
+	res, code := s.requestSync(r, r.PathValue("name"), opts)
 	writeJSON(w, code, res)
 }
 
 // SyncResult is the outcome of one sync request. RequestID is the id to follow in GET .../status: the new request, or
-// the pending request or active run that serves the caller.
+// the pending request or active run that serves the caller. Detail then also names the requested options that the other
+// run was not given.
 type SyncResult struct {
 	Mirror    string `json:"mirror"`
 	RequestID string `json:"requestId,omitempty"`
@@ -440,8 +459,8 @@ type SyncResult struct {
 	Detail    string `json:"detail,omitempty"`
 }
 
-func (s *Server) requestSync(r *http.Request, name string) (SyncResult, int) {
-	req := controller.SyncRequest{Mirror: client.ObjectKey{Namespace: s.Namespace, Name: name}, By: user(r), From: submittedFrom(r)}
+func (s *Server) requestSync(r *http.Request, name string, opts dispatch.RunOptions) (SyncResult, int) {
+	req := controller.SyncRequest{Mirror: client.ObjectKey{Namespace: s.Namespace, Name: name}, By: user(r), From: submittedFrom(r), Options: opts}
 	ans, err := controller.RequestSync(r.Context(), s.Client, s.live(), req, s.now())
 	switch {
 	case apierrors.IsNotFound(err):
@@ -462,6 +481,9 @@ func (s *Server) requestSync(r *http.Request, name string) (SyncResult, int) {
 	default:
 		s.wakeMirror(name)
 	}
+	if len(ans.NotApplied) > 0 {
+		res.Detail += "; not applied: " + strings.Join(ans.NotApplied, ", ")
+	}
 	return res, http.StatusAccepted
 }
 
@@ -469,9 +491,10 @@ func (s *Server) batchSync(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		All     bool     `json:"all"`
 		Mirrors []string `json:"mirrors"`
+		SyncOptions
 	}
-	if err := decode(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+	opts, ok := decodeSync(w, r, &req, &req.SyncOptions)
+	if !ok {
 		return
 	}
 	names := req.Mirrors
@@ -494,7 +517,7 @@ func (s *Server) batchSync(w http.ResponseWriter, r *http.Request) {
 	}
 	results := make([]SyncResult, 0, len(names))
 	for _, n := range names {
-		res, _ := s.requestSync(r, n)
+		res, _ := s.requestSync(r, n, opts)
 		results = append(results, res)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]interface{}{"results": results})

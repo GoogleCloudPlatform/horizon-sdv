@@ -93,7 +93,7 @@ spec:
         description: "git: comma-separated ref patterns deleted after each fetch."
       - name: gc
         value: {{ $.Values.retention.gc | lower | quote }}
-        description: "Repository gc after sync: aggressive, auto or none."
+        description: "Repository gc after sync: aggressive, auto or none (also when empty)."
       - name: submittedBy
         value: ""
         description: "Recorded as created_by in the catalog; empty means the Horizon submitter."

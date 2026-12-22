@@ -172,7 +172,9 @@ spec:
                 description: RetentionSpec controls history and repository housekeeping.
                 properties:
                   gc:
-                    default: Aggressive
+                    default: None
+                    description: GC is the git gc after each run; a sync or create
+                      request can override it for its own run.
                     enum:
                     - Aggressive
                     - Auto

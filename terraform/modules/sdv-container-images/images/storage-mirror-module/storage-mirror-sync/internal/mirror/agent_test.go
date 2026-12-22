@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"storage-mirror-sync/internal/progress"
 	"storage-mirror-sync/internal/runner"
 )
 
@@ -43,6 +44,28 @@ func baseConfig(t *testing.T) Config {
 type call struct {
 	name string
 	args []string
+}
+
+// TestGCRunsOnlyWhenAskedFor: an empty value (event posted straight to the webhook) means no gc, like none.
+func TestGCRunsOnlyWhenAskedFor(t *testing.T) {
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "git.log")
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$*\" >>'"+log+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for gc, want := range map[string]string{"aggressive": "gc --aggressive --prune=all --quiet\n", "auto": "gc --auto --quiet\n", "none": "", "": "", "other": ""} {
+		c := baseConfig(t)
+		c.Kind, c.GC = "git", gc
+		if err := os.MkdirAll(c.Path(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(log)
+		a := &Agent{Cfg: c, Out: &bytes.Buffer{}, Tracker: progress.NewTracker("git", 1, nil)}
+		err := a.gc(context.Background())
+		if got, _ := os.ReadFile(log); err != nil || string(got) != want {
+			t.Errorf("gc %q: ran %q, want %q (%v)", gc, got, want, err)
+		}
+	}
 }
 
 func TestRepoRetriesFollowJenkinsPolicy(t *testing.T) {
