@@ -116,6 +116,10 @@ The import needs a selection now. Change scripts that call `POST /v1/storage-mir
 module: an older CLI sends `{}`. With `mirror.adoptExisting: true`, a mirror that is deleted without purge now stays deleted until it is
 imported.
 
+`DELETE /v1/storage-mirror/volume` works in steps now. It answers `202` while it runs, and the conditions of `GET /v1/storage-mirror/volume`
+show the step. `force=true` is needed when a run is active or requested, no longer when mirrors exist: a script that relied on that `409` to
+protect existing mirrors must check for mirrors itself. The README of the module describes the flow.
+
 **If the Jenkins Sync Mirror job runs on a cron with `SYNC_ALL_EXISTING_MIRRORS`:** set `mirror.scheduleAll` in the module chart instead.
 It takes a five-field cron in UTC. Replace Jenkins hashed values (`H`) with explicit minutes and hours; they are refused. The README of
 the module describes the keys.

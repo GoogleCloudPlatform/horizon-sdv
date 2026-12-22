@@ -55,7 +55,8 @@ func newServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, cfg)...).WithStatusSubresource(&smv1.StorageMirror{}, &smv1.StorageMirrorConfig{}).Build()
 	tokens := []APIToken{{Caller: CallerHorizonAPI, Token: "hapi"}, {Caller: CallerAgent, Token: "agent"}}
 	return &Server{Client: c, Namespace: "horizon", WorkflowNamespace: "workflows", Tokens: tokens, Progress: state.NewStore(),
-		Now: func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }}, c
+		Destroyer: &controller.ConfigReconciler{Client: c, Namespace: "horizon", WorkflowNamespace: "workflows"},
+		Now:       func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }}, c
 }
 
 func do(t *testing.T, s *Server, method, path, token, body string) *httptest.ResponseRecorder {
@@ -259,7 +260,8 @@ func TestGitMirrorNeedsReadOnlyJenkinsClaim(t *testing.T) {
 
 func TestVolumeDestroyNeedsBothKeys(t *testing.T) {
 	m := &smv1.StorageMirror{ObjectMeta: metav1.ObjectMeta{Name: "gone", Namespace: "horizon", Finalizers: []string{smv1.Finalizer}},
-		Spec: smv1.StorageMirrorSpec{Kind: smv1.KindGit, Git: &smv1.GitSpec{URL: "https://example.com/g.git"}, DeletionPolicy: smv1.DeletionPolicyDelete}}
+		Spec:   smv1.StorageMirrorSpec{Kind: smv1.KindGit, Git: &smv1.GitSpec{URL: "https://example.com/g.git"}, DeletionPolicy: smv1.DeletionPolicyDelete},
+		Status: smv1.StorageMirrorStatus{CurrentRun: &smv1.RunStatus{WorkflowName: "sync-1"}}}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "storage-mirror-catalog", Namespace: "horizon"}}
 	s, c := newServer(t, m, cm)
 	ctx := context.Background()
@@ -274,7 +276,7 @@ func TestVolumeDestroyNeedsBothKeys(t *testing.T) {
 		t.Fatalf("destroy with a wrong confirm: %d", rec.Code)
 	}
 	if rec := do(t, s, "DELETE", "/api/v1/volume?confirm=sdv-storage-mirror", "hapi", ""); rec.Code != http.StatusConflict {
-		t.Fatalf("destroy with mirrors and no force: %d", rec.Code)
+		t.Fatalf("destroy with an active run and no force: %d", rec.Code)
 	}
 	if rec := do(t, s, "DELETE", "/api/v1/volume?confirm=sdv-storage-mirror&force=true", "hapi", ""); rec.Code != http.StatusAccepted {
 		t.Fatalf("forced destroy: %d %s", rec.Code, rec.Body)

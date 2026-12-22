@@ -500,7 +500,7 @@ func volumeRecreateCmd() *cobra.Command {
 		Use:   "recreate --confirm NAME",
 		Short: "Create a new, empty volume after a destroy",
 		Long: "Create a new, empty volume after a destroy. NAME is the Filestore instance name shown by \"horizon mirror volume\". " +
-			"Refused while the volume is not destroyed, while the old volume is still being removed, or while mirrors exist.",
+			"Refused while the volume is not destroyed, while the old volume is still being destroyed, while runs of the old volume are still being stopped, or while mirrors exist.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := client()

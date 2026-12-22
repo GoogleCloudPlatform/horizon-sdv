@@ -104,6 +104,9 @@ func (s *Server) batchSync(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.volumeRefused(w, r, "") {
+		return
+	}
 	var names []string
 	if req.All {
 		var list smv1.StorageMirrorList

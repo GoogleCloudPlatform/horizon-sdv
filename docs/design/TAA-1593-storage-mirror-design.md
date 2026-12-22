@@ -584,7 +584,7 @@ Backward-compatibility rules for `metadata.yaml`:
 | Module disable | Controller, templates and Secrets are deleted. CRDs carry `argocd.argoproj.io/sync-options: Delete=false,Prune=false`, so `StorageMirror` CRs, `FilestoreInstance`, PVs and PVCs (none tracked by Argo CD) remain. **No data is touched.** Re-enabling resumes. |
 | `StorageMirror` deleted with `deletionPolicy: Retain` (default) | The finalizer is released at once; the directory and the catalog entry stay untouched. The mirror shows as `unmanaged` and can be re-imported; `adoptExisting` skips it (`status.unregisteredDirectories`, with a copy on the catalog ConfigMap that survives a module disable). |
 | `DELETE .../mirrors/{name}?purge=true&confirm={name}` | Explicit. Sets `deletionPolicy: Delete`, deletes the CR, the finalizer runs `storage-mirror-delete` (`rm -rf <dir>`), removes the catalog entry, then releases the finalizer. Parity with *Delete Mirror*. |
-| Destroying the whole volume | Explicit and two-key: Git sets `StorageMirrorConfig.spec.volume.allowDestroy: true`, **and** an operator calls `DELETE /v1/storage-mirror/volume?confirm=<resourceID>`. Only then does the controller delete the PVCs and PVs, switch the KCC annotation to `deletion-policy: delete` and delete the `FilestoreInstance`. Parity with `DELETE_ENTIRE_MIRROR_SETUP`. `POST /v1/storage-mirror/volume/recreate?confirm=<resourceID>` starts a new, empty volume afterwards. |
+| Destroying the whole volume | Explicit and two-key: Git sets `StorageMirrorConfig.spec.volume.allowDestroy: true`, **and** an operator calls `DELETE /v1/storage-mirror/volume?confirm=<resourceID>`. Only then does the controller stop active runs, delete the PVCs and PVs, release the mirrors, switch the KCC annotation to `deletion-policy: delete` and delete the `FilestoreInstance`. The steps are shown in the conditions `VolumeDestroying` and `VolumeDestroyFailed`; a failed or interrupted destroy goes on at the first unfinished step. Parity with `DELETE_ENTIRE_MIRROR_SETUP`. `POST /v1/storage-mirror/volume/recreate?confirm=<resourceID>` starts a new, empty volume afterwards. |
 | Controller down while a CR is deleted | The finalizer blocks. Nothing is deleted until the controller is back. |
 
 ### 5.6 Resize
@@ -806,8 +806,8 @@ the controller falls back to the caller name if the header is absent. `/health` 
 | `DELETE /api/v1/mirrors/{name}` | **Delete** | Default unregisters (Retain). `?purge=true&confirm=<name>` deletes the data. `202`. |
 | `POST /api/v1/import` | Import unmanaged catalog entries | Body `{"mirrors": [..]}` or `{"all": true}`, not both; 409 with `conflicts` when directories lead to the same name |
 | `GET /api/v1/volume` | Volume state | instance, tier, requested and actual capacity, used, available, conditions |
-| `DELETE /api/v1/volume?confirm=<resourceID>` | Two-key destroy (section 5.5) | `403` unless `allowDestroy`. `409` while mirrors exist, unless `force=true`. |
-| `POST /api/v1/volume/recreate?confirm=<resourceID>` | New, empty volume after a destroy | `409` while the volume is not destroyed, the old one is still being removed, or mirrors exist. |
+| `DELETE /api/v1/volume?confirm=<resourceID>` | Two-key destroy (section 5.5) | `403` unless `allowDestroy`. `409` while runs are active or requested, unless `force=true`, which stops them; `409` when PVs of others use the instance. Requests that need the volume get `409` until it is recreated. |
+| `POST /api/v1/volume/recreate?confirm=<resourceID>` | New, empty volume after a destroy | `409` while the volume is not destroyed, the old one is still being destroyed, its runs are still being stopped, or mirrors exist. |
 | `GET /api/v1/config` | Effective `StorageMirrorConfig` (read-only) | |
 | `PUT /internal/v1/runs/{runId}/progress` | Agent progress report | Agent route; Workflow must exist with matching module and mirror labels |
 | `POST /internal/v1/catalog` | Report `metadataYaml` and volume usage | Agent route; updates the controller's catalog snapshot |
@@ -1121,7 +1121,8 @@ Bucket CR details:
   RBAC `resourceNames` cannot restrict `create` (the name is not known at authorisation time). The controller therefore
   holds a Role in `{prefix}jenkins` with `create` on `persistentvolumeclaims` for the whole namespace (plus `get`, `list`
   and `watch`, which the informer needs), and a second rule with `delete` limited to
-  `resourceNames: [sdv-mirror-filestore-pvc]` (volume destroy only). The same applies to the catalog
+  `resourceNames: [sdv-mirror-filestore-pvc]` (volume destroy only). While the Jenkins consumer is off, the ClusterRole has
+  `get` and `delete` for that name instead, so a destroy can delete the claim that was left behind. The same applies to the catalog
   ConfigMap in `horizon`. The chart cannot pre-create the Jenkins PVC itself: an Argo-tracked PVC would be deleted on module
   disable and leave its PV `Released`, which then needs manual `claimRef` surgery. Namespace-wide PVC create in
   `jenkins` is the accepted cost; the controller never creates any other name.

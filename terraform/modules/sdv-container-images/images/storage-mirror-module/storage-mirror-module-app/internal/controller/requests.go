@@ -46,6 +46,7 @@ const (
 	reasonInvalidSpec   = "InvalidSpec"
 	reasonNotStarted    = "RunNotStarted"
 	reasonFolded        = "Folded"
+	reasonNoVolume      = "VolumeDestroyed"
 )
 
 var (
@@ -229,14 +230,14 @@ func waitsForDispatch(m *smv1.StorageMirror, id string) bool {
 }
 
 // waitsForCreate reports a new mirror whose create run has not started. A mirror with an incomplete spec waits for a
-// change, not for a run.
+// change, not for a run, and one on a destroyed volume for its deletion.
 func waitsForCreate(m *smv1.StorageMirror) bool {
 	st := m.Status
 	if imported(m) || st.CurrentRun != nil || st.LastRun != nil || (st.Phase != "" && st.Phase != smv1.PhasePending) {
 		return false
 	}
 	c := meta.FindStatusCondition(st.Conditions, conditionDispatched)
-	return c == nil || c.Reason != reasonInvalidSpec
+	return c == nil || c.Reason != reasonInvalidSpec && c.Reason != reasonNoVolume
 }
 
 // requestID returns the id annotation, or "" when it is missing or belongs to an earlier request (somebody set
@@ -446,6 +447,15 @@ func (r *MirrorReconciler) serveRequest(ctx context.Context, m *smv1.StorageMirr
 			markPending(st, id, r.now())
 		}
 		return conflictRetry, nil
+	}
+
+	if why, err := r.volumeRefusal(ctx); err != nil {
+		return 0, err
+	} else if why != "" {
+		closeRequest(st, at, id)
+		closeBatches(st, id, why)
+		setCondition(st, conditionDispatched, metav1.ConditionFalse, reasonNoVolume, why, m.Generation)
+		return time.Minute, nil
 	}
 
 	params := dispatch.MirrorRunParams(m, &cfg.Spec, runOptions(m, id))

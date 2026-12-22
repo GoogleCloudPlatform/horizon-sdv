@@ -748,11 +748,72 @@ condition_of() { api GET "$1" | jq -r --arg t "$2" '(.conditions // .status.cond
 condition_is() { [[ "$(condition_of /volume "$1")" == "$2"* ]]; }
 config_event() { k -n horizon get events.events.k8s.io -o json | jq -e --arg r "$1" --arg n "$2" 'any(.items[]; .regarding.kind == "StorageMirrorConfig" and .reason == $r and (.note | contains($n)))'; }
 volume_objects() { k get pv,pvc -A -l horizon-sdv.io/module=storage-mirror -o json | jq '.items | length'; }
-no_volume_objects() { [[ "$(volume_objects)" == 0 ]]; }
 recreate_status() { api POST "/volume/recreate?confirm=$1" >/dev/null; status_code; }
 
+# release KIND removes the finalizers of the module's PVs or claims: no volume controller runs here.
+release() {
+  local ns name
+  while read -r ns name; do
+    k -n "${ns}" patch "$1" "${name}" --type merge -p '{"metadata":{"finalizers":null}}' >/dev/null
+  done < <(k get "$1" -A -l horizon-sdv.io/module=storage-mirror -o json | jq -r '.items[] | "\(.metadata.namespace // "default") \(.metadata.name)"')
+}
+# deleting KIND prints "being deleted/all" of the module's PVs or claims.
+deleting() { k get "$1" -A -l horizon-sdv.io/module=storage-mirror -o json | jq -r '"\([.items[] | select(.metadata.deletionTimestamp)] | length)/\(.items | length)"'; }
+destroy() { api DELETE "/volume?$1" >/dev/null; status_code; }
+# refused METHOD PATH BODY WHY: the request gets HTTP 409 with WHY.
+refused() { api "$1" "$2" "$3" >/dev/null; [[ "$(status_code)" == 409 ]] && grep -q "$4" "${WORK_DIR}/last-body"; }
+# refused_all WHY: every request that needs the volume.
+refused_all() {
+  refused POST /mirrors '{"name":"late","kind":"git","git":{"url":"https://example.com/late.git"}}' "$1" &&
+    refused POST /mirrors/doomed/sync '' "$1" && refused POST /syncs '{"all":true}' "$1" && refused POST /import '{"all":true}' "$1" &&
+    refused DELETE "/mirrors/doomed?purge=true&confirm=doomed" '' "$1"
+}
+
+# Destroy with an active run, a controller restart and a second DELETE in the middle. The finalizers hold every step.
+sc_sim_destroy() {
+  local name=$1 rid sent
+  # A Workflow of an earlier scenario that was never finished is an active run too.
+  sim_workflow storage-mirror-create-direct storage-mirror-create direct "" Succeeded
+  rid="$(api POST /mirrors '{"name":"doomed","kind":"git","git":{"url":"https://example.com/doomed.git"}}' | jq -r .requestId)"
+  TIMEOUT=30 POLL=1 wait_for has_event_for "${rid}"
+  sim_workflow storage-mirror-create-doomed storage-mirror-create doomed "${rid}" Running
+  TIMEOUT=30 POLL=1 wait_for phase_is doomed Initializing
+  check "sim: destroy without allowDestroy in the config gets HTTP 403, also with force" test "$(destroy "confirm=${name}")/$(destroy "confirm=${name}&force=true")" = 403/403
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"volume":{"allowDestroy":true}}}' >/dev/null
+  check "sim: destroy without the right name gets HTTP 400, also with force" test "$(destroy confirm=wrong)/$(destroy "confirm=wrong&force=true")" = 400/400
+  check "sim: destroy with an active run gets HTTP 409" test "$(destroy "confirm=${name}")" = 409
+  check "sim: ... and names the run" jq -e '.reason == "RunsActive" and .runs == [{"mirror":"doomed","runId":"storage-mirror-create-doomed","requestId":"'"${rid}"'"}]' "${WORK_DIR}/last-body"
+  check "sim: a refused destroy changes nothing" test "$(deleting pv)/$(deleting pvc)/$(api GET /volume | jq -r .status.phase)" = 0/3/0/3/Ready
+  sent="$(wc -l <"${EVENTS}")"
+
+  check "sim: destroy with force accepted" test "$(destroy "confirm=${name}&force=true")" = 202
+  check "sim: ... it waits for the claims" jq -e '.status == "destroying" and .step == "DeletingClaims" and (.remaining | length) == 3' "${WORK_DIR}/last-body"
+  check "sim: ... the run is stopped" test "$(k -n workflows get workflow storage-mirror-create-doomed -o jsonpath='{.spec.shutdown}')" = Stop
+  check "sim: ... /volume shows the step" eval "condition_is VolumeDestroying True/DeletingClaims && condition_is VolumeReady False/Destroying && api GET /volume | jq -e '.status.phase == \"Destroying\"' >/dev/null"
+  check "sim: ... PVs and mirrors are kept until the claims are gone" test "$(deleting pvc)/$(deleting pv)/$(cr_json doomed | jq -r .metadata.deletionTimestamp)" = 3/3/0/3/null
+  check "sim: create, sync, batch sync, import and purge get HTTP 409 during the destroy" refused_all "being destroyed"
+  check "sim: recreate during the destroy gets HTTP 409" test "$(recreate_status "${name}")" = 409
+
+  kill -TERM "${MANAGER_PID}"
+  wait "${MANAGER_PID}" 2>/dev/null
+  release pvc
+  start_manager
+  TIMEOUT=60 POLL=1 wait_for api_up
+  TIMEOUT=60 POLL=1 wait_for condition_is VolumeDestroying True/DeletingVolumes
+  check "sim: a new controller process goes on with the next step" test "$?/$(deleting pvc)/$(deleting pv)" = 0/0/0/3/3
+  check "sim: a second DELETE resumes without force" test "$(destroy "confirm=${name}")/$(jq -r .step "${WORK_DIR}/last-body")" = 202/DeletingVolumes
+  release pv
+  TIMEOUT=30 POLL=1 wait_for condition_is VolumeReady False/Destroyed
+  check "sim: the destroy ends by itself" test "$?/$(volume_objects)" = 0/0
+  check "sim: a destroyed volume has no actual capacity and no destroy conditions" test "$(api GET /volume | jq -c '[.status.phase, .actualCapacityGb, ([.conditions[].type | select(startswith("VolumeDestroy"))] | length)]')" = '["Destroyed",null,0]'
+  TIMEOUT=30 POLL=1 wait_for cr_absent doomed
+  check "sim: the mirrors are released without a delete run" test "$?/$(wc -l <"${EVENTS}")" = "0/${sent}"
+  check "sim: DELETE of a destroyed volume gets HTTP 200" test "$(destroy "confirm=${name}")" = 200
+  check "sim: create on a destroyed volume gets HTTP 409" refused POST /mirrors '{"name":"late","kind":"git","git":{"url":"https://example.com/late.git"}}' "is destroyed"
+}
+
 sc_sim_recreate() {
-  local inits name kind ns
+  local inits name
   check "sim: the module may write Events, in its own namespace only" test \
     "$(k auth can-i create events.events.k8s.io -n horizon --as=system:serviceaccount:horizon:storage-mirror-module)/$(k auth can-i create events.events.k8s.io -n workflows --as=system:serviceaccount:horizon:storage-mirror-module)" = "yes/no"
   k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"schedules":[{"name":"never","cron":"0 0 30 2 *"}]}}' >/dev/null
@@ -767,21 +828,12 @@ sc_sim_recreate() {
 
   name="$(api GET /volume | jq -r .instance)"
   check "sim: recreate of a volume that is not destroyed gets HTTP 409" test "$(recreate_status "${name}")" = 409
-  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"volume":{"allowDestroy":true}}}' >/dev/null
   inits="$(events_with storage-mirror-volume-init)"
-  api DELETE "/volume?confirm=${name}&force=true" >/dev/null
-  check "sim: destroy accepted" test "$(status_code)" = 202
-  TIMEOUT=30 POLL=1 wait_for condition_is VolumeReady False/Destroyed
-  check "sim: a destroyed volume has no actual capacity" test "$(api GET /volume | jq -c '[.status.phase, .actualCapacityGb]')" = '["Destroyed",null]'
+  sc_sim_destroy "${name}"
   check "sim: recreate without the right name gets HTTP 400" test "$(recreate_status wrong)" = 400
-  # No volume controller runs here, so the protection finalizers keep the old claims and PVs.
-  check "sim: recreate while the old claims and PVs still exist gets HTTP 409" test "$(volume_objects)/$(recreate_status "${name}")" = 6/409
-  check "sim: ... and names them" grep -q "claim workflows/storage-mirror-rw\|PersistentVolume storage-mirror" "${WORK_DIR}/last-body"
-  while read -r kind ns name; do
-    k -n "${ns}" patch "${kind}" "${name}" --type merge -p '{"metadata":{"finalizers":null}}' >/dev/null
-  done < <(k get pv,pvc -A -l horizon-sdv.io/module=storage-mirror -o json | jq -r '.items[] | "\(.kind) \(.metadata.namespace // "default") \(.metadata.name)"')
-  name="$(api GET /volume | jq -r .instance)"
-  TIMEOUT=30 POLL=1 wait_for no_volume_objects
+  check "sim: recreate while Argo still stops a run of the old volume gets HTTP 409" test "$(recreate_status "${name}")" = 409
+  check "sim: ... and names it" grep -q storage-mirror-create-doomed "${WORK_DIR}/last-body"
+  sim_workflow storage-mirror-create-doomed storage-mirror-create doomed "" Failed
   check "sim: recreate accepted when nothing is left" test "$(recreate_status "${name}")" = 202
   check "sim: a second recreate gets HTTP 409" test "$(recreate_status "${name}")" = 409
   TIMEOUT=60 POLL=1 wait_for volume_ready

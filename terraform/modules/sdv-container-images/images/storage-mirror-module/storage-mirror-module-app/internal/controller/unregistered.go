@@ -71,10 +71,10 @@ func (u unregisteredList) save(ctx context.Context, c client.Client, next []stri
 }
 
 // MarkUnregistered records a directory whose mirror is deleted without purge, so that adoptExisting does not bring the
-// mirror back. A destroyed volume has no directories to adopt.
+// mirror back. A volume that is destroyed, or about to be, has no directories to adopt.
 func MarkUnregistered(ctx context.Context, live client.Reader, c client.Client, namespace, dir string) error {
 	return editUnregistered(ctx, live, c, namespace, func(cfg *smv1.StorageMirrorConfig, dirs []string) []string {
-		if VolumeDestroyed(cfg) || slices.Contains(dirs, dir) {
+		if VolumeRefusal(cfg) != "" || slices.Contains(dirs, dir) {
 			return dirs
 		}
 		dirs = append(dirs, dir)

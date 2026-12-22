@@ -17,6 +17,7 @@ package volume
 
 import (
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -36,6 +37,12 @@ const (
 
 	AccessRW = "rw"
 	AccessRO = "ro"
+
+	// AnnotationDeletionPolicy tells Config Connector what the deletion of the FilestoreInstance object does to the instance
+	// in Google Cloud: abandon keeps it, delete removes it with its data.
+	AnnotationDeletionPolicy = "cnrm.cloud.google.com/deletion-policy"
+	DeletionPolicyAbandon    = "abandon"
+	DeletionPolicyDelete     = "delete"
 
 	// StateIntoSpecMerge is the KCC annotation so server-side fields (including network IPs) are written to spec/status.
 	// Cluster defaults of absent can leave status.networks empty even when the GCP instance is READY (TAA-2522).
@@ -105,7 +112,7 @@ func FilestoreInstance(namespace, projectID string, v smv1.VolumeSpec) *unstruct
 	u.SetLabels(map[string]string{smv1.LabelModule: smv1.ModuleName})
 	u.SetAnnotations(map[string]string{
 		"cnrm.cloud.google.com/project-id":      projectID,
-		"cnrm.cloud.google.com/deletion-policy": "abandon",
+		AnnotationDeletionPolicy:                DeletionPolicyAbandon,
 		"cnrm.cloud.google.com/state-into-spec": StateIntoSpecMerge,
 	})
 	network := map[string]interface{}{
@@ -273,6 +280,19 @@ func PersistentVolume(c Consumer, v smv1.VolumeSpec, ip string) *corev1.Persiste
 			},
 		},
 	}
+}
+
+// InstanceOf returns the Filestore instance that a PV of the CSI driver points to ("modeInstance/<zone>/<instance>/<share>"),
+// the whole handle if it has another form, and "" for a PV without a CSI source.
+func InstanceOf(pv *corev1.PersistentVolume) string {
+	if pv.Spec.CSI == nil {
+		return ""
+	}
+	h := pv.Spec.CSI.VolumeHandle
+	if p := strings.Split(h, "/"); pv.Spec.CSI.Driver == CSIDriver && len(p) == 4 {
+		return p[2]
+	}
+	return h
 }
 
 // TestNFS replaces the Filestore instance with a plain NFS export (kind end-to-end tests only; see

@@ -201,6 +201,14 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumes"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+{{- if not .Values.mirror.consumers.jenkins.enabled }}
+  # A volume destroy also deletes the claim that a disabled Jenkins consumer has left behind; its Role is gone, and
+  # a Role in a namespace that does not exist would fail the sync.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: [{{ .Values.mirror.consumers.jenkins.claimName | quote }}]
+    verbs: ["get", "delete"]
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

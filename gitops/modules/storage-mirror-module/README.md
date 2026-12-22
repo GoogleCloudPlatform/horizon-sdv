@@ -220,8 +220,25 @@ and agent), so a mirror cannot send other Secrets of that namespace to its upstr
 | Disable the module | Controller and templates go. CRDs, mirrors, API Secrets, Filestore instance, PVs, claims and data stay. |
 | Delete a mirror (default) | The CR goes; the directory and its catalog entry stay (shown as unmanaged, can be imported). The directory is listed in `status.unregisteredDirectories` of the `StorageMirrorConfig`, so `mirror.adoptExisting` does not bring the mirror back; an import or a new mirror with the directory takes it off the list. This also holds for `kubectl delete` and removal from Git. The list survives a disable of the module: the ConfigMap `storage-mirror-catalog` has a copy. |
 | Delete with `purge=true&confirm=<name>` | `storage-mirror-delete` removes the directory and the catalog entry, then the CR goes. |
-| Destroy the volume | Needs `mirror.volume.allowDestroy: true` in Git **and** `DELETE /api/v1/volume?confirm=<instance>`. |
-| Recreate the volume | `POST /api/v1/volume/recreate?confirm=<instance>` or `horizon mirror volume recreate --confirm <instance>`: a new, empty volume. Only after a destroy, when the old instance, PVs and claims are gone and no mirror exists. |
+| Destroy the volume | Needs `mirror.volume.allowDestroy: true` in Git **and** `DELETE /api/v1/volume?confirm=<instance>`. Deletes the data of all mirrors, also when the instance was adopted (`mirror.volume.existingInstance`). See below. |
+| Recreate the volume | `POST /api/v1/volume/recreate?confirm=<instance>` or `horizon mirror volume recreate --confirm <instance>`: a new, empty volume. Only after a destroy has finished, when no old run is active and no mirror exists. |
+
+**Volume destroy.** Refused with 409 and a `reason`, before anything is changed: `RunsActive` while a run is active or requested (`runs` names
+them; `force=true` stops them), `InstanceInUse` while PVs that do not belong to the module use the instance, `OtherInstance`
+when the `FilestoreInstance` object stands for another instance. `force` overrides only `RunsActive`. Mirrors without a run need no `force`.
+
+The controller then stops the runs, deletes the claims, deletes the PVs, releases the mirrors and the catalog, sets the deletion policy of the
+`FilestoreInstance` to `delete` and deletes it. The call answers 202 with the `step` it waits for, and the controller goes on by itself, also after a
+restart. `GET /api/v1/volume` shows the phase `Destroying`, the condition `VolumeDestroying` with the step as reason, and `VolumeDestroyFailed`
+while the last attempt has failed (the cause is in the events of the `StorageMirrorConfig`). A failed step is tried again every 30 s; another
+`DELETE` tries at once. Through Horizon API a failed step is a 502; read the step from the conditions.
+
+- `DeletingClaims` can take hours: a claim stays while a pod uses it, also a build pod with the read-only claim. The controller does not stop
+  such pods. Find them with `kubectl describe pvc -n workflows storage-mirror-ro` ("Used By").
+- Until the volume is recreated, create, sync, import and purge get 409 and schedules rest. Delete without purge works.
+- Setting `allowDestroy` back to `false` pauses the destroy; it does not bring deleted claims back. Set it to `true` again to finish.
+- After switching the Jenkins consumer off, keep `mirror.consumers.jenkins.claimName` until the volume is destroyed: the chart grants the delete of the
+  old claim by that name.
 
 **Capacity.** `GET /api/v1/volume` returns `requestedCapacityGb` (the value in Git; `capacityGb` is the same) and `actualCapacityGb`, the
 last size Config Connector has confirmed. It keeps the old value while a resize runs or fails, and is `null` until the instance was ready

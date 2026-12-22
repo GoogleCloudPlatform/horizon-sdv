@@ -17,6 +17,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -80,6 +81,10 @@ type ConfigReconciler struct {
 	// TestNFS replaces Filestore with a plain NFS export (kind end-to-end harness only).
 	TestNFS *volume.TestNFS
 
+	// volumeLock is held by a reconcile and by a destroy pass (lockVolume).
+	volumeLock     chan struct{}
+	volumeLockOnce sync.Once
+
 	reportMu sync.Mutex
 	reported map[string]reportedProblem
 }
@@ -129,6 +134,11 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if req.Name != smv1.ConfigName {
 		return ctrl.Result{}, nil
 	}
+	unlock, err := r.lockVolume(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	defer unlock()
 	var cfg smv1.StorageMirrorConfig
 	if err := r.live().Get(ctx, req.NamespacedName, &cfg); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -152,15 +162,15 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		SetConfigCondition(&st, conditionScheduleAll, metav1.ConditionTrue, "Valid", cfg.Generation)
 	}
 
-	if VolumeDestroyed(&cfg) {
-		// Nothing that was observed on the old volume holds any more, and a recreated one gets its volume-init at once.
-		st.Volume = smv1.VolumeStatus{Phase: "Destroyed"}
-		st.VolumeInitRequestID, st.VolumeInitRequestedAt = "", nil
-		for _, t := range []string{"ConsumersReady", "ResizeAccepted", "VolumeInitialized"} {
-			meta.RemoveStatusCondition(&st.Conditions, t)
+	AlignDestroyStatus(&cfg, &st)
+	switch {
+	case VolumeDestroying(&cfg):
+		return r.reconcileDestroy(ctx, &cfg, &st), nil
+	case VolumeDestroyed(&cfg):
+		if _, err := r.stopRuns(ctx, &cfg); err != nil {
+			logger.Error(err, "stop the runs of the destroyed volume")
 		}
-		SetConfigCondition(&st, "VolumeReady", metav1.ConditionFalse, "Destroyed", cfg.Generation)
-		return ctrl.Result{}, r.writeStatus(ctx, &cfg, st)
+		return ctrl.Result{RequeueAfter: destroyedPoll}, r.writeStatus(ctx, &cfg, st)
 	}
 
 	var ip, kccReason, kccMsg string
@@ -172,6 +182,9 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		st.Volume.ActualCapacityGb = cfg.Spec.Volume.CapacityGb
 	} else {
 		inst, err := r.ensureInstance(ctx, &cfg, &st)
+		if errors.Is(err, errDestroyStarted) {
+			return ctrl.Result{RequeueAfter: conflictRetry}, nil
+		}
 		if err != nil {
 			SetConfigCondition(&st, "VolumeReady", metav1.ConditionFalse, "InstanceError", cfg.Generation)
 			r.report(ctx, &cfg, &st, "VolumeReady", err.Error())
@@ -202,6 +215,9 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	SetConfigCondition(&st, "VolumeReady", metav1.ConditionTrue, "Ready", cfg.Generation)
 
 	conflicts, err := r.ensureConsumers(ctx, &cfg, ip)
+	if errors.Is(err, errDestroyStarted) {
+		return ctrl.Result{RequeueAfter: conflictRetry}, nil
+	}
 	if err != nil {
 		SetConfigCondition(&st, "ConsumersReady", metav1.ConditionFalse, "Error", cfg.Generation)
 		r.report(ctx, &cfg, &st, "ConsumersReady", err.Error())
@@ -237,6 +253,9 @@ func (r *ConfigReconciler) ensureInstance(ctx context.Context, cfg *smv1.Storage
 	err := r.live().Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: volume.FilestoreInstanceName}, cur)
 	if apierrors.IsNotFound(err) {
 		st.Volume.ActualCapacityGb = 0
+		if err := r.mayProvision(ctx); err != nil {
+			return nil, err
+		}
 		if err := r.Create(ctx, desired); err != nil {
 			return nil, fmt.Errorf("create FilestoreInstance: %w", err)
 		}
@@ -266,6 +285,10 @@ func (r *ConfigReconciler) ensureInstance(ctx context.Context, cfg *smv1.Storage
 		SetConfigCondition(st, "ResizeAccepted", metav1.ConditionTrue, "Steady", cfg.Generation)
 	}
 	if metaChanged || capacityChanged {
+		// It would also set the deletion policy back.
+		if err := r.mayProvision(ctx); err != nil {
+			return nil, err
+		}
 		if err := r.Update(ctx, cur); err != nil {
 			if capacityChanged {
 				return nil, fmt.Errorf("resize FilestoreInstance: %w", err)
@@ -297,6 +320,9 @@ func (r *ConfigReconciler) ensureConsumers(ctx context.Context, cfg *smv1.Storag
 			return conflicts, err
 		}
 		if apierrors.IsNotFound(err) {
+			if err := r.mayProvision(ctx); err != nil {
+				return conflicts, err
+			}
 			if err := r.Create(ctx, volume.PersistentVolumeClaim(c)); err != nil && !apierrors.IsAlreadyExists(err) {
 				return conflicts, fmt.Errorf("create claim %s/%s: %w", c.Namespace, c.ClaimName, err)
 			}
@@ -309,6 +335,9 @@ func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.Persistent
 	var pv corev1.PersistentVolume
 	err := r.live().Get(ctx, client.ObjectKey{Name: want.Name}, &pv)
 	if apierrors.IsNotFound(err) {
+		if err := r.mayProvision(ctx); err != nil {
+			return err
+		}
 		return r.Create(ctx, want)
 	}
 	if err != nil {
@@ -318,6 +347,9 @@ func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.Persistent
 		return fmt.Errorf("PersistentVolume %s exists and is not owned by the module", want.Name)
 	}
 	if pv.Spec.Capacity.Storage().Cmp(want.Spec.Capacity[corev1.ResourceStorage]) != 0 {
+		if err := r.mayProvision(ctx); err != nil {
+			return err
+		}
 		pv.Spec.Capacity = want.Spec.Capacity
 		return r.Update(ctx, &pv)
 	}
@@ -348,6 +380,9 @@ func (r *ConfigReconciler) reconcileCatalog(ctx context.Context, cfg *smv1.Stora
 	if cfg.Spec.AdoptExisting {
 		snap, err := catalog.Parse([]byte(cm.Data[catalog.KeyMetadata]), RootKey(cfg))
 		if err != nil {
+			return err
+		}
+		if err := r.mayProvision(ctx); err != nil {
 			return err
 		}
 		return Adopt(ctx, r.live(), r.Client, r.Namespace, snap)
@@ -382,6 +417,9 @@ func (r *ConfigReconciler) maybeVolumeInit(ctx context.Context, st *smv1.Storage
 		if r.now().Sub(at.Time) < wait {
 			return nil
 		}
+	}
+	if err := r.mayProvision(ctx); err != nil {
+		return err
 	}
 	id, err := r.Dispatcher.Dispatch(ctx, dispatch.Request{
 		Template:    dispatch.TemplateVolumeInit,
@@ -422,6 +460,8 @@ func (r *ConfigReconciler) writeStatus(ctx context.Context, cfg *smv1.StorageMir
 			return err
 		}
 		st.UnregisteredDirectories = u.dirs
+		// A destroy can have started since the reconcile has read the config.
+		AlignDestroyStatus(&cur, &st)
 		cur.Status = st
 		return r.Status().Update(ctx, &cur)
 	})

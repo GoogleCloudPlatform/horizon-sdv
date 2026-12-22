@@ -58,7 +58,9 @@ type Server struct {
 	Progress          *state.Store
 	MirrorEvents      chan event.GenericEvent
 	ConfigEvents      chan event.GenericEvent
-	Now               func() time.Time
+	// Destroyer does the steps of a volume destroy.
+	Destroyer VolumeDestroyer
+	Now       func() time.Time
 }
 
 func (s *Server) now() time.Time {

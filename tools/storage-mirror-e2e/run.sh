@@ -249,6 +249,16 @@ apiserver_cleanup() {
   exit "${rc}"
 }
 
+# start_manager runs the controller as a local process; scenarios.sh also restarts it.
+start_manager() {
+  KUBECONFIG="${KCFG}" MANAGER_NAMESPACE=horizon WORKFLOW_NAMESPACE=workflows JENKINS_NAMESPACE=jenkins POD_NAMESPACE=horizon \
+    GOOGLE_CLOUD_PROJECT=e2e-project EVENTS_WEBHOOK_URL=http://127.0.0.1:18999/events/workflow \
+    API_TLS_ADDR=127.0.0.1:18443 API_HTTP_ADDR=127.0.0.1:18080 \
+    TEST_NFS_SERVER=10.96.0.250 "${WORK_DIR}/bin/manager" >>"${WORK_DIR}/manager.log" 2>&1 &
+  MANAGER_PID=$!
+  APISERVER_PIDS+=("${MANAGER_PID}")
+}
+
 # apiserver_main: no container runtime. A throwaway kube-apiserver + etcd (envtest) with the module, Argo Workflows
 # (full schema) and Argo Events CRDs; the controller runs locally against it; Argo is simulated by the scenarios.
 apiserver_main() {
@@ -268,7 +278,7 @@ for d in yaml.safe_load_all(sys.stdin):
   (cd "${IMAGES}/storage-mirror-module-app" && go build -o "${WORK_DIR}/bin/manager" ./cmd/manager)
 
   KCFG="${WORK_DIR}/apiserver.kubeconfig"
-  rm -f "${KCFG}" "${WORK_DIR}/events.jsonl" "${WORK_DIR}/events.jsonl.down"
+  rm -f "${KCFG}" "${WORK_DIR}/events.jsonl" "${WORK_DIR}/events.jsonl.down" "${WORK_DIR}/manager.log"
   KUBEBUILDER_ASSETS="${assets}" "${WORK_DIR}/bin/apiserver" "${KCFG}" "${MODULE_CHART}/crds" "${argo_dir}" "${WORK_DIR}/crds/argo-events" \
     >"${WORK_DIR}/apiserver.log" 2>&1 &
   pids+=($!)
@@ -288,11 +298,7 @@ for d in yaml.safe_load_all(sys.stdin):
 
   python3 "${HERE}/fake-webhook.py" 18999 "${WORK_DIR}/events.jsonl" &
   APISERVER_PIDS+=($!)
-  KUBECONFIG="${KCFG}" MANAGER_NAMESPACE=horizon WORKFLOW_NAMESPACE=workflows JENKINS_NAMESPACE=jenkins POD_NAMESPACE=horizon \
-    GOOGLE_CLOUD_PROJECT=e2e-project EVENTS_WEBHOOK_URL=http://127.0.0.1:18999/events/workflow \
-    API_TLS_ADDR=127.0.0.1:18443 API_HTTP_ADDR=127.0.0.1:18080 \
-    TEST_NFS_SERVER=10.96.0.250 "${WORK_DIR}/bin/manager" >"${WORK_DIR}/manager.log" 2>&1 &
-  APISERVER_PIDS+=($!)
+  start_manager
   # The controller creates the API Secrets on start.
   TIMEOUT=60 POLL=1 wait_for k -n horizon-api get secret storage-mirror-module-api-tls || die "controller did not create its Secrets: $(tail -3 "${WORK_DIR}/manager.log")"
   k -n horizon get secret storage-mirror-module-api-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"${WORK_DIR}/ca.crt"

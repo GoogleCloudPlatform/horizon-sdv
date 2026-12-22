@@ -236,11 +236,29 @@ func hasRun(runs []Run, template string) bool {
 	return slices.ContainsFunc(runs, func(run Run) bool { return run.Template == template })
 }
 
+// volumeRefusal is VolumeRefusal for the config on the API server: the cache can miss a destroy that was just confirmed.
+func (r *MirrorReconciler) volumeRefusal(ctx context.Context) (string, error) {
+	var cfg smv1.StorageMirrorConfig
+	if err := r.live().Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: smv1.ConfigName}, &cfg); err != nil {
+		return "", err
+	}
+	return VolumeRefusal(&cfg), nil
+}
+
 func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageMirror, cfg *smv1.StorageMirrorConfig, runs []Run) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(m, smv1.Finalizer) {
 		return ctrl.Result{}, nil
 	}
-	if m.Spec.DeletionPolicy != smv1.DeletionPolicyDelete {
+	release := m.Spec.DeletionPolicy != smv1.DeletionPolicyDelete
+	if !release && VolumeDestroyed(cfg) {
+		// The data to purge is gone with the volume, and a delete run could not mount the claim.
+		var cur smv1.StorageMirrorConfig
+		if err := r.live().Get(ctx, client.ObjectKeyFromObject(cfg), &cur); err != nil {
+			return ctrl.Result{}, err
+		}
+		release = VolumeDestroyed(&cur)
+	}
+	if release {
 		// Also for deletes with kubectl or from Git, which do not pass the API.
 		if err := MarkUnregistered(ctx, r.live(), r.Client, r.Namespace, m.DirectoryOrName()); err != nil {
 			return ctrl.Result{}, err
@@ -272,6 +290,13 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 		// Wait for the delete run, or for the create or sync before it; the per-mirror mutex would hold the delete
 		// anyway.
 	default:
+		if why, err := r.volumeRefusal(ctx); err != nil {
+			return ctrl.Result{}, err
+		} else if why != "" {
+			// The destroy releases the mirror.
+			requeue = time.Minute
+			break
+		}
 		if wait := retryIn(&st, id, r.now()); wait > 0 {
 			requeue = wait
 			break

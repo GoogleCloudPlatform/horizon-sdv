@@ -310,6 +310,10 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 		writeK8sErr(w, err)
 		return
 	}
+	if why := controller.VolumeRefusal(cfg); why != "" {
+		writeErr(w, http.StatusConflict, why)
+		return
+	}
 	if m.Spec.Kind == smv1.KindGit && cfg.Spec.Consumers.Jenkins.Enabled && !cfg.Spec.Consumers.Jenkins.ReadOnly {
 		// Jenkins Sync All (before the type guard in sync_mirror.sh) treats every catalog entry as a repo mirror.
 		writeErr(w, http.StatusConflict, "git mirrors need consumers.jenkins.readOnly=true (Jenkins mirror jobs would write to the volume)")
@@ -448,6 +452,9 @@ func (s *Server) syncMirror(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.volumeRefused(w, r, "") {
+		return
+	}
 	res, code := s.requestSync(r, r.PathValue("name"), opts)
 	writeJSON(w, code, res)
 }
@@ -575,6 +582,10 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "purge deletes the mirror data; pass confirm=<mirror name>")
 			return
 		}
+		// A delete run could not mount the claim, and the mirror would wait for it.
+		if s.volumeRefused(w, r, "; delete the mirror without purge") {
+			return
+		}
 		policy = smv1.DeletionPolicyDelete
 	}
 	patch := client.MergeFrom(m.DeepCopy())
@@ -627,6 +638,9 @@ func (s *Server) importMirrors(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.All {
 		req.Mirrors = nil
+	}
+	if s.volumeRefused(w, r, "") {
+		return
 	}
 	snap, err := s.snapshot(r.Context())
 	if err != nil {

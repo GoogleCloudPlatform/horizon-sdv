@@ -108,10 +108,15 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		from = now.Add(-time.Minute)
 	}
 	var cfg smv1.StorageMirrorConfig
-	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: smv1.ConfigName}, &cfg); client.IgnoreNotFound(err) != nil {
+	if err := s.live().Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: smv1.ConfigName}, &cfg); client.IgnoreNotFound(err) != nil {
 		return err
 	} else if err != nil {
 		s.last = now
+		return nil
+	}
+	if VolumeRefusal(&cfg) != "" {
+		// Ticks from this time are not made up for on a new volume.
+		s.last, s.failed, s.failedAll = now, nil, time.Time{}
 		return nil
 	}
 	var list smv1.StorageMirrorList

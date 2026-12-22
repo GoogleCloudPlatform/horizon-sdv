@@ -120,10 +120,11 @@ func main() {
 		testNFS = &volume.TestNFS{Server: server, Path: env("TEST_NFS_PATH", "/")}
 		ctrl.Log.Info("TEST VOLUME DRIVER: plain NFS instead of Filestore", "server", server, "path", testNFS.Path)
 	}
-	if err := (&controller.ConfigReconciler{
+	configReconciler := &controller.ConfigReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Namespace: ns, WorkflowNamespace: wfNS, ProjectID: projectID,
 		Dispatcher: d, Events: configEvents, Recorder: mgr.GetEventRecorder("storage-mirror-module"), TestNFS: testNFS,
-	}).SetupWithManager(mgr); err != nil {
+	}
+	if err := configReconciler.SetupWithManager(mgr); err != nil {
 		fail("config controller", err)
 	}
 	if err := (&controller.MirrorReconciler{
@@ -139,6 +140,7 @@ func main() {
 	srv := &api.Server{
 		Client: mgr.GetClient(), Reader: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Namespace: ns, WorkflowNamespace: wfNS,
 		Tokens: tokens, Progress: progress, MirrorEvents: mirrorEvents, ConfigEvents: configEvents,
+		Destroyer: configReconciler,
 	}
 	health := &http.Server{Addr: env("API_HTTP_ADDR", ":8080"), Handler: api.HealthHandler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
