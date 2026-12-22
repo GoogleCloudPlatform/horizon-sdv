@@ -199,7 +199,7 @@ The capacity CEL rule is the same rule as `ValidateCapacity` (`CTL/internal/volu
 
 `spec.layout` (`CTL/api/v1alpha1/types.go:124-134`), whole object immutable (`self == oldSelf`): `rootSubdir` (default
 `horizon-mirrors`, pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`, so a single path component). The controller uses it as
-the catalog root key (`CTL/internal/controller/config_controller.go:448-455`); mirror-agent derives the same key as the
+the catalog root key (`CTL/internal/controller/config_controller.go:451-458`); mirror-agent derives the same key as the
 basename of the root directory (`AGT/internal/catalog/catalog.go:57-58`). The pod mount path is not a CRD field; it is
 the chart value `mirror.layout.mountPath` rendered into the WorkflowTemplates
 (`CH/templates/application-argo-workflows.yaml:48`). **Verified by test** `TestConfigCEL` (`a/b` rejected).
@@ -253,7 +253,7 @@ actualCapacityGb, usedBytes, availableBytes, usageReportedAt}`, `volumeInitReque
 
 Every condition is set with `SetConfigCondition` and holds the fixed public message of its reason (section 9.1), never an error
 text. Conditions set by the controller (`CTL/internal/controller/config_controller.go:133-293`,
-`CTL/internal/controller/config_controller.go:369-401`):
+`CTL/internal/controller/config_controller.go:372-404`):
 
 | Type | Status / Reason |
 |---|---|
@@ -752,10 +752,15 @@ binding; Kubernetes does not resize statically bound claims, so only the PV foll
 
 `ensureConsumers` (`CTL/internal/controller/config_controller.go:303-333`): an existing claim without the module label
 is reported as a conflict (`ConsumersReady=False/JenkinsClaimConflict`) and left untouched; an existing PV without the
-module label is an error; an existing PV gets its capacity updated (`CTL/internal/controller/config_controller.go:335-367`);
-claims are created only when missing. When the claim that a PV was bound to is gone, `ensurePV` clears the UID in its
-`claimRef`: Kubernetes would not bind the PV to the new claim otherwise. This happens when a destroy is broken off (section 9.1).
-**Verified by test** `TestModuleEnabledAgainDuringADestroy` (without a PV controller), `TestConsumersAndPV` (claim request fixed at 1Ti while the PV
+module label is an error; an existing PV gets its capacity updated (`CTL/internal/controller/config_controller.go:335-370`);
+claims are created only when missing. `ensurePV` clears the UID in the `claimRef` of a PV only when the `claimRef` has the namespace and name of
+the configured claim, and this claim does not exist or has another UID: Kubernetes would not bind the PV to a new claim of that name
+otherwise. This happens when a destroy is broken off (section 9.1). In every other case the `claimRef` stays as it is.
+
+*Claim name or namespace changed in Git* (`consumers.workflows`, `consumers.jenkins`): the old claim stays Bound and is not deleted; the new
+claim is created and stays Pending, because the PV is still reserved for the old one. `ConsumersReady` is `True/Bound` all the same: it does not
+look at the phase of the claims. After undoing the change everything is as before, except that the Pending claim is left over.
+**Verified by test** `TestRenamedClaimKeepsItsPV`, `TestPVOfAReplacedClaim`, `TestModuleEnabledAgainDuringADestroy` (all without a PV controller), `TestConsumersAndPV` (claim request fixed at 1Ti while the PV
 is 20Ti), `TestConfigReconcileCreatesInstanceThenClaims` (foreign Jenkins claim untouched); kind scenarios `Jenkins claim
 sdv-mirror-filestore-pvc is Bound`, `Jenkins PV is read-only`.
 
@@ -830,7 +835,7 @@ again. If the conflict remains, the answer is 409 with `Retry-After: 1`. The age
 **Verified by test** `TestStoreRetriesOnConflict`, `TestStoreDoesNotRestoreDeletedCatalog`, `TestCatalogConflictIsMarkedTransient`.
 
 While the ConfigMap does not exist, `VolumeInitialized=False/Pending` and `maybeVolumeInit`
-(`CTL/internal/controller/config_controller.go:403-446`) dispatches `storage-mirror-volume-init` with submitter
+(`CTL/internal/controller/config_controller.go:406-449`) dispatches `storage-mirror-volume-init` with submitter
 `storage-mirror-module` unless a volume-init run is active or the last request is younger than 2 minutes (no Workflow
 with its ID seen) or 15 minutes (Workflow seen) (`CTL/internal/controller/config_controller.go:53-59`). When the
 ConfigMap exists: `VolumeInitialized=True/CatalogReported`; `usage.json` sets `status.volume.usedBytes`,
@@ -1419,7 +1424,7 @@ When nothing of the volume is left (`VolumeRemains`), one write replaces the ann
   `TestAnnotationAloneDestroysNothing`). This guards against mistakes, not against intent: someone with write access to the StorageMirrorConfig who sets
   `allowDestroy` and forges both `volume-destroy-in-progress` and `volume-destroy-instance` is not stopped. The checks before the instance goes still apply.
 - *Way back: module disable and enable.* The config goes with its annotations. The enable sets `abandon` again and provisions what is missing, with the data
-  as it was, unless the FilestoreInstance was already being deleted: then the volume is new and empty. PVs whose claim is gone are made available again
+  as it was, unless the FilestoreInstance was already being deleted: then the volume is new and empty. A PV whose configured claim is gone is made available again
   (section 5.6). A claim that a pod still holds goes when the pod ends and is created again at a later reconcile (every 5 minutes). Mirrors that
   `ReleasingMirrors` has removed come back with an import.
 - *Switched-off Jenkins consumer.* Its claim is found through the PV. The chart then grants get and delete on `jenkins.claimName` (section 11.1). If the name was

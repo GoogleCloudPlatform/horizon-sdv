@@ -318,15 +318,7 @@ func TestModuleEnabledAgainDuringADestroy(t *testing.T) {
 	cfg.Annotations = map[string]string{"other": "kept"}
 	objs := provisioned(cfg, true)
 	setIP(objs[0].(*unstructured.Unstructured), instanceIP)
-	for _, o := range objs {
-		if pv, ok := o.(*corev1.PersistentVolume); ok {
-			pv.Spec.ClaimRef.UID, pv.Spec.ClaimRef.ResourceVersion = types.UID("old-"+pv.Name), "7"
-		}
-		if pvc, ok := o.(*corev1.PersistentVolumeClaim); ok {
-			pvc.UID = types.UID("old-" + pvc.Spec.VolumeName)
-		}
-	}
-	f := newDestroyFixture(t, append(objs, cfg)...)
+	f := newDestroyFixture(t, append(withUIDs(objs), cfg)...)
 	if err := StartDestroy(ctx, f.c, f.config(), "jane"); err != nil {
 		t.Fatal(err)
 	}
@@ -367,6 +359,89 @@ func TestModuleEnabledAgainDuringADestroy(t *testing.T) {
 	for _, o := range f.objects("PersistentVolume") {
 		if ref := o.(*corev1.PersistentVolume).Spec.ClaimRef; ref.UID != "" {
 			t.Errorf("%s cannot be bound: %+v", o.GetName(), ref)
+		}
+	}
+}
+
+// withUIDs binds every PV to its claim, as Kubernetes does.
+func withUIDs(objs []client.Object) []client.Object {
+	for _, o := range objs {
+		if pv, ok := o.(*corev1.PersistentVolume); ok {
+			pv.Spec.ClaimRef.UID, pv.Spec.ClaimRef.ResourceVersion = types.UID("uid-"+pv.Name), "7"
+		}
+		if pvc, ok := o.(*corev1.PersistentVolumeClaim); ok {
+			pvc.UID = types.UID("uid-" + pvc.Spec.VolumeName)
+		}
+	}
+	return objs
+}
+
+// TestRenamedClaimKeepsItsPV: a claim gets another name or namespace in Git and then the old one again. The old claim exists all
+// the time, so its PV must stay reserved for it: without the UID the claim would be Lost for good.
+func TestRenamedClaimKeepsItsPV(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rename func(c *smv1.ConsumersSpec)
+		added  int
+	}{
+		"workflows ro":        {func(c *smv1.ConsumersSpec) { c.Workflows.ROClaimName = "renamed" }, 1},
+		"workflows rw":        {func(c *smv1.ConsumersSpec) { c.Workflows.RWClaimName = "renamed" }, 1},
+		"workflows namespace": {func(c *smv1.ConsumersSpec) { c.Workflows.Namespace = "other" }, 2},
+		"jenkins":             {func(c *smv1.ConsumersSpec) { c.Jenkins.ClaimName = "renamed" }, 1},
+		"jenkins namespace":   {func(c *smv1.ConsumersSpec) { c.Jenkins.Namespace = "other" }, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := config()
+			objs := withUIDs(provisioned(cfg, false))
+			setIP(objs[0].(*unstructured.Unstructured), instanceIP)
+			f := newDestroyFixture(t, append(objs, cfg)...)
+			check := func(when string, claims int) {
+				t.Helper()
+				if got := f.step(time.Second); got.Status.Volume.Phase != "Ready" {
+					t.Fatalf("%s: %+v", when, got.Status)
+				}
+				for _, c := range volume.Consumers(config().Spec) {
+					var pv corev1.PersistentVolume
+					if err := f.c.Get(context.Background(), client.ObjectKey{Name: c.PVName}, &pv); err != nil {
+						t.Fatal(err)
+					}
+					want := types.UID("uid-" + c.PVName)
+					if ref := pv.Spec.ClaimRef; ref.Namespace != c.Namespace || ref.Name != c.ClaimName || ref.UID != want || ref.ResourceVersion != "7" {
+						t.Errorf("%s: %s is reserved for %+v", when, c.PVName, ref)
+					}
+					var pvc corev1.PersistentVolumeClaim
+					if err := f.c.Get(context.Background(), client.ObjectKey{Namespace: c.Namespace, Name: c.ClaimName}, &pvc); err != nil || pvc.UID != want || !pvc.DeletionTimestamp.IsZero() {
+						t.Errorf("%s: old claim %s: %v %v", when, c.ClaimName, pvc.ObjectMeta, err)
+					}
+				}
+				if n := len(f.objects("PersistentVolumeClaim")); n != claims {
+					t.Errorf("%s: %d claims, want %d", when, n, claims)
+				}
+			}
+			check("before", 3)
+			f.annotate(func(cfg *smv1.StorageMirrorConfig) { tc.rename(&cfg.Spec.Consumers) })
+			check("renamed", 3+tc.added)
+			check("renamed, next reconcile", 3+tc.added)
+			f.annotate(func(cfg *smv1.StorageMirrorConfig) { cfg.Spec.Consumers = config().Spec.Consumers })
+			check("undone", 3+tc.added)
+		})
+	}
+}
+
+// TestPVOfAReplacedClaim: the claim has the configured name, but it is not the one that the PV was bound to.
+func TestPVOfAReplacedClaim(t *testing.T) {
+	cfg := config()
+	objs := withUIDs(provisioned(cfg, false))
+	setIP(objs[0].(*unstructured.Unstructured), instanceIP)
+	for _, o := range objs {
+		if pvc, ok := o.(*corev1.PersistentVolumeClaim); ok {
+			pvc.UID += "-new"
+		}
+	}
+	f := newDestroyFixture(t, append(objs, cfg)...)
+	f.step(time.Second)
+	for _, o := range f.objects("PersistentVolume") {
+		if ref := o.(*corev1.PersistentVolume).Spec.ClaimRef; ref.UID != "" || ref.ResourceVersion != "" {
+			t.Errorf("%s is reserved for %+v", o.GetName(), ref)
 		}
 	}
 }

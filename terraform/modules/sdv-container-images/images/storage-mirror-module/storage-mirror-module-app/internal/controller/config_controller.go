@@ -332,7 +332,7 @@ func (r *ConfigReconciler) ensureConsumers(ctx context.Context, cfg *smv1.Storag
 	return conflicts, nil
 }
 
-// ensurePV creates or updates a PV. claim is the UID of its claim, "" when there is none.
+// ensurePV creates or updates a PV. claim is the UID of the configured claim, "" when that does not exist.
 func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.PersistentVolume, claim types.UID) error {
 	var pv corev1.PersistentVolume
 	err := r.live().Get(ctx, client.ObjectKey{Name: want.Name}, &pv)
@@ -353,8 +353,11 @@ func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.Persistent
 		pv.Spec.Capacity, changed = want.Spec.Capacity, true
 	}
 	// After a destroy that was broken off (module disabled and enabled) the PV can be reserved for a deleted claim. Kubernetes
-	// binds it to no other claim, also not to one of the same name, until the UID is gone.
-	if ref := pv.Spec.ClaimRef; ref != nil && ref.UID != "" && ref.UID != claim && pv.DeletionTimestamp.IsZero() {
+	// binds it to no other claim, also not to one of the same name, until the UID is gone. A PV that is reserved for a claim of
+	// another name stays as it is: the name was changed in the config, and the old claim can still be bound.
+	ref := pv.Spec.ClaimRef
+	configured := ref != nil && ref.Namespace == want.Spec.ClaimRef.Namespace && ref.Name == want.Spec.ClaimRef.Name
+	if configured && ref.UID != "" && ref.UID != claim && pv.DeletionTimestamp.IsZero() {
 		ref.UID, ref.ResourceVersion, changed = "", "", true
 	}
 	if !changed {
