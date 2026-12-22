@@ -17,14 +17,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /**
  * Runs `task` at once and then `intervalMs` after each run has ended, only while the browser tab is visible. It runs again
  * when the user returns to the tab. Runs never overlap, and the signal is aborted on unmount: the task must not change
- * state after that. Keep `task` stable (useCallback); a new one starts the polling again.
+ * state after that. Keep `task` stable (useCallback); a new one starts the polling again. The same holds for `intervalMs`
+ * when it is a function; it is asked after each run, so the interval can follow what the run has loaded.
  *
  * `refresh` runs the task now, also in a hidden tab. During a run it asks for one more run after it, so the result is never
  * older than the call. The promise ends with that run. `refreshing` covers only these calls, not the polling.
  */
 export function useVisiblePolling(
   task: (signal: AbortSignal) => Promise<void>,
-  intervalMs: number
+  intervalMs: number | (() => number)
 ): { refresh: () => Promise<void>; refreshing: boolean } {
   const [refreshing, setRefreshing] = useState(false);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
@@ -45,7 +46,8 @@ export function useVisiblePolling(
       } finally {
         current = null;
         if (!signal.aborted && document.visibilityState === 'visible') {
-          timer = window.setTimeout(() => void run(), intervalMs);
+          const wait = typeof intervalMs === 'function' ? intervalMs() : intervalMs;
+          timer = window.setTimeout(() => void run(), wait);
         }
       }
     };

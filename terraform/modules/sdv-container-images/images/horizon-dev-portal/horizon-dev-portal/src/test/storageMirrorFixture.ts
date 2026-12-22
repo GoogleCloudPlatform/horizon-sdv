@@ -12,7 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import type { Mirror, MirrorList, MirrorVolume } from '../features/storageMirror/api';
+import type {
+  Mirror,
+  MirrorCondition,
+  MirrorList,
+  MirrorVolume,
+} from '../features/storageMirror/api';
 
 const GIB = 1024 ** 3;
 
@@ -72,4 +77,37 @@ export function mirrorVolume(overrides: Partial<MirrorVolume> = {}): MirrorVolum
     conditions: null,
     ...overrides,
   };
+}
+
+/** A condition with a message that names type and reason, so that a test can see where a text comes from. */
+export function volumeCondition(type: string, status: string, reason: string): MirrorCondition {
+  return { type, status, reason, message: `Message of ${type} ${reason}.` };
+}
+
+/** A volume whose destroy is at `step`; `failed` is the reason of VolumeDestroyFailed. */
+export function destroyingVolume(
+  step: string,
+  failed?: string,
+  overrides: Partial<MirrorVolume> = {}
+): MirrorVolume {
+  return mirrorVolume({
+    allowDestroy: true,
+    status: { phase: 'Destroying' },
+    conditions: [
+      volumeCondition('VolumeReady', 'False', 'Destroying'),
+      volumeCondition('VolumeDestroying', 'True', step),
+      ...(failed ? [volumeCondition('VolumeDestroyFailed', 'True', failed)] : []),
+    ],
+    ...overrides,
+  });
+}
+
+export function destroyedVolume(overrides: Partial<MirrorVolume> = {}): MirrorVolume {
+  return mirrorVolume({
+    allowDestroy: true,
+    actualCapacityGb: null,
+    status: { phase: 'Destroyed' },
+    conditions: [volumeCondition('VolumeReady', 'False', 'Destroyed')],
+    ...overrides,
+  });
 }

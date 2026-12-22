@@ -33,7 +33,7 @@ import {
   Typography,
 } from '@mui/material';
 import { formatLocaleDateTime, runningPhaseChipColor } from '../../pages/modulePageLogic';
-import type { Mirror, MirrorVolume } from './api';
+import type { Mirror } from './api';
 import {
   FILTER_ALL,
   filterMirrors,
@@ -44,9 +44,9 @@ import {
   MIRROR_PHASES,
   mirrorPhaseColor,
   scheduleLabel,
-  volumeSummary,
 } from './mirrorsLogic';
-import { useMirrorsData, type Loaded } from './useMirrorsData';
+import { useMirrorsData } from './useMirrorsData';
+import { VolumePanel } from './VolumePanel';
 
 /** Mirrors tab of the storage-mirror module page. */
 export function MirrorsTab() {
@@ -66,7 +66,7 @@ export function MirrorsTab() {
 
   return (
     <Stack spacing={2}>
-      <VolumeSummary volume={volume} />
+      <VolumePanel volume={volume} mirrors={mirrors} />
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
         <FilterSelect
           label="Kind"
@@ -119,24 +119,6 @@ export function MirrorsTab() {
         </Box>
       ) : null}
     </Stack>
-  );
-}
-
-function VolumeSummary({ volume: { data, error } }: { volume: Loaded<MirrorVolume> }) {
-  return (
-    <>
-      {data || !error ? (
-        <Typography variant="body2" color="text.secondary">
-          Volume: {data ? volumeSummary(data) : 'loading…'}
-        </Typography>
-      ) : null}
-      {error && (
-        <Alert severity="warning">
-          Could not load the volume usage: {error}
-          {data ? ' The last loaded values are shown.' : ''}
-        </Alert>
-      )}
-    </>
   );
 }
 

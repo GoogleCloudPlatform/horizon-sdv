@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import type { Mirror, MirrorVolume } from './api';
+import type { Mirror } from './api';
 
 /** Filter value that keeps every mirror. */
 export const FILTER_ALL = 'all';
@@ -22,8 +22,6 @@ export const MIRROR_KINDS = ['repo', 'git'];
 export const MIRROR_PHASES = ['Pending', 'Initializing', 'Syncing', 'Ready', 'Error', 'Deleting'];
 
 const DELETE_TEMPLATE = 'storage-mirror-delete';
-
-const BYTES_PER_GIB = 1024 ** 3;
 
 /** Unknown kinds are shown as they are. */
 export function kindLabel(kind: string | undefined): string {
@@ -111,26 +109,4 @@ export function filterMirrors(mirrors: Mirror[], kind: string, phase: string): M
       (kind === FILTER_ALL || m.kind === kind) &&
       (phase === FILTER_ALL || m.status?.phase === phase)
   );
-}
-
-function formatGiB(gib: number): string {
-  return `${gib.toLocaleString(undefined, { maximumFractionDigits: 1 })} GiB`;
-}
-
-/** Used and total size. Each value can be missing on its own; a phase other than Ready is named. */
-export function volumeSummary(volume: MirrorVolume): string {
-  const { phase, usedBytes, usageReportedAt } = volume.status;
-  if (phase === 'Destroyed') {
-    return 'destroyed';
-  }
-  const used =
-    usedBytes !== undefined || usageReportedAt
-      ? `${formatGiB((usedBytes ?? 0) / BYTES_PER_GIB)} used`
-      : 'usage not reported yet';
-  const total =
-    typeof volume.actualCapacityGb === 'number'
-      ? `${formatGiB(volume.actualCapacityGb)} total`
-      : 'total size not known yet';
-  const state = phase && phase !== 'Ready' ? ` (${phase})` : '';
-  return `${used} / ${total}${state}`;
 }

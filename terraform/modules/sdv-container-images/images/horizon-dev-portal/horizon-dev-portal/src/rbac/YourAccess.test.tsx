@@ -63,11 +63,12 @@ describe('YourAccessButton', () => {
     await user.click(screen.getByRole('button', { name: /Your role is Developer/ }));
 
     expect(screen.getByText('PLATFORM')).toBeInTheDocument();
+    expect(screen.getByText('MIRRORS')).toBeInTheDocument();
     expect(screen.getByText('WORKFLOWS')).toBeInTheDocument();
     expect(screen.getByText('Delete workflow record (history, logs)')).toBeInTheDocument();
-    // 9 capabilities x 3 roles: viewer 1, developer 4, admin 9 allowed.
-    expect(screen.getAllByLabelText('allowed')).toHaveLength(14);
-    expect(screen.getAllByLabelText('denied')).toHaveLength(13);
+    // 10 capabilities x 3 roles: viewer 1, developer 4, admin 10 allowed.
+    expect(screen.getAllByLabelText('allowed')).toHaveLength(15);
+    expect(screen.getAllByLabelText('denied')).toHaveLength(15);
     expect(screen.getByText(/Your role is Developer\. Each role includes/)).toBeInTheDocument();
   });
 

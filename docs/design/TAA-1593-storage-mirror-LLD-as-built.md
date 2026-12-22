@@ -2121,9 +2121,10 @@ Established by searching the diff for the corresponding code:
 - The sync image keeps `git config --system safe.directory '*'` (`AGT/Dockerfile:42-48`): Debian 12 ships git 2.39.5,
   which matches `safe.directory` only exactly or with `*` (prefix patterns such as `<root>/*` need git 2.46), so the
   mirror root alone would not cover the repositories under it.
-- The Developer Portal mirror UI is read-only: the Mirrors tab lists the mirrors and the volume usage. It is hidden until the
+- The Mirrors tab of the Developer Portal lists the mirrors and shows the volume, and can destroy and recreate the volume
+  (`mirrors.admin`, typed instance name; `force` only after a `RunsActive` refusal). It cannot change mirrors. It is hidden until the
   rollout flag is on: `storageMirrorUi` in Module Manager (`GET`/`PUT /settings/storage-mirror-ui`, default `false`), read
-  in the portal with `useStorageMirrorUi()`. Changes need the REST API or the CLI.
+  in the portal with `useStorageMirrorUi()`. Changes of mirrors need the REST API or the CLI.
 
 ## 18. Acceptance criteria
 

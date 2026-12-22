@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 import { apiHorizon } from '../../utils/api';
-import { responseErrorText } from '../../utils/forbidden';
+import { forbiddenMessage, parseForbidden } from '../../utils/forbidden';
 
 // Client for /v1/storage-mirror/* of Horizon API. The types hold the fields the portal reads; the full shapes are
 // MirrorView (storage-mirror-module-app internal/api/mirrors.go) and api/v1alpha1/types.go. Go leaves out empty
@@ -123,27 +123,61 @@ function parseJson(text: string): unknown {
 }
 
 /**
- * Message of a failed call: the detail of the module, the plain text of Horizon API or the sentence of a 403. The HTTP
- * status when the body has no message for a user, for example an HTML page of the gateway.
+ * An answer of the mirror API with an error status. A call that got no answer (network, time limit) or an unreadable one
+ * throws another Error, so what it did is not known.
  */
-export async function mirrorErrorText(resp: Response): Promise<string> {
-  const text = (await responseErrorText(resp, 'HTTP')).trim();
-  const body = parseJson(text);
-  if (isObject(body)) {
-    const message = [body.detail, body.error].find((v) => typeof v === 'string' && v.trim() !== '');
-    return typeof message === 'string' ? message : `HTTP ${resp.status}`;
+export class MirrorApiError extends Error {
+  readonly status: number;
+  /** The JSON object of the body, for example `reason` and `runs` of a 409. Empty for any other body. */
+  readonly details: Record<string, unknown>;
+
+  constructor(message: string, status: number, details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = 'MirrorApiError';
+    this.status = status;
+    this.details = details;
   }
-  return text === '' || body !== undefined || text.startsWith('<') ? `HTTP ${resp.status}` : text;
+
+  /** Machine-readable cause that the module sends with some refusals, for example RunsActive. */
+  get reason(): string | undefined {
+    return typeof this.details.reason === 'string' ? this.details.reason : undefined;
+  }
 }
 
-/** Calls the mirror API and returns the parsed body. Throws an Error whose message can be shown. */
+/**
+ * Error for a failed call. The message is the detail of the module, the plain text of Horizon API or the sentence of a 403,
+ * and the HTTP status when the body has no message for a user, for example an HTML page of the gateway.
+ */
+async function mirrorApiError(resp: Response): Promise<MirrorApiError> {
+  const { status } = resp;
+  const text = (await resp.text()).trim();
+  const body = parseJson(text);
+  if (isObject(body)) {
+    const forbidden = status === 403 ? parseForbidden(text) : null;
+    const message = forbidden
+      ? forbiddenMessage(forbidden)
+      : [body.detail, body.error].find((v) => typeof v === 'string' && v.trim() !== '');
+    return new MirrorApiError(
+      typeof message === 'string' ? message : `HTTP ${status}`,
+      status,
+      body
+    );
+  }
+  const readable = text !== '' && body === undefined && !text.startsWith('<');
+  return new MirrorApiError(readable ? text : `HTTP ${status}`, status);
+}
+
+/**
+ * Calls the mirror API and returns the parsed body. Throws an Error whose message can be shown: a MirrorApiError when the
+ * API answered with an error status.
+ */
 async function mirrorRequest(path: string, init: RequestInit = {}): Promise<unknown> {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     const r = await apiHorizon(`${BASE_PATH}${path}`, { ...init, signal });
     if (!r.ok) {
-      throw new Error(await mirrorErrorText(r));
+      throw await mirrorApiError(r);
     }
     return parseJson(await r.text());
   } catch (e: unknown) {
@@ -172,4 +206,45 @@ export async function getMirrorVolume(signal?: AbortSignal): Promise<MirrorVolum
     throw new Error(UNEXPECTED_ANSWER);
   }
   return body as unknown as MirrorVolume;
+}
+
+/** A run, or a request for one, that keeps a destroy from starting. */
+export interface ActiveRun {
+  mirror?: string;
+  /** Workflow name; missing while the run is only requested. */
+  runId?: string;
+  requestId?: string;
+}
+
+/**
+ * The runs of a 409 with the reason RunsActive, the only refusal that `force` overrides. Null for every other error, so
+ * that nothing else can lead to a forced destroy.
+ */
+export function activeRunsOf(error: unknown): ActiveRun[] | null {
+  if (!(error instanceof MirrorApiError) || error.status !== 409 || error.reason !== 'RunsActive') {
+    return null;
+  }
+  const { runs } = error.details;
+  return Array.isArray(runs) ? (runs.filter(isObject) as ActiveRun[]) : [];
+}
+
+/** Sends a change of the volume. An answer that is not one of the module, for example an HTML page, is an error. */
+async function changeVolume(method: string, path: string, query: Record<string, string>) {
+  const body = await mirrorRequest(`${path}?${new URLSearchParams(query)}`, { method });
+  if (!isObject(body) || typeof body.status !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+}
+
+/**
+ * DELETE /v1/storage-mirror/volume: starts the destroy, which the module then finishes by itself. `instance` is the name the
+ * user has confirmed; the module refuses it when it is not the configured one. `force` stops active runs.
+ */
+export async function destroyMirrorVolume(instance: string, force: boolean): Promise<void> {
+  await changeVolume('DELETE', '/volume', { confirm: instance, ...(force && { force: 'true' }) });
+}
+
+/** POST /v1/storage-mirror/volume/recreate: creates a new, empty volume after a destroy. */
+export async function recreateMirrorVolume(instance: string): Promise<void> {
+  await changeVolume('POST', '/volume/recreate', { confirm: instance });
 }

@@ -12,11 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { getMirrorVolume, listMirrors, type MirrorList, type MirrorVolume } from './api';
 import { useVisiblePolling } from './useVisiblePolling';
+import { destroyMovesOn } from './volumeLogic';
 
 const MIRRORS_POLL_MS = 15_000;
+
+/** The interval in which the module looks again at a destroy that waits. One call is a few reads of single objects. */
+const DESTROY_POLL_MS = 5_000;
+
+const mirrorsInterval = () => MIRRORS_POLL_MS;
+
+const volumeInterval = (volume: MirrorVolume | null) =>
+  volume && destroyMovesOn(volume) ? DESTROY_POLL_MS : MIRRORS_POLL_MS;
 
 /** Last loaded data and the error of the last call. After a failed refresh both are set. */
 export interface Loaded<T> {
@@ -30,15 +39,20 @@ export interface Polled<T> extends Loaded<T> {
   refreshing: boolean;
 }
 
-/** Loads and polls one kind of data. `request` must be stable. */
-function usePolled<T>(request: (signal: AbortSignal) => Promise<T>): Polled<T> {
+/** Loads and polls one kind of data. `request` and `interval`, which gets the last loaded data, must be stable. */
+function usePolled<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  interval: (data: T | null) => number
+): Polled<T> {
   const [loaded, setLoaded] = useState<Loaded<T>>({ data: null, error: null });
+  const latest = useRef<T | null>(null);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
       try {
         const data = await request(signal);
         if (!signal.aborted) {
+          latest.current = data;
           setLoaded({ data, error: null });
         }
       } catch (e: unknown) {
@@ -51,16 +65,21 @@ function usePolled<T>(request: (signal: AbortSignal) => Promise<T>): Polled<T> {
     [request]
   );
 
-  return { ...loaded, ...useVisiblePolling(load, MIRRORS_POLL_MS) };
+  const nextInterval = useCallback(() => interval(latest.current), [interval]);
+
+  return { ...loaded, ...useVisiblePolling(load, nextInterval) };
 }
 
 /**
  * Mirrors and volume for the Mirrors tab. Each is polled on its own every 15 s while the browser tab is visible, so a
- * failed or slow call does not hold back the other one.
+ * failed or slow call does not hold back the other one. The volume is polled every 5 s while a destroy moves on.
  */
 export function useMirrorsData(): {
   mirrors: Polled<MirrorList>;
   volume: Polled<MirrorVolume>;
 } {
-  return { mirrors: usePolled(listMirrors), volume: usePolled(getMirrorVolume) };
+  return {
+    mirrors: usePolled(listMirrors, mirrorsInterval),
+    volume: usePolled(getMirrorVolume, volumeInterval),
+  };
 }

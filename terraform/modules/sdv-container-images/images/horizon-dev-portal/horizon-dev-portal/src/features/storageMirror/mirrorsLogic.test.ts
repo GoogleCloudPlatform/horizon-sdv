@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 import { describe, expect, it } from 'vitest';
-import { managedMirror, mirrorVolume, unmanagedMirror } from '../../test/storageMirrorFixture';
+import { managedMirror, unmanagedMirror } from '../../test/storageMirrorFixture';
 import {
   FILTER_ALL,
   filterMirrors,
@@ -22,10 +22,7 @@ import {
   lastSync,
   mirrorPhaseColor,
   scheduleLabel,
-  volumeSummary,
 } from './mirrorsLogic';
-
-const GIB = 1024 ** 3;
 
 describe('labels', () => {
   it('shows unknown kinds and phases as they are', () => {
@@ -112,39 +109,5 @@ describe('filters', () => {
     expect(names('repo', FILTER_ALL)).toEqual(['a', 'c', 'd']);
     expect(names(FILTER_ALL, 'Ready')).toEqual(['a', 'b']);
     expect(names('repo', 'Ready')).toEqual(['a']);
-  });
-});
-
-describe('volumeSummary', () => {
-  it('shows used and total size', () => {
-    expect(volumeSummary(mirrorVolume())).toBe(
-      `512 GiB used / ${(2048).toLocaleString()} GiB total`
-    );
-  });
-
-  it('handles values that are missing on their own', () => {
-    const total = `${(2048).toLocaleString()} GiB total`;
-    expect(volumeSummary(mirrorVolume({ status: { phase: 'Ready' } }))).toBe(
-      `usage not reported yet / ${total}`
-    );
-    // The API leaves out usedBytes when it is 0.
-    expect(
-      volumeSummary(
-        mirrorVolume({ status: { phase: 'Ready', usageReportedAt: '2026-12-20T03:00:00Z' } })
-      )
-    ).toBe(`0 GiB used / ${total}`);
-    expect(
-      volumeSummary(mirrorVolume({ actualCapacityGb: null, status: { usedBytes: 1.5 * GIB } }))
-    ).toBe(`${(1.5).toLocaleString()} GiB used / total size not known yet`);
-  });
-
-  it('names a volume that is not ready', () => {
-    const at = (phase: string) =>
-      volumeSummary(mirrorVolume({ actualCapacityGb: null, status: { phase } }));
-    expect(at('Provisioning')).toBe(
-      'usage not reported yet / total size not known yet (Provisioning)'
-    );
-    expect(at('Moving')).toContain('(Moving)');
-    expect(at('Destroyed')).toBe('destroyed');
   });
 });

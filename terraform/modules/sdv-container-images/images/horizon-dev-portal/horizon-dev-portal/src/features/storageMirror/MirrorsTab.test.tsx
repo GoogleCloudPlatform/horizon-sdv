@@ -69,6 +69,9 @@ describe('MirrorsTab', () => {
     within(row(name))
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
+  const volumeFact = (label: string) =>
+    within(screen.getByRole('region', { name: 'Volume' })).getByText(label).nextSibling
+      ?.textContent;
   const choose = (filter: string, option: string) => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: filter }));
     fireEvent.click(screen.getByRole('option', { name: option }));
@@ -109,7 +112,7 @@ describe('MirrorsTab', () => {
         'Inherited',
         'No',
       ]);
-      expect(screen.getByText(/^Volume: 512 GiB used \//)).toBeInTheDocument();
+      expect(volumeFact('Used')).toBe('512 GiB');
     });
 
     it('shows mirrors in unusual states', async () => {
@@ -194,7 +197,7 @@ describe('MirrorsTab', () => {
       );
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       expect(screen.queryByText('There are no mirrors yet.')).not.toBeInTheDocument();
-      expect(screen.getByText(/^Volume: 512 GiB used/)).toBeInTheDocument();
+      expect(volumeFact('Used')).toBe('512 GiB');
     });
 
     it('shows the list when the volume call fails', async () => {
@@ -202,7 +205,7 @@ describe('MirrorsTab', () => {
       await renderTab();
       expect(screen.getByText('aosp')).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(
-        /^Could not load the volume usage: storage-mirror module error$/
+        /^Could not load the volume: storage-mirror module error$/
       );
     });
 
@@ -211,10 +214,10 @@ describe('MirrorsTab', () => {
       answers[VOLUME] = slow.answer;
       await renderTab();
       expect(screen.getByText('aosp')).toBeInTheDocument();
-      expect(screen.getByText('Volume: loading…')).toBeInTheDocument();
+      expect(screen.getByText('Loading the volume…')).toBeInTheDocument();
       slow.send();
       await advance(0);
-      expect(screen.getByText(/^Volume: 512 GiB used/)).toBeInTheDocument();
+      expect(volumeFact('Used')).toBe('512 GiB');
     });
 
     it('keeps the last data after a failed refresh and recovers', async () => {
@@ -224,7 +227,7 @@ describe('MirrorsTab', () => {
       answers[VOLUME] = json({ detail: 'try later' }, 409);
       await advance(POLL_MS);
       expect(screen.getByText('aosp')).toBeInTheDocument();
-      expect(screen.getByText(/^Volume: 512 GiB used/)).toBeInTheDocument();
+      expect(volumeFact('Used')).toBe('512 GiB');
       expect(
         screen.getByText(
           'Could not load the mirrors: try later The table shows the last loaded data.'
