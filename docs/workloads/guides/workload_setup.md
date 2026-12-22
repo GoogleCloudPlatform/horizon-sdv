@@ -311,7 +311,7 @@ git push -o skip-validation horizon horizon/android-17.0.0_r1
   - Copy the `Clone with commit-msg hook`
   - Paste the copied command to clone the repo, e.g.:
     <pre>
-    git clone "https://example.horizon-sdv.com/gerrit/android/platform/manifest" && (cd "manifest" && mkdir -p `git rev-parse --git-dir`/hooks/ && curl -Lo `git rev-parse --git-dir`/hooks/commit-msg https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x `git rev-parse --git- dir`/hooks/commit-msg)
+    git clone "https://example.horizon-sdv.com/gerrit/android/platform/manifest" && (cd "manifest" && mkdir -p `git rev-parse --git-dir`/hooks/ && curl -Lo `git rev-parse --git-dir`/hooks/commit-msg https://example.horizon-sdv.com/gerrit/tools/hooks/commit-msg && chmod +x `git rev-parse --git-dir`/hooks/commit-msg)
     </pre>
   <hr width="25%">
 
@@ -510,7 +510,7 @@ Perform the following actions for each branch that is required for building:
   - Repeat job N times (max 20 due to kubernetes cap):
     - N is the number of persistent volumes you want warmed - set it to max allowed number of parallel builds plus 25%
     - Repeat the jobs immediately to ensure they run in parallel; the _Replay_ option can be used to do this (select from a previous run's options list)
-    - In order to reduce lab build times, this will create N x 2TB pd-balanced persistent volumes pre-warmed with the required builds
+    - In order to reduce lab build times, this will create N x 1000Gi pd-balanced persistent volumes pre-warmed with the required builds
 
 <hr width="50%"></details>
 

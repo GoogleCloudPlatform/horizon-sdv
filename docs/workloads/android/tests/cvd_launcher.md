@@ -33,7 +33,7 @@ This pipeline is run on GCE Cuttlefish VM instances from the instance templates 
 
 The pipeline first runs CVD on the Cuttlefish VM Instance to instantiate the specified number of virtual devices and then connects to MTK Connect so that users can test their builds (UI and adb). Devices are kept alive for the user-specified amount of time.
 
-When **Gemini AI Review** is enabled and the build **fails**, the **Diagnostics** stage can run **AI Review** (`preset: 'cvd'`) over archived **Cuttlefish/CVD logs** to surface **boot, launch, and runtime** issues—for example when devices **do not boot** or **never stabilize**—using guest **`kernel.log`**, **`launcher.log`**, and related artifacts (see [Gemini prompts and AI Review](#gemini-prompts-and-ai-review)).
+When **Gemini AI Review** is enabled and the build **fails**, the **Diagnostics & Teardown** stage can run **AI Review** (`preset: 'cvd'`) over archived **Cuttlefish/CVD logs** to surface **boot, launch, and runtime** issues—for example when devices **do not boot** or **never stabilize**—using guest **`kernel.log`**, **`launcher.log`**, and related artifacts (see [Gemini prompts and AI Review](#gemini-prompts-and-ai-review)).
 
 ### Jenkins pipeline and shared library <a name="jenkins-pipeline-and-shared-library"></a>
 
@@ -174,7 +174,7 @@ AAOS SDV. For an AAOS SDV image, set `CVD_COMMAND_LINE` to one of the two option
 
 ### `ENABLE_GEMINI_AI_ASSISTANT` <a name="enable_gemini_ai_assistant"></a>
 
-Enable Gemini **AI Review** in the shared `cvd-pipeline-shared-library` **Diagnostics** stage (`cvdPipeline`, same family as [CTS Execution](cts_execution.md)). The **AI Review** sub-stage runs only when **`ENABLE_GEMINI_AI_ASSISTANT`** is **`true`**, the overall pipeline result is **`FAILURE`**, and **`MTK_CONNECT_STAGE_FAILED`** is not **`true`** (see `cvdPipeline.groovy`). This job does **not** use **`requireCtsNotListOnly`** (that gate applies only to CTS Execution).
+Enable Gemini **AI Review** in the shared `cvd-pipeline-shared-library` **Diagnostics & Teardown** stage (`cvdPipeline`, same family as [CTS Execution](cts_execution.md)). The **AI Review** sub-stage runs only when **`ENABLE_GEMINI_AI_ASSISTANT`** is **`true`**, the overall pipeline result is **`FAILURE`**, and **`MTK_CONNECT_STAGE_FAILED`** is not **`true`** (see `cvdPipeline.groovy`). This job does **not** use **`requireCtsNotListOnly`** (that gate applies only to CTS Execution).
 
 The **`Jenkinsfile`** sets **`aiReview`** with **`preset: 'cvd'`**: artifact collection uses the shared Cuttlefish patterns (`**/wifi*.log`, `**/cvd*.log`, `**/cts*.txt`, `**/cuttlefish*.zip`) and **does not** add the CTS Execution extras (`**/*.zip`, `**/invocation_summary.txt`, `**/test_result*.html`).
 
@@ -182,7 +182,7 @@ The **`Jenkinsfile`** sets **`aiReview`** with **`preset: 'cvd'`**: artifact col
 
 Optional. Default **`false`**.
 
-When **`true`**, the shared pipeline’s **Diagnostics → AI Review** stage is allowed to run even when the overall pipeline result is **`SUCCESS`**. This is useful to analyze CVD logs for hidden / underlying issues without forcing a failing build.
+When **`true`**, the shared pipeline’s **Diagnostics & Teardown → AI Review** stage is allowed to run even when the overall pipeline result is **`SUCCESS`**. This is useful to analyze CVD logs for hidden / underlying issues without forcing a failing build.
 
 The sequenced prompts and **`triage-cvd` / `rca-cvd` / `fix-cvd`** skills recognise both outcomes via a **Phase 0 — CVD boot preflight**. Triage emits a **`## CVD boot preflight`** header with **`CVD_STATUS`** (`BOOT_OK` / `BOOT_FAILED` / `BOOT_UNKNOWN`) derived from `"status": "Running"` in host CVD JSON logs and **`VIRTUAL_DEVICE_BOOT_COMPLETED`** per guest. On **`BOOT_OK`**, bootconfig warnings are **informational** and runtime/logcat findings are **primary**; if no actionable issue is found, Step 1 emits a single **`[CVD_HEALTHY]`** row, Step 2 confirms no root cause, and Step 3 writes a single observations note (or returns `FIX_UNKNOWN`). On **`BOOT_FAILED`** / **`BOOT_UNKNOWN`**, the existing boot-first priority is preserved.
 
@@ -226,7 +226,7 @@ Cuttlefish/CVD line-number grep guidance (example failure buckets, log paths, an
 
 **CVD logs and devices that do not boot:** This job does **not** run Tradefed. When Gemini is enabled and the build **fails**, AI Review analyzes the copied Cuttlefish/CVD material to explain **launch and runtime** problems—especially **guest `kernel.log`** (bootconfig, panics, early boot), **`launcher.log`** (crosvm / assemble), workspace **`cvd*.log`**, Wi‑Fi logs, and **`cuttlefish_logs*.zip`**—not Compatibility Test assertions. That is the right diagnostic path when virtual devices **fail to boot**, **fail to stabilize**, or **never become usable** before any CTS run would matter. For failures that also require **which CTS tests failed** and Tradefed HTML/XML, use [CTS Execution](cts_execution.md) (`preset: 'cts'`).
 
-For AI Review, the shared library copies artifacts using the **CVD** filter: `**/wifi*.log`, `**/cvd*.log`, `**/cts*.txt`, `**/cuttlefish*.zip`. Cuttlefish zips are unpacked under `test-results/cvd` before review. The job definition grants **Copy Artifact** permission on itself so the Diagnostics stage can copy from the same build.
+For AI Review, the shared library copies artifacts using the **CVD** filter: `**/wifi*.log`, `**/cvd*.log`, `**/cts*.txt`, `**/cuttlefish*.zip`. Cuttlefish zips are unpacked under `test-results/cvd` before review. The job definition grants **Copy Artifact** permission on itself so the Diagnostics & Teardown stage can copy from the same build.
 
 ## Example Usage <a name="examples"></a>
 

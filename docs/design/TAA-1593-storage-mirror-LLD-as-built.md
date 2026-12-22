@@ -1199,7 +1199,7 @@ storage-gcs buckets:
   (default true, a missing `projectBuckets` map renders nothing) and the main environment
   (`gitops/modules/storage-gcs-module/values.yaml:54-61`). Terraform never set public access prevention
   (`terraform/modules/sdv-gcs/main.tf:17-21`), so acquisition changes the live buckets; the upgrade guide assumes no
-  public bindings exist and says how to check (`docs/guides/upgrade_guide_5_0_0_to_5_1_0.md:53-64`).
+  public bindings exist and says how to check (`docs/guides/upgrade_guide_5_1_0_to_5_2_0.md:53-64`).
 - `storageLocation` comes from MODULE_CONFIG `storageLocation: ${var.gcp_storage_location}`
   (`terraform/modules/sdv-gke-apps/main.tf:523`, baseline).
 - Terraform `module.sdv_gcs` and `module.sdv_gcs_openbsw` replaced by `removed { lifecycle { destroy = false } }` and
@@ -1218,9 +1218,9 @@ storage-gcs buckets:
   (`gitops/modules/storage-gcs-module/argo-workflows/templates/workflowtemplates-internal.yaml:48`,
   `gitops/modules/storage-gcs-module/argo-workflows/templates/workflowtemplates-internal.yaml:101`,
   `gitops/modules/storage-gcs-module/argo-workflows/templates/workflowtemplates-internal.yaml:183`).
-- Upgrade: `docs/guides/upgrade_guide_5_0_0_to_5_1_0.md` (indexed in `docs/guides/README.md:31`): the plan must show both
+- Upgrade: `docs/guides/upgrade_guide_5_1_0_to_5_2_0.md` (indexed in `docs/guides/README.md:33`): the plan must show both
   bucket resources as no longer managed (forget), not destroyed; enable `storage-gcs` so Config Connector acquires
-  them; check `public_access_prevention` (`docs/guides/upgrade_guide_5_0_0_to_5_1_0.md:66-96`).
+  them; check `public_access_prevention` (`docs/guides/upgrade_guide_5_1_0_to_5_2_0.md:66-96`).
 
 Terraform additions:
 

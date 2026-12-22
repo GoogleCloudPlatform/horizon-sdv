@@ -28,7 +28,7 @@ This job is used to build Android Automotive virtual devices and platform target
 
 It is available in two forms sharing the same scripts (`workloads/android/pipelines/builds/aaos_builder/`):
 
-- **Argo Workflow** `aaos-builder-abfs`, deployed by the `workloads-android` module (chart `aaos_builder/helm` with `values-abfs.yaml`). Submit it from the Developer Portal: **workloads-android → Workflow Templates → aaos-builder-abfs → Configure & submit**. Parameters are the camelCase equivalents of the Jenkins ones (`androidRevision`, `lunchTarget`, `postRepoCommand`, `abfs.server`, ...). The build runs in one pod in namespace `workflows`.
+- **Argo Workflow** `aaos-builder-abfs`, deployed by the `workloads-android` module (chart `aaos_builder/helm` with `values-abfs.yaml`). Submit it from the Developer Portal: **workloads-android → Workflow Templates → aaos-builder-abfs → Configure & submit**. Parameters are the camelCase equivalents of the Jenkins ones (`androidRevision`, `lunchTarget`, `postRepoCommand`, `abfsServer`, ...). The build runs in one pod in namespace `workflows`.
 - **Jenkins job** `Android Workflows → Builds → AAOS Builder ABFS`, parameters below.
 
 For the ABFS platform (modules, license, seeding) see [ABFS integration](../abfs.md).

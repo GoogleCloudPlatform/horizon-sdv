@@ -120,7 +120,7 @@ _Note: The output is intended as a starting point for triage - not a substitute 
 > - The AI Review stage is **experimental**; behaviour, model availability and output quality can change without notice.
 
 > [!NOTE]
-> - The AI Review stage uses the headless [Gemini CLI](https://geminicli.com/docs/cli/headless/) on Vertex AI. Your GCP project must have the relevant Gemini models enabled and the Jenkins service account must have permission to invoke them.
+> - When `AI_REVIEW_RUNTIME=gemini-cli`, the AI Review stage uses the headless [Gemini CLI](https://geminicli.com/docs/cli/headless/) on Vertex AI. Your GCP project must have the relevant Gemini models enabled and the Jenkins service account must have permission to invoke them.
 > - Repository prompts and skills shipped with the platform are **illustrative examples only** and should be tuned (or disabled) for your environment. See the [Gemini CLI integration](../common/agentic-ai/gemini.md) doc for further details.
 
 [ --- Collapsing Section --- ]::
@@ -138,10 +138,10 @@ In addition, a standalone [Gemini AI Assistant](../utilities/gemini_ai_assistant
 [ --- Collapsing Section --- ]::
 <details id="ai-review-analysis-mechanism"><summary>Analysis Mechanism</summary><hr width="50%"> 
 
-The **AI Review** stage uses the same shared Gemini integration scripts (`gemini_initialise.sh`, `gemini_analysis.sh`, `gemini_environment.sh`), located in `workloads/common/agentic-ai/gemini/` no matter which pipeline job it is used in. 
+When `AI_REVIEW_RUNTIME=gemini-cli`, the **AI Review** stage uses the same shared Gemini integration scripts (`gemini_initialise.sh`, `gemini_analysis.sh`, `gemini_environment.sh`), located in `workloads/common/agentic-ai/gemini/` no matter which pipeline job it is used in. 
 
 For a deeper technical reference, see [Gemini CLI integration](../common/agentic-ai/gemini.md).
-A short summary is as follows:
+A short summary of `gemini-cli` analysis is as follows:
 
 A **three-step sequenced** analysis (triage, rca, fix) is executed whereby each step is a separate prompt; the output of step _N_ (`step<N>_output.md`) is appended into the markdown prompt for step _N+1_. The final 'fix' step outputs one or more proposed fix files: `gemini-assist/gemini_proposed_fixes_*.md`.
 
@@ -163,7 +163,7 @@ The AI Review stage is controlled by a small set of parameters/environment varia
 > [!TIP]
 > The recommended model configuration when targeting preview functionality is `GEMINI_LOCATION_GLOBAL=true`, `GEMINI_PREVIEW_FEATURES=true` and a pinned model (`GEMINI_MODEL=gemini-3.8-flash` or via `--model` in `GEMINI_COMMAND_LINE`). See [Gemini CLI integration / Known issues](../common/agentic-ai/gemini.md#known-issues) for further detail.
 
-The prompt files themselves are **not** exposed as Jenkins parameters in any of the four pipelines - they are taken directly from the repository at `workloads/<area>/pipelines/.../prompt/sequenced/`. To experiment with different prompts or skills without changing the repo, use the [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) utility job, which accepts uploaded prompt and `skills.yaml` files.
+The prompt files themselves are **not** exposed as Jenkins parameters in any of the five pipelines - for `gemini-cli` they are taken directly from the repository at `workloads/<area>/pipelines/.../prompt/sequenced/`. To experiment with different prompts or skills without changing the repo, use the [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) utility job, which accepts uploaded prompt and `skills.yaml` files for `gemini-cli`.
 
 <hr width="50%"></details>
 
@@ -178,7 +178,7 @@ The prompt files themselves are **not** exposed as Jenkins parameters in any of 
 > - push a deliberately broken [Android Gerrit change](workload_usage_android.md#gerrit) and [build](workload_usage_android.md#gerrit-build) that change (ensuring that the AI Review feature is turned on).
 
 > [!TIP]
-> - the [Additional Modifications](android_labs.md#android-modifications) section of the lab_exercises.md document includes example modifications that you can choose to deliberately break to try to provoke a build failure
+> - the [Additional Modifications](android_labs.md#android-modifications) section of the android_labs.md document includes example modifications that you can choose to deliberately break to try to provoke a build failure
 
 - Navigate to the desired pipeline job
 - Select `Build with Parameters`.
@@ -195,7 +195,7 @@ The standalone [Gemini AI Assistant](../utilities/gemini_ai_assistant.md) job is
 
 **Locate the AI Review Stage in the Run**
 - Open the Jenkins run page for the job.
-- The pipeline view shows the `AI Review` stage immediately after `Build` stage (for the Android build jobs), `CTS execution` stage (for the Android CTS test job), `Diagnostics & Teardown` stage (for the Android CVD Launcher job) `platform builds` for OpenBSW build job.
+- The pipeline view shows the `AI Review` stage immediately after `Build` stage (for the Android build jobs), inside the `Diagnostics & Teardown` stage (for the Android CTS test and CVD Launcher jobs), and after `platform builds` for OpenBSW build job.
 - All review artifacts are presented as Jenkins job artifacts.
 
 > [!NOTE]
@@ -250,7 +250,7 @@ The table below shows the templates and machine types used for the Android workf
 | `Android Workflows / Environment / Docker Image Template`         |  ✅ |    |    |
 | `Android Workflows / Environment / CF Instance Template`          |     | ✅ <sup>1</sup>|    |
 | `Android Workflows / Environment / Delete Cuttlefish VM Instance` |     | ✅ <sup>1</sup>|    |
-| `Android Workflows / Environment / Development Build Instance` and `Development Test Instance`          |     | ✅ <sup>2</sup>|    |
+| `Android Workflows / Environment / Development Build Instance` and `Development Test Instance`          |     | Build only <sup>2</sup>| Test only <sup>3</sup> |
 | `Android Workflows / Environment / Warm Build Caches`             |     | ✅ <sup>2</sup>|    |
 | `Android Workflows / Builds / AAOS Builder`                       |     | ✅ <sup>2</sup>|    |
 | `Android Workflows / Tests / CTS Execution`                       |     | ✅ <sup>1</sup>| ✅ <sup>3</sup> |
@@ -311,7 +311,7 @@ Documented examples are provided in the following directories:
 - `workloads/android/pipelines/`
 - Respective areas, environment, build and test directories
 
-The exceptions are the `Docker Image Template` and `CF Instance Template jobs`, which must be run through Jenkins. However, running scripts directly can facilitate development and testing, allowing you to:
+The exceptions are the `Docker Image Template` and `CF Instance Template jobs`, which can be run through Jenkins or Argo Workflows. However, running scripts directly can facilitate development and testing, allowing you to:
 - Iterate faster on changes
 - Test and validate scripts independently
 - Simplify debugging and troubleshooting
@@ -329,7 +329,7 @@ When running build and test jobs from Jenkins, you have the option to extend the
 
 For more information on how to do so, refer to the documentation in the OSS repository: [horizon-sdv](https://github.com/googlecloudplatform/horizon-sdv).
 
-Helper jobs are provided in the _Android_ and _OpenBSW_ Workload areas (`Environment` → `Development Build Instance` and `Development Test Instance`) to aid with creating your own build instance and running scripts/jobs locally.
+Helper jobs are provided in the _Android_ and _OpenBSW_ Workload areas (Android: `Environment` → `Development Build Instance` and `Development Test Instance`; OpenBSW: `Environment` → `Development Instance`) to aid with creating your own build instance and running scripts/jobs locally.
 
 <hr width="50%"></details>
 

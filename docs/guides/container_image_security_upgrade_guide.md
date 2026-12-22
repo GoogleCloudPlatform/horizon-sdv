@@ -47,7 +47,7 @@ There are **two kinds** of image upgrade. You can apply them **together** (one d
 
 ## Overview
 
-Every platform image is built by Terraform from a Dockerfile under `terraform/modules/sdv-container-images/images/...`, tagged with `images.<name>` in [`versions.yaml`](../../versions.yaml). [`terraform/modules/base/locals.tf`](../../terraform/modules/base/locals.tf) reads that one value for both `build_version` and `deploy_version`. The image is pushed to your Artifact Registry and deployed by Argo CD.
+Every platform image is built by Terraform from a Dockerfile under `terraform/modules/sdv-container-images/images/...`. Most platform images use `images.<name>` in [`versions.yaml`](../../versions.yaml) for both `build_version` and `deploy_version`. `horizon-dev-portal` uses `components.horizoncore`; `mtk-connect-module-app` sets both tags directly in [`terraform/modules/base/locals.tf`](../../terraform/modules/base/locals.tf). The image is pushed to your Artifact Registry and deployed by Argo CD.
 
 A scanner finding falls into one of two categories:
 
@@ -301,7 +301,7 @@ git add versions.yaml
 git commit -m "TEST: bump flagged images to ${NEW_TAG} (security upgrade validation)"
 git push origin <your-test-branch>
 
-./container-deploy.sh --apply      # or: ./deploy.sh --apply
+(cd tools/scripts/deployment && ./container-deploy.sh --apply)      # or: (cd tools/scripts/deployment && ./deploy.sh --apply)
 ```
 
 > The push is mandatory - Terraform clones, and Argo CD syncs, from the **remote** branch.

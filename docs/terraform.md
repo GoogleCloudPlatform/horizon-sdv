@@ -67,12 +67,12 @@ Main list of resources created by terraform scripts in the GCP Cloud is mentione
 Terraform implementation in the Horizon SDV poject repository is organized into following subdirectories:
 
 - modules - implementation of the terraform modules
-- env - stores all environmetn specific configuration options (most of them are needed to be provided up front with either `terraform.tfvars` or with GitHub Workflows execution pipeline)
+- env - stores all environmetn specific configuration options (most of them are needed to be provided up front with `terraform.tfvars`)
 
 
 ## Modules Overview
 
-Main entry point for terraform execution is `env/main.tf` file. This file contains all input configuration parameters that are needed to be provided before execution. Input configuration parameters are defined in `terraform/env/variables.tf` and can be set by copying `terraform/env/terraform.tfvars.sample` to `terraform/env/terraform.tfvars` and filling in the required values. If GitHub Workflows are used - all these input variables are provided automatically.
+Main entry point for terraform execution is `env/main.tf` file. This file contains all input configuration parameters that are needed to be provided before execution. Input configuration parameters are defined in `terraform/env/variables.tf` and can be set by copying `terraform/env/terraform.tfvars.sample` to `terraform/env/terraform.tfvars` and filling in the required values.
 
 - scm_type (SCM type: 'github' or 'git')
 - scm_auth_method (Authentication method: 'app', 'userpass', or 'none')
@@ -168,7 +168,7 @@ Module `base` is responsible to set and config following parts:
 - GKE Cluster Configuration - It defines a GKE cluster with four node pools: main, Android build, OpenBSW build, and utility. The node pools set specific configurations for machine types, node counts, and locations.
 - Secrets Management - The configuration includes a module for managing secrets with a map of secrets and their access rules for different GKE namespaces and service accounts.
 - Network configuration - Sets up a network and subnetwork with a router for network egress. A custom VPN firewall rule is defined to allow TCP port 22 for the service account ${var.sdv_gcp_compute_sa_email}.
-- Artifact Registry and Certificate Management - The configuration includes modules for setting up an artifact registry and managing SSL certificates with specific parameters like sdv_artifact_registry_repository_id, location, ssl_certificate_name or domain_name.
+- Artifact Registry and Certificate Management - The configuration includes modules for setting up an artifact registry and managing SSL certificates with specific parameters like sdv_artifact_registry_repository_id, location, sdv_ssl_certificate_name or domain_name.
 
 ## Module - sdv-apis
 This module enables the specified Google Cloud APIs from a provided list. List of APIs to set is defined in module `env`. This allows management of a each API service for the project.
@@ -291,7 +291,7 @@ TF_VAR_sdv_container_image_no_cache=true TF_VAR_sdv_container_image_pull_parent=
 Set each one back to `false` before the next run if need to re-use docker layer cache and don't pull FROM image again.
 
 #### Docker
-This runs the deployment script within a containerized environment. You do not need to install Terraform, the Docker CLI, or the specific Gcloud CLI version on your local machine, only Docker is required.
+This runs the deployment script within a containerized environment. The host needs Git and the Docker CLI with access to a Docker daemon; Terraform and the Google Cloud CLI run inside the container.
 
 **Script Path**: `/tools/scripts/deployment/`
 **Dockerfile Path**: `/tools/scripts/deployment/container/`
@@ -302,7 +302,7 @@ This runs the deployment script within a containerized environment. You do not n
 
 1. Builds the horizon-sdv-deployer Docker container image with pinned tool versions (Terraform 1.14.2, Docker CLI 29.1.3, gcloud 549.0.1).
 2. Creates a persistent Docker Volume to store `gcloud` login credentials.
-3. Mounts current code (repository) directory into the container.
+3. Mounts `terraform.tfvars`, `deploy.sh` and `migrate-gerrit-operator-api.sh` from the checkout. Inside the container, `deploy.sh` clones the configured repository and branch.
 4. Executes `deploy.sh` within the container.
 
 **First Run**: You will be prompted to authenticate by clicking/copying a link and pasting a code. Credentials are **saved to the volume**.
@@ -324,7 +324,7 @@ Runs the script directly on host machine. Ensure all the tools with the required
 ```
 
 ### Arguments usage
-Both scripts (Containerized and Host Machine) accept the same arguments, which are passed directly to Terraform.
+Both scripts (Containerized and Host Machine) accept the same arguments, which `deploy.sh` interprets to display help or select the Terraform operation.
 
 #### Deploy (Apply):
 - Initializes Terraform and runs `terraform apply -auto-approve`.   

@@ -522,6 +522,57 @@ EOF
   return
 }
 
+# gerrit-admin is written straight into All-Users.git, outside Gerrit's account
+# sequence. Gerrit cannot create any account, so the first SSO login gets a 403,
+# when refs/sequences/accounts is missing, and it hands out an id that is
+# already taken when the sequence is not above the highest account id.
+function gerrit-ensure-account-sequence() {
+  retVal="RETVAL_NOK"
+  local repo=/mnt/git/All-Users.git
+  local max next old current sha owner
+  local -a as_owner=()
+  # gerrit-craft-all-users deletes the clone this shell is still in, and git
+  # will not start from a deleted directory.
+  cd /mnt/git || return
+  git config --global --add safe.directory "$repo"
+
+  # This job runs as root. Write as the repository owner so a new object
+  # directory or refs/sequences/ does not block Gerrit's own updates.
+  owner=$(stat -c '%u:%g' "$repo") || return
+  if [[ "${owner%%:*}" != "0" ]]; then
+    as_owner=(env HOME=/tmp setpriv --reuid="${owner%%:*}" --regid="${owner##*:}" --clear-groups)
+  fi
+
+  max=$(git --git-dir="$repo" for-each-ref --format='%(refname)' refs/users/ |
+    sed -n 's#^refs/users/[0-9][0-9]/\([0-9][0-9]*\)$#\1#p' | sort -n | tail -1)
+  next=$((${max:-999999} + 1))
+
+  old=$(git --git-dir="$repo" rev-parse --verify --quiet refs/sequences/accounts || true)
+  if [[ -n "$old" ]]; then
+    current=$(git --git-dir="$repo" cat-file -p "$old" | tr -d '[:space:]')
+    if [[ "$current" =~ ^[0-9]+$ ]] && ((10#$current >= next)); then
+      echo "Account sequence is at ${current}, above the highest account ${max:-none}."
+      retVal="RETVAL_OK"
+      return
+    fi
+    echo "Account sequence is at ${current:-an unreadable value}, not above the highest account ${max}. Moving it to ${next}."
+  else
+    echo "refs/sequences/accounts is missing. Creating it at ${next}."
+  fi
+
+  if ! sha=$(printf '%s' "$next" | "${as_owner[@]}" git --git-dir="$repo" hash-object -w --stdin); then
+    echo "ERROR: Could not write the account sequence value."
+    return
+  fi
+  # The old value makes this a compare-and-swap, so an id Gerrit hands out in
+  # the meantime is never rolled back.
+  if ! "${as_owner[@]}" git --git-dir="$repo" update-ref refs/sequences/accounts "$sha" "$old"; then
+    echo "ERROR: Could not update refs/sequences/accounts."
+    return
+  fi
+  retVal="RETVAL_OK"
+}
+
 function main() {
   initialize
 
@@ -534,6 +585,12 @@ function main() {
   gerrit-craft-all-users
   if [[ "${retVal}" == "RETVAL_NOK" ]]; then
     echo "gerrit-craft-all-users failed"
+    exit 1
+  fi
+
+  gerrit-ensure-account-sequence
+  if [[ "${retVal}" == "RETVAL_NOK" ]]; then
+    echo "gerrit-ensure-account-sequence failed"
     exit 1
   fi
 

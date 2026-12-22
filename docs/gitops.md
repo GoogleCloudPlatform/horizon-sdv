@@ -103,12 +103,12 @@ Additionally, ArgoCD utilizes sync waves, a feature that allows defining the ord
 
 | Sync-wave | 0          | 1                | 2                        | 3                        | 4                       | 5                     | 6                   | 7         | 8                    |
 |-----------|------------|------------------|--------------------------|--------------------------|-------------------------|-----------------------|---------------------|-----------|----------------------|
-|           | Namespaces | GKE Gateway      | Aplications              | Storage Classes          | Service Accounts        | HTTP Routes           | Jenkins Application | Post Jobs | MTK Connect Cron Job |
+|           | Namespaces | GKE Gateway      | Aplications              | Storage Classes          | Service Accounts        | HTTP Routes           | Jenkins Application | Post Jobs |                      |
 |           |            | Service Accounts | GCPGatewayPolicy         | Roles                    | Gerrit Cluster          | Health Check Policies |                     |           |                      |
 |           |            | Secret Stores    | Storage Classes          | Persistent Volume Claims | Role Bindings           | GCP Backend Policies  |                     |           |                      |
 |           |            | Init Secrets     | Persistent Volume Claims | Service Accounts         | Gerrit Application      | Post Jobs             |                     |           |                      |
 |           |            |                  |                          | Cluster Roles            | Post Jobs               |                       |                     |           |                      |
-|           |            |                  |                          | Cluster Role Bindings    | MTK Connect Application |                       |                     |           |                      |
+|           |            |                  |                          | Cluster Role Bindings    |                         |                       |                     |           |                      |
 |           |            |                  |                          | Keycloak Aplication      | Headlamp Application    |                       |                     |           |                      |
 
 
@@ -124,13 +124,13 @@ Ex: https://demo.horizon-sdv.com/auth/admin/horizon/console
 Keycloak is responsible for aggregating and unifying authentication across all applications within Horizon SDV. It also supports authentication delegation to external Identity Providers, with Google Identity used for this purpose in Horizon SDV.
 
 #### Installation
-Keycloak is deployed using its official Helm chart, with an initial configuration provided during installation. This setup is later extended through both automated and manual configuration steps.
+Keycloak is deployed using the `keycloakx` Helm chart from Codecentric, with an initial configuration provided during installation. This setup is later extended through both automated and manual configuration steps.
 
 #### Configuration
 1. Automated configuration
     - Managed by post-jobs, including:
-        - `keycloak-post` – Initial setup of the Horizon realm.
-        - `keycloak-post-apps` – Configures authentication for Gerrit (OpenID) and Jenkins (OpenID). The mtk-connect module controller creates the MTK Connect (SAML) client.
+        - `keycloak-post-job` – Initial setup of the Horizon realm.
+        - `keycloak-post-gerrit-job` and `keycloak-post-jenkins-job` – Configure authentication for Gerrit (OpenID) and Jenkins (OpenID). The mtk-connect module controller creates the MTK Connect (SAML) client.
     - Realm and User Setup:
         - New realm: Horizon
         - Master realm admin: admin
@@ -182,13 +182,13 @@ Gerrit provides a local git repository management system to optimize interaction
 #### Installation
 
 - Gerrit is deployed using Gerrit Operator, which simplifies installation and configuration.
-- Gerrit Operator and Gerrit are part of the k8g-gerrit OpenSource project.
+- Gerrit Operator and Gerrit are part of the k8s-gerrit OpenSource project.
 - During installation, an initial configuration is applied, followed by two post-jobs:
-    - `keycloak-post-gerrit` – Creates the gerrit-admin account.
-    - `gerrit-post` – Uses this account to perform the initial Gerrit setup.
+    - `keycloak-post-gerrit-job` – Creates the gerrit-admin account.
+    - `gerrit-post-job` – Uses this account to perform the initial Gerrit setup.
 
 #### Configuration
-Details can be verified by reviewing the `gerrit-post` job.
+Details can be verified by reviewing the `gerrit-post-job` job.
 
 
 ### MTK Connect
@@ -230,10 +230,10 @@ Headlamp is a user-friendly Kubernetes dashboard that provides a interface for i
 It is particularly useful for developers, DevOps engineers to manage Kubernetes resources without relying solely on the command line in more intuitive way. Link : https://headlamp.dev/
 
 #### Installation
-Headlamp is deployed by helm chart. During installation, an initial configuration is applied. Additionally kubescape is installed as a dependency.
+Headlamp is deployed by helm chart. During installation, an initial configuration is applied. Kubescape Operator is installed separately in the main environment.
 
 #### Configuration
-To Enable authentication via Keycloak (SSO), the `keycloak-post-headlamp` post-job is executed, creates and configures required client, client scopes, user groups on Keycloak to enable SSO authentication. This is enabled by using OAuth2 Proxy and a custom Nginx based token injector solution.
+To Enable authentication via Keycloak (SSO), the `keycloak-post-headlamp-job` post-job is executed, creates and configures required client, client scopes, user groups on Keycloak to enable SSO authentication. This is enabled by using OAuth2 Proxy and a custom Nginx based token injector solution.
 
 
 ### Gerrit MCP Server
@@ -274,7 +274,7 @@ It uses the folowing container images:
 During installation, an initial configuration is applied to setup required resources using `gitops/templates/mcp-gateway-registry-init.yaml`.
 
 #### Configuration
-To enable authentication via Keycloak, the `keycloak-post-mcp-gateway-registry` post-job is executed, which creates and configures the necessary clients, admin user, groups, and client mappers in Keycloak. It also generates and updates the required client secrets in Kubernetes for secure communication.
+To enable authentication via Keycloak, the `keycloak-post-mcp-gateway-registry-job` post-job is executed, which creates and configures the necessary clients, admin user, groups, and client mappers in Keycloak. It also generates and updates the required client secrets in Kubernetes for secure communication.
 
 
 ## Dependencies
@@ -313,12 +313,12 @@ Headlamp is dependant on headlamp-token-injector for fetching and injecting serv
 A collection of scripts that handle application-specific configurations when standard methods are insufficient. They also ensure seamless integration between applications.
 
 #### List of Post Jobs:
-- **keycloak-post** – Initializes the Horizon realm in Keycloak, setting up the foundational authentication configuration.
-- **keycloak-post-jenkins** – Configures Jenkins authentication with Keycloak by generating and updating the necessary secret in Kubernetes for secure communication.
-- **keycloak-post-gerrit** – Prepares a gerrit-admin service account in Keycloak for Gerrit authentication.
-- **keycloak-post-mcp-gateway-registry** – Configures authentication with Keycloak by creating and updating the necessary clients, admin user, groups and client mappers in Keycloak. Then generating and updating the necessary client secrets in Kubernetes for secure communication.
+- **keycloak-post-job** – Initializes the Horizon realm in Keycloak, setting up the foundational authentication configuration.
+- **keycloak-post-jenkins-job** – Configures Jenkins authentication with Keycloak by generating and updating the necessary secret in Kubernetes for secure communication.
+- **keycloak-post-gerrit-job** – Prepares a gerrit-admin service account in Keycloak for Gerrit authentication.
+- **keycloak-post-mcp-gateway-registry-job** – Configures authentication with Keycloak by creating and updating the necessary clients, admin user, groups and client mappers in Keycloak. Then generating and updating the necessary client secrets in Kubernetes for secure communication.
 - The mtk-connect module controller owns the MTK Connect Keycloak SAML client and API keys. The platform chart no longer runs `keycloak-post-mtk-connect`, `mtk-connect-post` or `mtk-connect-post-key`.
-- **gerrit-post** – Uses the gerrit-admin account to perform the initial setup and configuration of Gerrit.
+- **gerrit-post-job** – Uses the gerrit-admin account to perform the initial setup and configuration of Gerrit.
 
 ## Config Connector webhook reliability
 
