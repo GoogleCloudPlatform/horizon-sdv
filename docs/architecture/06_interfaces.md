@@ -54,13 +54,14 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`, optionally with `kinds`), optionally with `gc` and `syncTimeout` for these runs. Returns a `batchId` and the `requestId` of each mirror. |
 | `GET /v1/storage-mirror/syncs/{batchId}` | viewer | State of such a batch: `running`, `succeeded` or `failed`, with counts and the result of each mirror. `404` when the batch is unknown or expired. |
 | `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. |
-| `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, capacity and usage. |
+| `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, requested and actual capacity, usage and conditions. |
 | `DELETE /v1/storage-mirror/volume` | admin | Destroy the volume and all mirror data. Requires `mirror.volume.allowDestroy=true` in Git and `confirm=<instance>`. |
+| `POST /v1/storage-mirror/volume/recreate` | admin | Create a new, empty volume after a destroy. Requires `confirm=<instance>`. `409` while the volume is not destroyed, while the old volume is still being removed, or while mirrors exist. |
 | `GET /v1/storage-mirror/config` | viewer | Get the effective module configuration. |
 
 The minimum client roles apply when role checks are on, which is the default. `sdv_enable_role_checks` in `terraform.tfvars` controls them, see [Role Checks](../deployment_guide.md#role-checks) in the deployment guide; Terraform passes it to GitOps as `config.roleChecks`. Setting it to `false` turns off client role checks. That option is deprecated and is removed in the next major Horizon release. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
 
-Horizon API proxies `/v1/storage-mirror/*` to the Storage Mirror module and returns `404` when the module is disabled. Reads need `viewer`. Writes (create, update, delete, sync, cancel, import and volume destroy) need `admin`, the `mirrors.admin` capability, because they use the shared mirror volume and can delete mirror data for everyone. Like every other route, the check follows `config.roleChecks`, and each write is written to the audit log with the action `mirrors.<verb>`; see [Write audit logs](#write-audit-logs) for the targets.
+Horizon API proxies `/v1/storage-mirror/*` to the Storage Mirror module and returns `404` when the module is disabled. Reads need `viewer`. Writes (create, update, delete, sync, cancel, import, volume destroy and volume recreate) need `admin`, the `mirrors.admin` capability, because they use the shared mirror volume and can delete mirror data for everyone. Like every other route, the check follows `config.roleChecks`, and each write is written to the audit log with the action `mirrors.<verb>`; see [Write audit logs](#write-audit-logs) for the targets.
 
 Submit has a further minimum, per template. `GET /v1/catalog` returns it as `requiredRole` (default `developer`) and as `requiredRoleReason` when the template sets one. The values come from the WorkflowTemplate annotations `horizon-sdv.io/required-role` and `horizon-sdv.io/required-role-reason`, read when the catalog is rebuilt. See [Who may submit an exposed template](05_creating-modules.md#2-who-may-submit-an-exposed-template). With role checks on, submit needs `developer` and then that role. A caller below it gets the 403 body below, with `requiredRole` set to the template's role and `reason` set to the annotation. A role that is not in the role order (`roles` on `GET /v1/me`) refuses every caller. With role checks off, the template role is not applied. The same catalog entry returns `submitWarning` when the template sets `horizon-sdv.io/submit-warning`; the Developer Portal shows that text above the submit form.
 
@@ -125,7 +126,7 @@ Every write call to Horizon API and Module Manager emits one single-line JSON au
 | `horizon-api` | `mirrors.update`, `mirrors.delete`, `mirrors.sync`, `mirrors.cancel` | `<name>` |
 | `horizon-api` | `mirrors.sync` (batch) | `syncs` |
 | `horizon-api` | `mirrors.import` | `import` |
-| `horizon-api` | `mirrors.volume.destroy` | `volume` |
+| `horizon-api` | `mirrors.volume.destroy`, `mirrors.volume.recreate` | `volume` |
 | `module-manager` | `modules.enable` | `<idOrName>` |
 | `module-manager` | `modules.disable` | `<idOrName>` |
 | `module-manager` | `modules.setTargetRevision` | `<idOrName>` |

@@ -131,3 +131,32 @@ func TestValidateCapacity(t *testing.T) {
 		}
 	}
 }
+
+func TestActualCapacityGb(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ready         string
+		generation    int64
+		seen          interface{}
+		want          int64
+		wantConfirmed bool
+	}{
+		"no status":                   {generation: 1},
+		"not ready":                   {ready: "False", generation: 1, seen: int64(1)},
+		"ready":                       {ready: "True", generation: 2, seen: int64(2), want: 2048, wantConfirmed: true},
+		"ready for the previous spec": {ready: "True", generation: 2, seen: int64(1)},
+		"no observed generation":      {ready: "True", generation: 2, want: 2048, wantConfirmed: true},
+	} {
+		u := FilestoreInstance("horizon", "proj", spec)
+		u.SetGeneration(tc.generation)
+		if tc.ready != "" {
+			_ = unstructured.SetNestedSlice(u.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": tc.ready}}, "status", "conditions")
+		}
+		if tc.seen != nil {
+			_ = unstructured.SetNestedField(u.Object, tc.seen, "status", "observedGeneration")
+		}
+		gb, ok := ActualCapacityGb(u)
+		if ok != tc.wantConfirmed || ok && gb != tc.want {
+			t.Errorf("%s: %d %v", name, gb, ok)
+		}
+	}
+}

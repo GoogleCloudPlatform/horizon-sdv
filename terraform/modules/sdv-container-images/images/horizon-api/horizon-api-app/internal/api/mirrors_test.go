@@ -187,7 +187,7 @@ func TestMirrorRouteAuthorizationAndAudit(t *testing.T) {
 			}
 			wantTarget := "aosp"
 			switch {
-			case strings.HasSuffix(rt.pattern, "/volume"):
+			case strings.HasPrefix(rt.pattern, "/v1/storage-mirror/volume"):
 				wantTarget = "volume"
 			case !strings.Contains(rt.pattern, "{name}"):
 				wantTarget = strings.TrimPrefix(rt.pattern, "/v1/storage-mirror/")
@@ -198,6 +198,25 @@ func TestMirrorRouteAuthorizationAndAudit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMirrorVolumeRecreate(t *testing.T) {
+	t.Parallel()
+	rt := routeFor(t, "POST", "/v1/storage-mirror/volume/recreate")
+	if rt.auditAction != "mirrors.volume.recreate" || routeFor(t, "DELETE", "/v1/storage-mirror/volume").auditAction != "mirrors.volume.destroy" {
+		t.Fatalf("audit action %q", rt.auditAction)
+	}
+	var got string
+	s := mirrorServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.RequestURI()
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"detail":"the volume is not destroyed"}`))
+	}), true)
+	rec := httptest.NewRecorder()
+	s.handleMirrorProxy(rec, httptest.NewRequest("POST", "/v1/storage-mirror/volume/recreate?confirm=sdv-storage-mirror", nil), &horizonauth.Principal{}, rt)
+	if got != "POST /api/v1/volume/recreate?confirm=sdv-storage-mirror" || rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not destroyed") {
+		t.Fatalf("upstream %q, answer %d %s", got, rec.Code, rec.Body)
 	}
 }
 

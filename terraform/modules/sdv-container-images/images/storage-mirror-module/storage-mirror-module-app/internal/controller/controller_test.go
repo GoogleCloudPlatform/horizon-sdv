@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -349,8 +350,8 @@ func TestConfigReconcileCreatesInstanceThenClaims(t *testing.T) {
 	var pending smv1.StorageMirrorConfig
 	_ = c.Get(context.Background(), req.NamespacedName, &pending)
 	vr := meta.FindStatusCondition(pending.Status.Conditions, "VolumeReady")
-	if pending.Status.Volume.Phase != "Provisioning" || vr == nil || vr.Reason != "InstanceNotReady" || !strings.Contains(vr.Message, "UpdateFailed") || !strings.Contains(vr.Message, "Error 403") {
-		t.Fatalf("Config Connector error must reach VolumeReady: phase %q condition %+v", pending.Status.Volume.Phase, vr)
+	if pending.Status.Volume.Phase != "Provisioning" || vr == nil || vr.Reason != "InstanceNotReady" || vr.Message != conditionMessages["VolumeReady"]["InstanceNotReady"] {
+		t.Fatalf("a Config Connector error must show as InstanceNotReady with the public message: phase %q condition %+v", pending.Status.Volume.Phase, vr)
 	}
 	_ = c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: volume.FilestoreInstanceName}, fs)
 	_ = unstructured.SetNestedSlice(fs.Object, []interface{}{map[string]interface{}{"type": "Ready", "status": "True"}}, "status", "conditions")
@@ -500,16 +501,20 @@ func TestConfigReconcileFlagsNeverFiringSchedule(t *testing.T) {
 	cfg.Spec.Schedules = []smv1.ScheduleSpec{{Name: "feb30", Cron: "0 0 30 2 *"}}
 	c := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(cfg).
 		WithStatusSubresource(&smv1.StorageMirrorConfig{}).Build()
+	recorder := events.NewFakeRecorder(5)
 	r := &ConfigReconciler{Client: c, Namespace: "horizon", WorkflowNamespace: "workflows", Dispatcher: &fakeDispatcher{},
-		TestNFS: &volume.TestNFS{Server: "nfs"}, Now: func() time.Time { return now }}
+		TestNFS: &volume.TestNFS{Server: "nfs"}, Recorder: recorder, Now: func() time.Time { return now }}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "horizon", Name: "default"}}); err != nil {
 		t.Fatal(err)
+	}
+	if len(recorder.Events) != 1 || !strings.Contains(<-recorder.Events, "never fires") {
+		t.Fatal("no event tells why the schedule is refused")
 	}
 	var got smv1.StorageMirrorConfig
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: "default"}, &got); err != nil {
 		t.Fatal(err)
 	}
-	if cnd := meta.FindStatusCondition(got.Status.Conditions, "SchedulesValid"); cnd == nil || cnd.Status != metav1.ConditionFalse || !strings.Contains(cnd.Message, "never fires") {
+	if cnd := meta.FindStatusCondition(got.Status.Conditions, "SchedulesValid"); cnd == nil || cnd.Status != metav1.ConditionFalse || cnd.Reason != "InvalidSchedule" {
 		t.Fatalf("SchedulesValid %+v", cnd)
 	}
 }

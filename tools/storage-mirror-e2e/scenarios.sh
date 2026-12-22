@@ -674,6 +674,55 @@ sc_sim_batch() {
   done
 }
 
+# condition_of PATH TYPE prints "status/reason: message" of a condition in an API answer.
+condition_of() { api GET "$1" | jq -r --arg t "$2" '(.conditions // .status.conditions)[] | select(.type == $t) | "\(.status)/\(.reason): \(.message)"'; }
+condition_is() { [[ "$(condition_of /volume "$1")" == "$2"* ]]; }
+config_event() { k -n horizon get events.events.k8s.io -o json | jq -e --arg r "$1" --arg n "$2" 'any(.items[]; .regarding.kind == "StorageMirrorConfig" and .reason == $r and (.note | contains($n)))'; }
+volume_objects() { k get pv,pvc -A -l horizon-sdv.io/module=storage-mirror -o json | jq '.items | length'; }
+no_volume_objects() { [[ "$(volume_objects)" == 0 ]]; }
+recreate_status() { api POST "/volume/recreate?confirm=$1" >/dev/null; status_code; }
+
+sc_sim_recreate() {
+  local inits name kind ns
+  check "sim: the module may write Events, in its own namespace only" test \
+    "$(k auth can-i create events.events.k8s.io -n horizon --as=system:serviceaccount:horizon:storage-mirror-module)/$(k auth can-i create events.events.k8s.io -n workflows --as=system:serviceaccount:horizon:storage-mirror-module)" = "yes/no"
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"schedules":[{"name":"never","cron":"0 0 30 2 *"}]}}' >/dev/null
+  TIMEOUT=30 POLL=1 wait_for condition_is SchedulesValid False/InvalidSchedule
+  check "sim: a condition holds the public message of its reason" condition_is SchedulesValid "False/InvalidSchedule: A schedule has a cron expression or time zone that is not valid"
+  check "sim: the cause is in no condition of /volume and /config" test "$({ condition_of /volume SchedulesValid; condition_of /config SchedulesValid; } | grep -vcF '0 0 30')" = 2
+  TIMEOUT=30 POLL=1 wait_for config_event InvalidSchedule "never fires"
+  check "sim: the cause is in an Event of the StorageMirrorConfig" test $? -eq 0
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"schedules":[]}}' >/dev/null
+  check "sim: /volume and /config do not show the address of the share" eval "! { api GET /volume; api GET /config; } | grep -q '\"ip\"'"
+  check "sim: /volume shows the requested and the actual capacity" jq -e '.requestedCapacityGb == .capacityGb and .actualCapacityGb == .capacityGb' <<<"$(api GET /volume)"
+
+  name="$(api GET /volume | jq -r .instance)"
+  check "sim: recreate of a volume that is not destroyed gets HTTP 409" test "$(recreate_status "${name}")" = 409
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"volume":{"allowDestroy":true}}}' >/dev/null
+  inits="$(events_with storage-mirror-volume-init)"
+  api DELETE "/volume?confirm=${name}&force=true" >/dev/null
+  check "sim: destroy accepted" test "$(status_code)" = 202
+  TIMEOUT=30 POLL=1 wait_for condition_is VolumeReady False/Destroyed
+  check "sim: a destroyed volume has no actual capacity" test "$(api GET /volume | jq -c '[.status.phase, .actualCapacityGb]')" = '["Destroyed",null]'
+  check "sim: recreate without the right name gets HTTP 400" test "$(recreate_status wrong)" = 400
+  # No volume controller runs here, so the protection finalizers keep the old claims and PVs.
+  check "sim: recreate while the old claims and PVs still exist gets HTTP 409" test "$(volume_objects)/$(recreate_status "${name}")" = 6/409
+  check "sim: ... and names them" grep -q "claim workflows/storage-mirror-rw\|PersistentVolume storage-mirror" "${WORK_DIR}/last-body"
+  while read -r kind ns name; do
+    k -n "${ns}" patch "${kind}" "${name}" --type merge -p '{"metadata":{"finalizers":null}}' >/dev/null
+  done < <(k get pv,pvc -A -l horizon-sdv.io/module=storage-mirror -o json | jq -r '.items[] | "\(.kind) \(.metadata.namespace // "default") \(.metadata.name)"')
+  name="$(api GET /volume | jq -r .instance)"
+  TIMEOUT=30 POLL=1 wait_for no_volume_objects
+  check "sim: recreate accepted when nothing is left" test "$(recreate_status "${name}")" = 202
+  check "sim: a second recreate gets HTTP 409" test "$(recreate_status "${name}")" = 409
+  TIMEOUT=60 POLL=1 wait_for volume_ready
+  check "sim: the recreated volume is Ready with new claims and PVs" test $?/"$(volume_objects)" = 0/6
+  TIMEOUT=60 POLL=1 wait_for eval "(( \$(events_with storage-mirror-volume-init) > ${inits} ))"
+  sleep 3
+  check "sim: volume-init dispatched once more" test "$(events_with storage-mirror-volume-init)" = "$((inits + 1))"
+  k patch storagemirrorconfig default -n horizon --type merge -p '{"spec":{"volume":{"allowDestroy":false}}}' >/dev/null
+}
+
 run_apiserver_scenarios() {
   set +e +o pipefail
   sc_cel
@@ -683,5 +732,6 @@ run_apiserver_scenarios() {
   sc_sim_requests
   sc_sim_options
   sc_sim_batch
+  sc_sim_recreate
   skip "NFS, git, repo, git-lfs, Argo runtime (labelsFrom, semaphores, mutexes) and flock need the kind run"
 }

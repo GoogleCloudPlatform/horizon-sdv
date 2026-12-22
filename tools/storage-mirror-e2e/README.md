@@ -90,6 +90,8 @@ purge`. The run ends with a PASS/FAIL/SKIP table and a non-zero exit code if any
 | Events webhook down: the request stays pending and is sent again with the same id | no | yes |
 | Per-run `gc` and timeout of create, sync and batch sync: sent with their run only (also after a retry), shown as not applied to a joining sync, 422 for bad values | no | yes |
 | Batch sync: `GET /syncs/{batchId}` while running, after a failed and after a successful run, with an unknown mirror; unknown batch 404; `scheduleAll` starts a batch with its options | end state and batch label | yes |
+| Volume destroy and recreate: 409 while not destroyed or while old claims and PVs exist, then new claims and one more volume-init | no | yes (no Filestore instance) |
+| Conditions in `/volume` and `/config` hold the public message; the cause is in an Event of the StorageMirrorConfig; Role for Events | no | yes |
 | A create Workflow without a StorageMirror (posted to the webhook) is not adopted | n/a | yes |
 | Purge (delete run, then CR released) and Retain delete | yes | yes |
 | repo mirror (`repo init --mirror`, prune-refs), git mirror, git-lfs auto detection and fetch | yes | no |

@@ -455,6 +455,7 @@ command fails with `404`. Runs are ordinary workflows, so `horizon workflow logs
 | `mirror delete NAME [--purge [--yes]]` | Unregisters the mirror and keeps its data; `--purge` also deletes the data after you type the name. |
 | `mirror import [DIR...]` | Manages catalog-only mirrors, for example those created by the Jenkins jobs. |
 | `mirror volume`, `mirror config` | Show the mirror volume and the effective configuration. |
+| `mirror volume recreate --confirm NAME` | Creates a new, empty volume after a destroy. `NAME` is the Filestore instance name shown by `mirror volume`. Refused while the volume is not destroyed, while the old one is still being removed, or while mirrors exist. |
 
 ### `horizon history`
 

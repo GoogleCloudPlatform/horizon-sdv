@@ -158,11 +158,11 @@ module keeps them, like the mirror data. To rotate a token, set `previous` and a
 `tokens.json` and restart the controller; it rewrites the per-caller keys and the copies.
 
 Horizon API checks access with the shared Horizon roles. Reads need `viewer` (`platform.view`). Every mutating call
-(create, update, sync, cancel, delete, import, volume destroy) needs `admin`: the `mirrors.admin` capability, listed by
+(create, update, sync, cancel, delete, import, volume destroy, volume recreate) needs `admin`: the `mirrors.admin` capability, listed by
 `GET /v1/me`. Members of the Keycloak `administrators` group are admins; a service account such as
 `service-account-horizon-api-ci` needs the `admin` client role of `horizon-api`. With `config.roleChecks: false` every
 signed-in user may make every call, as on the other Horizon API routes. Each mutating call is audited with the action
-`mirrors.<verb>` (`create`, `update`, `delete`, `sync`, `cancel`, `import`, `volume.destroy`).
+`mirrors.<verb>` (`create`, `update`, `delete`, `sync`, `cancel`, `import`, `volume.destroy`, `volume.recreate`).
 
 | Method and path | Purpose |
 |---|---|
@@ -175,6 +175,7 @@ signed-in user may make every call, as on the other Horizon API routes. Each mut
 | `POST /api/v1/mirrors/{name}/sync/cancel` | Stop the active run |
 | `POST /api/v1/import` | Create Retain CRs for catalog entries without one |
 | `GET/DELETE /api/v1/volume`, `GET /api/v1/config` | Volume state, two-key destroy, effective config |
+| `POST /api/v1/volume/recreate?confirm=<instance>` | Create a new, empty volume after a destroy |
 
 Create and sync return a `requestId`. It shows up in `GET .../status` as `pendingRequestId` at once, then as
 `currentRun.requestId`, then as `lastRun.requestId`. A sync requested while another request is pending or a run is active
@@ -211,6 +212,11 @@ and agent), so a mirror cannot send other Secrets of that namespace to its upstr
 | Delete a mirror (default) | The CR goes; the directory and its catalog entry stay (shown as unmanaged, can be imported). |
 | Delete with `purge=true&confirm=<name>` | `storage-mirror-delete` removes the directory and the catalog entry, then the CR goes. |
 | Destroy the volume | Needs `mirror.volume.allowDestroy: true` in Git **and** `DELETE /api/v1/volume?confirm=<instance>`. |
+| Recreate the volume | `POST /api/v1/volume/recreate?confirm=<instance>` or `horizon mirror volume recreate --confirm <instance>`: a new, empty volume. Only after a destroy, when the old instance, PVs and claims are gone and no mirror exists. |
+
+**Capacity.** `GET /api/v1/volume` returns `requestedCapacityGb` (the value in Git; `capacityGb` is the same) and `actualCapacityGb`, the
+last size Config Connector has confirmed. It keeps the old value while a resize runs or fails, and is `null` until the instance was ready
+once and after a destroy. A smaller value in Git is refused (`ResizeAccepted=False/ResizeRejected`).
 
 ## git-lfs
 
@@ -223,7 +229,8 @@ repo mirror.
 ## Debugging
 
 Namespaces carry the environment prefix (`<prefix>horizon`, `<prefix>workflows`); it is empty in the main environment.
-If the volume stays in `Provisioning`, the `VolumeReady` condition shows Config Connector's reason and message; the
+Conditions of the volume hold a fixed message per reason. The cause (for example Config Connector's reason and message when the
+volume stays in `Provisioning`) is in the Events of the `StorageMirrorConfig` and in the controller log; the
 `FilestoreInstance` itself has the full error. After the Filestore instance is `Ready=True` in GCP but the condition
 still says it is waiting for an IP, check `status.observedState.networks` and `status.networks` for `ipAddresses` on
 `filestoreinstance/storage-mirror`. The controller sets `cnrm.cloud.google.com/state-into-spec: merge` on that object
@@ -231,6 +238,7 @@ still says it is waiting for an IP, check `status.observedState.networks` and `s
 
 ```bash
 kubectl get storagemirrorconfig default -n horizon -o yaml
+kubectl describe storagemirrorconfig default -n horizon   # with its Events
 kubectl get storagemirrors -n horizon
 kubectl get workflows -n workflows -l horizon-sdv.io/module=storage-mirror
 kubectl describe filestoreinstance storage-mirror -n horizon

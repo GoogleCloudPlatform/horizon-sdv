@@ -24,6 +24,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -514,8 +515,9 @@ func TestScheduleAllCondition(t *testing.T) {
 	cfg := config()
 	cfg.Spec.ScheduleAll = scheduleAll("H 2 * * *")
 	k := newTracker(t, interceptor.Funcs{}, cfg)
+	recorder := events.NewFakeRecorder(5)
 	r := &ConfigReconciler{Client: k.c, Namespace: "horizon", WorkflowNamespace: "workflows", Dispatcher: &fakeDispatcher{},
-		TestNFS: &volume.TestNFS{Server: "nfs"}, Now: func() time.Time { return now }}
+		TestNFS: &volume.TestNFS{Server: "nfs"}, Recorder: recorder, Now: func() time.Time { return now }}
 	check := func(want string, change func(*smv1.StorageMirrorConfig)) {
 		t.Helper()
 		var got smv1.StorageMirrorConfig
@@ -531,13 +533,16 @@ func TestScheduleAllCondition(t *testing.T) {
 		_ = k.c.Get(context.Background(), client.ObjectKeyFromObject(cfg), &got)
 		state := ""
 		if c := meta.FindStatusCondition(got.Status.Conditions, conditionScheduleAll); c != nil {
-			state = string(c.Status) + "/" + c.Reason + " " + c.Message
+			state = string(c.Status) + "/" + c.Reason
 		}
-		if strings.TrimSpace(state) != want {
+		if state != want {
 			t.Fatalf("condition %q, want %q", state, want)
 		}
 	}
-	check("False/InvalidSchedule Jenkins hashed cron (H) is not supported; use explicit minutes and hours (UTC)", func(*smv1.StorageMirrorConfig) {})
+	check("False/InvalidSchedule", func(*smv1.StorageMirrorConfig) {})
+	if len(recorder.Events) != 1 || !strings.Contains(<-recorder.Events, "Jenkins hashed cron (H) is not supported; use explicit minutes and hours (UTC)") {
+		t.Fatal("no event tells why the schedule is refused")
+	}
 	check("True/Valid", func(c *smv1.StorageMirrorConfig) { c.Spec.ScheduleAll.Cron = "0 2 * * *" })
 	check("True/Disabled", func(c *smv1.StorageMirrorConfig) { c.Spec.ScheduleAll.Enabled = false })
 	check("", func(c *smv1.StorageMirrorConfig) { c.Spec.ScheduleAll = nil })

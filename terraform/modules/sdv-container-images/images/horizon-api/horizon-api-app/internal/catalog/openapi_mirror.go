@@ -120,11 +120,14 @@ func openapiMirrorPaths() map[string]interface{} {
 			"post": writeOp("importMirrors", "Manage catalog-only mirrors", "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{}` or `{\"mirrors\":[...]}`.", nil, jsonBody("")),
 		},
 		"/v1/storage-mirror/volume": map[string]interface{}{
-			"get":    op("getMirrorVolume", "Volume state", "Filestore instance, capacity, usage and conditions.", nil, nil),
+			"get":    op("getMirrorVolume", "Volume state", "Filestore instance, capacity, usage and conditions. `requestedCapacityGb` is the capacity set in Git (`capacityGb` is the same value, for older clients); `actualCapacityGb` is the last capacity the instance was confirmed with: null until it was ready once, and the previous value while a resize runs or is refused. Conditions hold a fixed message per reason; the cause of an error is in the Kubernetes events of the StorageMirrorConfig.", nil, nil),
 			"delete": writeOp("destroyMirrorVolume", "Destroy the volume", "Two-key: needs mirror.volume.allowDestroy=true in Git and `confirm=<instance>`. Deletes every mirror's data.", []interface{}{q("confirm", "Filestore instance name"), q("force", "true also when mirrors exist")}, nil),
 		},
+		"/v1/storage-mirror/volume/recreate": map[string]interface{}{
+			"post": writeOp("recreateMirrorVolume", "Recreate a destroyed volume", "Creates a new, empty volume after a destroy. 409 while the volume is not destroyed (also when a recreate already runs), while the old Filestore instance, PersistentVolumes or claims are still being removed, or while mirrors exist.", []interface{}{q("confirm", "Filestore instance name")}, nil),
+		},
 		"/v1/storage-mirror/config": map[string]interface{}{
-			"get": op("getMirrorConfig", "Effective StorageMirrorConfig", "Read-only; Git is the only writer.", nil, nil),
+			"get": op("getMirrorConfig", "Effective StorageMirrorConfig", "Read-only; Git is the only writer. Conditions hold a fixed message per reason, as in the volume state; the address and the reserved IP range of the volume are left out.", nil, nil),
 		},
 	}
 }

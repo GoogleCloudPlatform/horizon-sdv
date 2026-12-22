@@ -78,6 +78,7 @@ func mirrorRoutes() []mirrorRoute {
 		{"POST", "/v1/storage-mirror/import", fixed("/api/v1/import"), "mirrors.import"},
 		{"GET", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), ""},
 		{"DELETE", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), "mirrors.volume.destroy"},
+		{"POST", "/v1/storage-mirror/volume/recreate", fixed("/api/v1/volume/recreate"), "mirrors.volume.recreate"},
 		{"GET", "/v1/storage-mirror/config", fixed("/api/v1/config"), ""},
 	}
 }
@@ -103,7 +104,8 @@ func mirrorAuditTarget(r *http.Request) string {
 	if name := r.PathValue("name"); name != "" {
 		return name
 	}
-	return strings.TrimPrefix(r.URL.Path, "/v1/storage-mirror/")
+	// "volume" for every write call on the volume; the action tells them apart.
+	return strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/storage-mirror/"), "/recreate")
 }
 
 func (s *Server) mirrorModuleEnabled(ctx context.Context) (bool, error) {

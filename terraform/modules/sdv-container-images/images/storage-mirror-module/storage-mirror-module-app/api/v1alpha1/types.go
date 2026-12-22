@@ -290,8 +290,12 @@ type VolumeStatus struct {
 	InstanceName string `json:"instanceName,omitempty"`
 	// +optional
 	IP string `json:"ip,omitempty"`
+	// CapacityGb is the capacity set on the Filestore instance; during a resize it is already the new value.
 	// +optional
 	CapacityGb int64 `json:"capacityGb,omitempty"`
+	// ActualCapacityGb is the last capacity Config Connector has confirmed; absent until the instance was ready once.
+	// +optional
+	ActualCapacityGb int64 `json:"actualCapacityGb,omitempty"`
 	// +optional
 	UsedBytes int64 `json:"usedBytes,omitempty"`
 	// +optional

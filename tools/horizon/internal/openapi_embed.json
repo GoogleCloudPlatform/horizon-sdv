@@ -14,7 +14,7 @@
   "paths": {
     "/v1/storage-mirror/config": {
       "get": {
-        "description": "Read-only; Git is the only writer.",
+        "description": "Read-only; Git is the only writer. Conditions hold a fixed message per reason, as in the volume state; the address and the reserved IP range of the volume are left out.",
         "operationId": "getMirrorConfig",
         "responses": {
           "200": {
@@ -998,7 +998,7 @@
         ]
       },
       "get": {
-        "description": "Filestore instance, capacity, usage and conditions.",
+        "description": "Filestore instance, capacity, usage and conditions. `requestedCapacityGb` is the capacity set in Git (`capacityGb` is the same value, for older clients); `actualCapacityGb` is the last capacity the instance was confirmed with: null until it was ready once, and the previous value while a resize runs or is refused. Conditions hold a fixed message per reason; the cause of an error is in the Kubernetes events of the StorageMirrorConfig.",
         "operationId": "getMirrorVolume",
         "responses": {
           "200": {
@@ -1043,6 +1043,68 @@
           }
         },
         "summary": "Volume state",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/volume/recreate": {
+      "post": {
+        "description": "Creates a new, empty volume after a destroy. 409 while the volume is not destroyed (also when a recreate already runs), while the old Filestore instance, PersistentVolumes or claims are still being removed, or while mirrors exist.",
+        "operationId": "recreateMirrorVolume",
+        "parameters": [
+          {
+            "description": "Filestore instance name",
+            "in": "query",
+            "name": "confirm",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Recreate a destroyed volume",
         "tags": [
           "Storage Mirror"
         ]

@@ -173,6 +173,16 @@ func InstanceCapacityGb(u *unstructured.Unstructured) int64 {
 	return 0
 }
 
+// ActualCapacityGb returns the capacity the instance has in Google Cloud. Config Connector does not report it by itself: it
+// is the capacity of the spec once Config Connector has applied that spec (Ready for the current generation).
+func ActualCapacityGb(u *unstructured.Unstructured) (int64, bool) {
+	if seen, found, _ := unstructured.NestedInt64(u.Object, "status", "observedGeneration"); found && seen < u.GetGeneration() {
+		return 0, false
+	}
+	gb := InstanceCapacityGb(u)
+	return gb, gb > 0 && InstanceReady(u)
+}
+
 // SetInstanceCapacityGb sets spec.fileShares[0].capacityGb.
 func SetInstanceCapacityGb(u *unstructured.Unstructured, gb int64) {
 	shares, _, _ := unstructured.NestedSlice(u.Object, "spec", "fileShares")

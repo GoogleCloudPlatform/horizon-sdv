@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -26,6 +27,7 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -64,14 +66,29 @@ type Usage struct {
 // ConfigReconciler reconciles StorageMirrorConfig/default into the Filestore instance and consumer claims.
 type ConfigReconciler struct {
 	client.Client
+	// APIReader reads from the API server. The volume objects are read with it: after a destroy the cache can still show
+	// the old ones.
+	APIReader         client.Reader
 	Namespace         string
 	WorkflowNamespace string
 	ProjectID         string
 	Dispatcher        Dispatcher
 	Events            chan event.GenericEvent
 	Now               func() time.Time
+	// Recorder writes the Events with the raw text of problems (report).
+	Recorder events.EventRecorder
 	// TestNFS replaces Filestore with a plain NFS export (kind end-to-end harness only).
 	TestNFS *volume.TestNFS
+
+	reportMu sync.Mutex
+	reported map[string]reportedProblem
+}
+
+func (r *ConfigReconciler) live() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
 }
 
 func (r *ConfigReconciler) now() time.Time {
@@ -113,29 +130,36 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, nil
 	}
 	var cfg smv1.StorageMirrorConfig
-	if err := r.Get(ctx, req.NamespacedName, &cfg); err != nil {
+	if err := r.live().Get(ctx, req.NamespacedName, &cfg); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	st := *cfg.Status.DeepCopy()
 	st.ObservedGeneration = cfg.Generation
 	if err := ValidateSchedules(cfg.Spec.Schedules); err != nil {
-		cond(&st, "SchedulesValid", metav1.ConditionFalse, "InvalidSchedule", err.Error(), cfg.Generation)
+		SetConfigCondition(&st, "SchedulesValid", metav1.ConditionFalse, "InvalidSchedule", cfg.Generation)
+		r.report(ctx, &cfg, &st, "SchedulesValid", err.Error())
 	} else {
-		cond(&st, "SchedulesValid", metav1.ConditionTrue, "Valid", "", cfg.Generation)
+		SetConfigCondition(&st, "SchedulesValid", metav1.ConditionTrue, "Valid", cfg.Generation)
 	}
 	if all := cfg.Spec.ScheduleAll; all == nil {
 		meta.RemoveStatusCondition(&st.Conditions, conditionScheduleAll)
 	} else if !all.Enabled {
-		cond(&st, conditionScheduleAll, metav1.ConditionTrue, "Disabled", "", cfg.Generation)
+		SetConfigCondition(&st, conditionScheduleAll, metav1.ConditionTrue, "Disabled", cfg.Generation)
 	} else if _, err := ValidateScheduleAll(all); err != nil {
-		cond(&st, conditionScheduleAll, metav1.ConditionFalse, "InvalidSchedule", err.Error(), cfg.Generation)
+		SetConfigCondition(&st, conditionScheduleAll, metav1.ConditionFalse, "InvalidSchedule", cfg.Generation)
+		r.report(ctx, &cfg, &st, conditionScheduleAll, err.Error())
 	} else {
-		cond(&st, conditionScheduleAll, metav1.ConditionTrue, "Valid", "", cfg.Generation)
+		SetConfigCondition(&st, conditionScheduleAll, metav1.ConditionTrue, "Valid", cfg.Generation)
 	}
 
-	if cfg.Annotations[AnnotationVolumeDestroyed] == "true" {
+	if VolumeDestroyed(&cfg) {
+		// Nothing that was observed on the old volume holds any more, and a recreated one gets its volume-init at once.
 		st.Volume = smv1.VolumeStatus{Phase: "Destroyed"}
-		cond(&st, "VolumeReady", metav1.ConditionFalse, "Destroyed", "volume destroyed through the API; remove the annotation to recreate", cfg.Generation)
+		st.VolumeInitRequestID, st.VolumeInitRequestedAt = "", nil
+		for _, t := range []string{"ConsumersReady", "ResizeAccepted", "VolumeInitialized"} {
+			meta.RemoveStatusCondition(&st.Conditions, t)
+		}
+		SetConfigCondition(&st, "VolumeReady", metav1.ConditionFalse, "Destroyed", cfg.Generation)
 		return ctrl.Result{}, r.writeStatus(ctx, &cfg, st)
 	}
 
@@ -145,10 +169,12 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		st.Volume.InstanceName = "test-nfs"
 		st.Volume.IP = ip
 		st.Volume.CapacityGb = cfg.Spec.Volume.CapacityGb
+		st.Volume.ActualCapacityGb = cfg.Spec.Volume.CapacityGb
 	} else {
 		inst, err := r.ensureInstance(ctx, &cfg, &st)
 		if err != nil {
-			cond(&st, "VolumeReady", metav1.ConditionFalse, "InstanceError", err.Error(), cfg.Generation)
+			SetConfigCondition(&st, "VolumeReady", metav1.ConditionFalse, "InstanceError", cfg.Generation)
+			r.report(ctx, &cfg, &st, "VolumeReady", err.Error())
 			_ = r.writeStatus(ctx, &cfg, st)
 			return ctrl.Result{RequeueAfter: time.Minute}, err
 		}
@@ -164,25 +190,29 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if ip == "" {
 		st.Volume.Phase = "Provisioning"
 		if kccReason != "" || kccMsg != "" {
-			cond(&st, "VolumeReady", metav1.ConditionFalse, "InstanceNotReady", fmt.Sprintf("Config Connector reports the Filestore instance not Ready (%s): %s", kccReason, kccMsg), cfg.Generation)
+			SetConfigCondition(&st, "VolumeReady", metav1.ConditionFalse, "InstanceNotReady", cfg.Generation)
+			r.report(ctx, &cfg, &st, "VolumeReady", fmt.Sprintf("Config Connector reports the Filestore instance not Ready (%s): %s", kccReason, kccMsg))
 		} else {
-			cond(&st, "VolumeReady", metav1.ConditionFalse, "Provisioning", "waiting for Config Connector to report the Filestore instance Ready with an IP", cfg.Generation)
+			// No Ready condition yet, or Ready without an IP.
+			SetConfigCondition(&st, "VolumeReady", metav1.ConditionFalse, "Provisioning", cfg.Generation)
 		}
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, r.writeStatus(ctx, &cfg, st)
 	}
 	st.Volume.Phase = "Ready"
-	cond(&st, "VolumeReady", metav1.ConditionTrue, "Ready", "", cfg.Generation)
+	SetConfigCondition(&st, "VolumeReady", metav1.ConditionTrue, "Ready", cfg.Generation)
 
 	conflicts, err := r.ensureConsumers(ctx, &cfg, ip)
 	if err != nil {
-		cond(&st, "ConsumersReady", metav1.ConditionFalse, "Error", err.Error(), cfg.Generation)
+		SetConfigCondition(&st, "ConsumersReady", metav1.ConditionFalse, "Error", cfg.Generation)
+		r.report(ctx, &cfg, &st, "ConsumersReady", err.Error())
 		_ = r.writeStatus(ctx, &cfg, st)
 		return ctrl.Result{RequeueAfter: time.Minute}, err
 	}
 	if len(conflicts) > 0 {
-		cond(&st, "ConsumersReady", metav1.ConditionFalse, "JenkinsClaimConflict", fmt.Sprintf("claims not owned by the module left untouched: %v", conflicts), cfg.Generation)
+		SetConfigCondition(&st, "ConsumersReady", metav1.ConditionFalse, "JenkinsClaimConflict", cfg.Generation)
+		r.report(ctx, &cfg, &st, "ConsumersReady", fmt.Sprintf("claims not owned by the module left untouched: %v", conflicts))
 	} else {
-		cond(&st, "ConsumersReady", metav1.ConditionTrue, "Bound", "", cfg.Generation)
+		SetConfigCondition(&st, "ConsumersReady", metav1.ConditionTrue, "Bound", cfg.Generation)
 	}
 
 	if err := r.reconcileCatalog(ctx, &cfg, &st); err != nil {
@@ -197,14 +227,16 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 func (r *ConfigReconciler) ensureInstance(ctx context.Context, cfg *smv1.StorageMirrorConfig, st *smv1.StorageMirrorConfigStatus) (*unstructured.Unstructured, error) {
 	if err := volume.ValidateCapacity(cfg.Spec.Volume.CapacityGb); err != nil {
-		cond(st, "ResizeAccepted", metav1.ConditionFalse, "ResizeRejected", err.Error(), cfg.Generation)
+		SetConfigCondition(st, "ResizeAccepted", metav1.ConditionFalse, "ResizeRejected", cfg.Generation)
+		r.report(ctx, cfg, st, "ResizeAccepted", err.Error())
 		return nil, err
 	}
 	desired := volume.FilestoreInstance(r.Namespace, r.ProjectID, cfg.Spec.Volume)
 	cur := &unstructured.Unstructured{}
 	cur.SetGroupVersionKind(volume.FilestoreGVK)
-	err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: volume.FilestoreInstanceName}, cur)
+	err := r.live().Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: volume.FilestoreInstanceName}, cur)
 	if apierrors.IsNotFound(err) {
+		st.Volume.ActualCapacityGb = 0
 		if err := r.Create(ctx, desired); err != nil {
 			return nil, fmt.Errorf("create FilestoreInstance: %w", err)
 		}
@@ -212,6 +244,10 @@ func (r *ConfigReconciler) ensureInstance(ctx context.Context, cfg *smv1.Storage
 	}
 	if err != nil {
 		return nil, err
+	}
+	// Before the changes below: they are only requested until Config Connector has applied them.
+	if gb, ok := volume.ActualCapacityGb(cur); ok {
+		st.Volume.ActualCapacityGb = gb
 	}
 	metaChanged := volume.SyncFilestoreAnnotations(cur, desired)
 	have := volume.InstanceCapacityGb(cur)
@@ -221,11 +257,13 @@ func (r *ConfigReconciler) ensureInstance(ctx context.Context, cfg *smv1.Storage
 	case want > have:
 		volume.SetInstanceCapacityGb(cur, want)
 		capacityChanged = true
-		cond(st, "ResizeAccepted", metav1.ConditionTrue, "Resizing", fmt.Sprintf("%d -> %d GiB", have, want), cfg.Generation)
+		SetConfigCondition(st, "ResizeAccepted", metav1.ConditionTrue, "Resizing", cfg.Generation)
+		log.FromContext(ctx).Info("resizing the Filestore instance", "fromGb", have, "toGb", want)
 	case want < have:
-		cond(st, "ResizeAccepted", metav1.ConditionFalse, "ResizeRejected", fmt.Sprintf("shrinking from %d to %d GiB is not supported", have, want), cfg.Generation)
+		SetConfigCondition(st, "ResizeAccepted", metav1.ConditionFalse, "ResizeRejected", cfg.Generation)
+		r.report(ctx, cfg, st, "ResizeAccepted", fmt.Sprintf("shrinking from %d to %d GiB is not supported", have, want))
 	default:
-		cond(st, "ResizeAccepted", metav1.ConditionTrue, "Steady", "", cfg.Generation)
+		SetConfigCondition(st, "ResizeAccepted", metav1.ConditionTrue, "Steady", cfg.Generation)
 	}
 	if metaChanged || capacityChanged {
 		if err := r.Update(ctx, cur); err != nil {
@@ -243,7 +281,7 @@ func (r *ConfigReconciler) ensureConsumers(ctx context.Context, cfg *smv1.Storag
 	var conflicts []string
 	for _, c := range volume.Consumers(cfg.Spec) {
 		var pvc corev1.PersistentVolumeClaim
-		err := r.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.ClaimName}, &pvc)
+		err := r.live().Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.ClaimName}, &pvc)
 		if err == nil && pvc.Labels[smv1.LabelModule] != smv1.ModuleName {
 			conflicts = append(conflicts, c.Namespace+"/"+c.ClaimName)
 			continue
@@ -269,7 +307,7 @@ func (r *ConfigReconciler) ensureConsumers(ctx context.Context, cfg *smv1.Storag
 
 func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.PersistentVolume) error {
 	var pv corev1.PersistentVolume
-	err := r.Get(ctx, client.ObjectKey{Name: want.Name}, &pv)
+	err := r.live().Get(ctx, client.ObjectKey{Name: want.Name}, &pv)
 	if apierrors.IsNotFound(err) {
 		return r.Create(ctx, want)
 	}
@@ -289,15 +327,15 @@ func (r *ConfigReconciler) ensurePV(ctx context.Context, want *corev1.Persistent
 // reconcileCatalog starts volume-init until the agent has reported the catalog, applies usage and adoption.
 func (r *ConfigReconciler) reconcileCatalog(ctx context.Context, cfg *smv1.StorageMirrorConfig, st *smv1.StorageMirrorConfigStatus) error {
 	var cm corev1.ConfigMap
-	err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: catalog.ConfigMapName}, &cm)
+	err := r.live().Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: catalog.ConfigMapName}, &cm)
 	if apierrors.IsNotFound(err) {
-		cond(st, "VolumeInitialized", metav1.ConditionFalse, "Pending", "waiting for storage-mirror-volume-init to report the catalog", cfg.Generation)
+		SetConfigCondition(st, "VolumeInitialized", metav1.ConditionFalse, "Pending", cfg.Generation)
 		return r.maybeVolumeInit(ctx, st)
 	}
 	if err != nil {
 		return err
 	}
-	cond(st, "VolumeInitialized", metav1.ConditionTrue, "CatalogReported", "", cfg.Generation)
+	SetConfigCondition(st, "VolumeInitialized", metav1.ConditionTrue, "CatalogReported", cfg.Generation)
 	var u Usage
 	if json.Unmarshal([]byte(cm.Data[catalog.KeyUsage]), &u) == nil && u.CapacityBytes > 0 {
 		st.Volume.UsedBytes = u.UsedBytes
@@ -378,8 +416,4 @@ func (r *ConfigReconciler) writeStatus(ctx context.Context, cfg *smv1.StorageMir
 		cur.Status = st
 		return r.Status().Update(ctx, &cur)
 	})
-}
-
-func cond(st *smv1.StorageMirrorConfigStatus, t string, s metav1.ConditionStatus, reason, msg string, gen int64) {
-	meta.SetStatusCondition(&st.Conditions, metav1.Condition{Type: t, Status: s, Reason: reason, Message: truncate(msg, 512), ObservedGeneration: gen})
 }

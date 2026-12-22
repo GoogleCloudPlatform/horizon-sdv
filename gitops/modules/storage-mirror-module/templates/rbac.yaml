@@ -51,6 +51,10 @@ rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Events on the StorageMirrorConfig with the cause of a problem; patch counts repeated ones.
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
   # API token and TLS Secrets, created on first start (RBAC cannot restrict create by name).
   - apiGroups: [""]
     resources: ["secrets"]

@@ -472,7 +472,7 @@ func importCmd() *cobra.Command {
 }
 
 func volumeCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "volume",
 		Short: "Show the mirror volume (Filestore instance, capacity, usage)",
 		Args:  cobra.NoArgs,
@@ -480,6 +480,35 @@ func volumeCmd() *cobra.Command {
 			return getAndPrint(cmd, "/volume")
 		},
 	}
+	cmd.AddCommand(volumeRecreateCmd())
+	return cmd
+}
+
+func volumeRecreateCmd() *cobra.Command {
+	var instance string
+	cmd := &cobra.Command{
+		Use:   "recreate --confirm NAME",
+		Short: "Create a new, empty volume after a destroy",
+		Long: "Create a new, empty volume after a destroy. NAME is the Filestore instance name shown by \"horizon mirror volume\". " +
+			"Refused while the volume is not destroyed, while the old volume is still being removed, or while mirrors exist.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			b, err := c.MirrorDo(cmd.Context(), http.MethodPost, "/volume/recreate?confirm="+url.QueryEscape(instance), nil)
+			if err != nil {
+				return err
+			}
+			return horizon.CmdMirrorPrint(cmd.OutOrStdout(), b, func(map[string]interface{}) string {
+				return "volume " + instance + ": recreate requested (horizon mirror volume shows its state)"
+			})
+		},
+	}
+	cmd.Flags().StringVar(&instance, "confirm", "", "Name of the Filestore instance")
+	_ = cmd.MarkFlagRequired("confirm")
+	return cmd
 }
 
 func configCmd() *cobra.Command {

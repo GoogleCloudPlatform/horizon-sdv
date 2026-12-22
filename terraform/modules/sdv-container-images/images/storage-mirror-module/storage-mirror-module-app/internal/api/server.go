@@ -99,6 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/import", s.importMirrors)
 	mux.HandleFunc("GET /api/v1/volume", s.getVolume)
 	mux.HandleFunc("DELETE /api/v1/volume", s.destroyVolume)
+	mux.HandleFunc("POST /api/v1/volume/recreate", s.recreateVolume)
 	mux.HandleFunc("GET /api/v1/config", s.getConfig)
 	mux.HandleFunc("PUT /internal/v1/runs/{runId}/progress", s.putProgress)
 	mux.HandleFunc("POST /internal/v1/catalog", s.postCatalog)

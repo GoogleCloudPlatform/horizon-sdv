@@ -52,7 +52,7 @@ func runMirrorWith(t *testing.T, answer string, args ...string) ([]string, strin
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = append(got, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+string(b)))
+		got = append(got, strings.TrimSpace(r.Method+" "+r.URL.RequestURI()+" "+string(b)))
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(answer))
 	}))
@@ -99,6 +99,19 @@ func TestRunOptionFlags(t *testing.T) {
 func TestSyncKindNeedsAll(t *testing.T) {
 	if got, _, err := runMirrorWith(t, `{}`, "sync", "a", "--kind", "repo"); err == nil || len(got) != 0 {
 		t.Fatalf("error %v, requests %q", err, got)
+	}
+}
+
+func TestVolumeRecreate(t *testing.T) {
+	got, out, err := runMirrorWith(t, `{"instance":"a&b","status":"recreating"}`, "volume", "recreate", "--confirm", "a&b")
+	if err != nil || len(got) != 1 || got[0] != "POST /v1/storage-mirror/volume/recreate?confirm=a%26b" || !strings.HasPrefix(out, "volume a&b: recreate requested") {
+		t.Fatalf("%v %q %q", err, got, out)
+	}
+	if got, _, err := runMirrorWith(t, `{}`, "volume", "recreate"); err == nil || len(got) != 0 {
+		t.Fatalf("without --confirm: error %v, requests %q", err, got)
+	}
+	if got := runMirror(t, "volume"); len(got) != 1 || got[0] != "GET /v1/storage-mirror/volume" {
+		t.Fatalf("volume: %q", got)
 	}
 }
 

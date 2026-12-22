@@ -424,10 +424,17 @@ spec:
               volume:
                 description: VolumeStatus is the observed volume state.
                 properties:
+                  actualCapacityGb:
+                    description: ActualCapacityGb is the last capacity Config Connector
+                      has confirmed; absent until the instance was ready once.
+                    format: int64
+                    type: integer
                   availableBytes:
                     format: int64
                     type: integer
                   capacityGb:
+                    description: CapacityGb is the capacity set on the Filestore instance;
+                      during a resize it is already the new value.
                     format: int64
                     type: integer
                   instanceName:

@@ -36,6 +36,7 @@ import (
 	smv1 "storage-mirror-module/api/v1alpha1"
 	"storage-mirror-module/internal/controller"
 	"storage-mirror-module/internal/state"
+	"storage-mirror-module/internal/volume"
 )
 
 func newServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
@@ -45,6 +46,8 @@ func newServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	_ = smv1.AddToScheme(s)
 	s.AddKnownTypeWithName(controller.WorkflowGVK, &unstructured.Unstructured{})
 	s.AddKnownTypeWithName(controller.WorkflowGVK.GroupVersion().WithKind("WorkflowList"), &unstructured.UnstructuredList{})
+	s.AddKnownTypeWithName(volume.FilestoreGVK, &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(volume.FilestoreGVK.GroupVersion().WithKind("FilestoreInstanceList"), &unstructured.UnstructuredList{})
 	cfg := &smv1.StorageMirrorConfig{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "horizon"}, Spec: smv1.StorageMirrorConfigSpec{
 		Volume:   smv1.VolumeSpec{CapacityGb: 2048},
 		Defaults: smv1.MirrorDefaults{Repo: smv1.RepoDefaults{ManifestURL: "https://android.googlesource.com/platform/manifest"}},
