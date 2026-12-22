@@ -255,10 +255,8 @@ If you use a **private** repository, set **`REPO_USERNAME`** and **`REPO_PASSWOR
 This defines the branch/tag to use from `ANDROID_CUTTLEFISH_REPO_URL`, e.g.
 
 - `main` - the main working branch of `android-cuttlefish`
-- `v1.55.3` - use with Debian 12 (bookworm)
-- `v1.55.5` - use with Debian 13 (trixie) or later
+- `v1.55.5` - default tag; Debian 12 (bookworm) and Debian 13 (trixie)
 - `horizon/main` - a private repository fork of `main`
-- `horizon/v1.55.3` - a private fork of tag `v1.55.3`
 - `horizon/v1.55.5` - a private fork of tag `v1.55.5`
 
 User may define any valid version so long as that version contains `tools/buildutils/build_packages.sh` which is a dependency for these scripts.
@@ -384,7 +382,7 @@ Build VMs need outbound **Hypertext Transfer Protocol Secure (HTTPS)** to distro
 
 Override the OS image version string. Images age out; refresh periodically.
 
-- **x86_64 Debian 12 (bookworm) on `debian-cloud`:** job default `debian-12-bookworm-v20260114`, with Cuttlefish `v1.55.3`.
+- **x86_64 Debian 12 (bookworm) on `debian-cloud`:** job default `debian-12-bookworm-v20260114`, with Cuttlefish `v1.55.5`.
 - **x86_64 Debian 13 (trixie) on `debian-cloud`:** `debian-13-trixie-v20261202`, with `ANDROID_CUTTLEFISH_REVISION` set to `v1.55.5` or later.
 - **ARM64:** Ubuntu ARM64 family (see **`ubuntu-os-cloud`** / Jammy variants).
 

@@ -88,11 +88,9 @@ the repo credentials, i.e.
       defaultValue('')
       description('''<p>The branch/tag version of Android Cuttlefish to use, e.g.</p>
         <ul>
-          <li>v1.55.3</li>
           <li>v1.55.5</li>
           <li>main</li>
           <li>horizon/main</li>
-          <li>horizon/v1.55.3</li>
           <li>horizon/v1.55.5</li>
         </ul>
         <p>Mandatory for instance creation, not applicable for deletion if <code>CUTTLEFISH_INSTANCE_NAME</code> is defined.</p>
@@ -103,9 +101,9 @@ the repo credentials, i.e.
     stringParam {
       name('CUTTLEFISH_INSTANCE_NAME')
       defaultValue('')
-      description('''<p>Optional parameter to define the unique name used for the instance template, e.g.  <i>cuttlefish-vm-instance-test-v1553</i><br/>
+      description('''<p>Optional parameter to define the unique name used for the instance template, e.g.  <i>cuttlefish-vm-instance-test-v1555</i><br/>
         Name must start with <i>cuttlefish-vm</i>, refer to docs for details on regex requirements for name.<br/>
-        Default: The name will be automatically derived from <code>ANDROID_CUTTLEFISH_REVISION</code>, e.g.  <i>cuttlefish-vm-v1553</i><br/><br/></p>''')
+        Default: The name will be automatically derived from <code>ANDROID_CUTTLEFISH_REVISION</code>, e.g.  <i>cuttlefish-vm-v1555</i><br/><br/></p>''')
       trim(true)
     }
 
@@ -270,7 +268,7 @@ the repo credentials, i.e.
       name('OS_VERSION')
       defaultValue('debian-12-bookworm-v20260114')
       description('''<p>Disk image OS version.<br/>
-        Default <code>debian-12-bookworm-v20260114</code> with Cuttlefish <code>v1.55.3</code>. For Debian 13 use <code>debian-13-trixie-v20261202</code> and Cuttlefish <code>v1.55.5</code> or later.<br/>
+        Default <code>debian-12-bookworm-v20260114</code> with Cuttlefish <code>v1.55.5</code>. For Debian 13 use <code>debian-13-trixie-v20261202</code> and Cuttlefish <code>v1.55.5</code> or later.<br/>
         Select the OS version name based on project and family, e.g. <code>gcloud compute images list</code><br/>
         Reference: <a href="https://cloud.google.com/sdk/gcloud/reference/compute/instance-templates/create" target="_blank">gcloud compute instance-templates create</a>, i.e. <i>--create-disk</i></p>''')
       trim(true)

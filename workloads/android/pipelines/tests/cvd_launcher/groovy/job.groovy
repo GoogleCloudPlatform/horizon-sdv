@@ -79,10 +79,8 @@ pipelineJob(cvdJobFullName) {
       defaultValue("${JENKINS_GCE_CLOUD_LABEL}")
       description('''<p>The Jenkins GCE Clouds label for the Cuttlefish instance template, e.g.<br/></p>
         <ul>
-          <li>cuttlefish-vm-v1553</li>
           <li>cuttlefish-vm-v1555</li>
           <li>cuttlefish-vm-main</li>
-          <li>cuttlefish-vm-v1553-arm64</li>
           <li>cuttlefish-vm-v1555-arm64</li>
           <li>cuttlefish-vm-main-arm64</li>
         </ul>''')

@@ -88,11 +88,9 @@ the repo credentials, i.e.
       defaultValue('')
       description('''<p>The branch/tag version of Android Cuttlefish to use, e.g.</p>
         <ul>
-          <li>v1.55.3</li>
           <li>v1.55.5</li>
           <li>main</li>
           <li>horizon/main</li>
-          <li>horizon/v1.55.3</li>
           <li>horizon/v1.55.5</li>
         </ul>
         <p>Mandatory for instance creation, not applicable for deletion if <code>CUTTLEFISH_INSTANCE_NAME</code> is defined.</p>
@@ -104,9 +102,9 @@ the repo credentials, i.e.
     stringParam {
       name('CUTTLEFISH_INSTANCE_NAME')
       defaultValue('')
-      description('''<p>Optional parameter to define the unique name used for the instance template, e.g.  <i>cuttlefish-vm-instance-test-v1553-arm64</i><br/>
+      description('''<p>Optional parameter to define the unique name used for the instance template, e.g.  <i>cuttlefish-vm-instance-test-v1555-arm64</i><br/>
         Name must start with <i>cuttlefish-vm</i>, refer to docs for details on regex requirements for name.<br/>
-        Default: The name will be automatically derived from <code>ANDROID_CUTTLEFISH_REVISION</code>, e.g.  <i>cuttlefish-vm-v1553-arm64</i><br/><br/></p>''')
+        Default: The name will be automatically derived from <code>ANDROID_CUTTLEFISH_REVISION</code>, e.g.  <i>cuttlefish-vm-v1555-arm64</i><br/><br/></p>''')
       trim(true)
     }
 

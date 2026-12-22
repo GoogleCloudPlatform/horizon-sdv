@@ -74,7 +74,6 @@ One-time setup requirements.
 This is the label that identifies the GCE Cloud label which will be used to identify the Cuttlefish VM instance, e.g.
 
 - `cuttlefish-vm-main`
-- `cuttlefish-vm-v1553`
 - `cuttlefish-vm-v1555`
 - `cuttlefish-vm-v1555-arm64`
 
