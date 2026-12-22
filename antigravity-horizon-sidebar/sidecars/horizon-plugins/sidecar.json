@@ -1,0 +1,40 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "env": {
+    "NODE_USE_ENV_PROXY": "1",
+    "NO_PROXY": "localhost,127.0.0.1,::1,[::1]",
+    "no_proxy": "localhost,127.0.0.1,::1,[::1]"
+  },
+  "restart_policy": "always",
+  "watch_files": [
+    "main.mjs",
+    "index.html",
+    "styles.css"
+  ],
+  "display_name": "Horizon",
+  "description": "Browse Horizon SDV agent plugins from GitHub or private catalogs, manage Horizon & gcloud CLIs, and install or uninstall directly via an in-panel approval dialog.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": true
+  },
+  "sandbox": {
+    "disable_sandbox": true
+  },
+  "ui_config": {
+    "display_name": "Horizon",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Horizon",
+        "show_in_toolbar": true
+      },
+      {
+        "path": "/?view=sidebar",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
+        "title": "Horizon"
+      }
+    ]
+  }
+}
