@@ -46,8 +46,7 @@ Terraform plan for **your** state before you apply.
   `storage-gcs`, so enable `storage-gcs` first.
 - New optional module `storage-mirror` (Storage Mirror). Terraform builds its images and passes
   `storageMirror.network` and `containerImages.storageMirrorModule` / `storageMirrorSync` to Module Manager. Horizon API
-  1.2.0 adds `/v1/storage-mirror/*`, and `keycloak-post-horizon-api` 1.1.0 creates the realm role
-  `horizon-storage-mirror-admin`.
+  1.2.0 adds `/v1/storage-mirror/*` and the capability `mirrors.admin` (role `admin`) for changing mirrors.
 - There are no new `terraform.tfvars` keys.
 
 ## Prerequisites
@@ -101,8 +100,8 @@ Enable `storage-mirror` in the Developer Portal to replace the Jenkins `Android/
 required values are in [gitops/modules/storage-mirror-module/README.md](../../gitops/modules/storage-mirror-module/README.md);
 to reuse the Filestore instance of an existing Jenkins mirror, set `mirror.volume.existingInstance` (chart
 `values.yaml`), and either set `mirror.adoptExisting: true` or bring the catalog entries under management with
-`POST /api/v1/import`. Grant
-`horizon-storage-mirror-admin` to the users who manage mirrors.
+`POST /api/v1/import`. Users who manage mirrors need the `admin` client role of `horizon-api` (members of the Keycloak
+`administrators` group have it); `viewer` can read mirrors.
 
 ## Related documentation
 

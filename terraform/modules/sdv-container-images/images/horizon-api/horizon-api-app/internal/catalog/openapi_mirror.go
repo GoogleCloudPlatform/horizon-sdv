@@ -56,11 +56,11 @@ func openapiMirrorPaths() map[string]interface{} {
 	}
 	writeOp := func(id, summary, desc string, params []interface{}, body map[string]interface{}) map[string]interface{} {
 		o := op(id, summary, desc, params, body)
-		also := ", or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+		also := " (capability `mirrors.admin`)"
 		if id == "destroyMirrorVolume" {
-			also += ". Volume destruction must also be enabled in Git"
+			also += ", or volume destruction is not enabled in Git (the module's `{\"error\"}` body)"
 		}
-		o["responses"].(map[string]interface{})["403"] = forbiddenOrPlainTextResponseDoc("viewer", also)
+		o["responses"].(map[string]interface{})["403"] = forbiddenResponseDoc("admin", also)
 		return o
 	}
 	q := func(n, d string) map[string]interface{} {

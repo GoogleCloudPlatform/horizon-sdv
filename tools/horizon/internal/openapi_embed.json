@@ -102,14 +102,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -239,14 +234,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -322,14 +312,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -459,14 +444,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -650,14 +630,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -717,14 +692,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -786,14 +756,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"
@@ -861,14 +826,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/Forbidden"
                 }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
               }
             },
-            "description": "Forbidden: role checks are on and the caller ranks below `viewer`, or the caller lacks the configured Storage Mirror realm role (default `horizon-storage-mirror-admin`). The realm role is checked independently of client role checks. Volume destruction must also be enabled in Git"
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`), or volume destruction is not enabled in Git (the module's `{\"error\"}` body)"
           },
           "404": {
             "description": "Not found, or the storage-mirror module is not enabled"

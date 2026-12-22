@@ -93,10 +93,6 @@ spec:
               value: /etc/storage-mirror-token/horizon-api
             - name: MIRROR_MODULE_CA_FILE
               value: /etc/storage-mirror/ca.crt
-            {{- if .Values.mirrorAdminRole }}
-            - name: MIRROR_ADMIN_ROLE
-              value: {{ .Values.mirrorAdminRole | quote }}
-            {{- end }}
             {{- if .Values.gceMetadataHost }}
             - name: GCE_METADATA_HOST
               value: {{ .Values.gceMetadataHost | quote }}

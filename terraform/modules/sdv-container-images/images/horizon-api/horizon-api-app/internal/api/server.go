@@ -79,8 +79,6 @@ type Options struct {
 	MirrorModuleToken     string
 	MirrorModuleTokenFile string
 	MirrorModuleCAFile    string
-	// MirrorAdminRole, when set, is the Keycloak realm role required for mutating mirror calls.
-	MirrorAdminRole string
 	// MirrorModuleEnabled overrides the Module Manager lookup (tests).
 	MirrorModuleEnabled func(ctx context.Context) (bool, error)
 }

@@ -700,6 +700,7 @@ func TestMe(t *testing.T) {
 	wantRows := []capabilityRow{
 		{"platform.view", "platform", "viewer"},
 		{"platform.modules", "platform", "admin"},
+		{"mirrors.admin", "mirrors", "admin"},
 		{"platform.settings", "platform", "admin"},
 		{"platform.adminApplications", "platform", "admin"},
 		{"platform.openArgoWorkflows", "platform", "developer"},
@@ -914,7 +915,11 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 		{"GET", "/v1/artifacts/buckets/{bucket}/objects", "viewer"},
 	}
 	for _, rt := range mirrorRoutes() {
-		gated = append(gated, operation{rt.method, rt.pattern, "viewer"})
+		role := "viewer"
+		if rt.mutating() {
+			role = "admin"
+		}
+		gated = append(gated, operation{rt.method, rt.pattern, role})
 	}
 	seen := make(map[string]bool, len(gated))
 	for _, op := range gated {
@@ -932,8 +937,8 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 			t.Errorf("%s %s: 403 body schema = %v, want the Forbidden schema", op.method, op.path, got)
 		}
 		if strings.HasPrefix(op.path, "/v1/storage-mirror/") && op.method != http.MethodGet {
-			if !strings.Contains(forbidden.Description, "horizon-storage-mirror-admin") || forbidden.Content["text/plain"].Schema["type"] != "string" {
-				t.Errorf("%s %s: 403 must also document the mirror realm role and plain-text response", op.method, op.path)
+			if !strings.Contains(forbidden.Description, "`"+capMirrorsAdmin.ID+"`") {
+				t.Errorf("%s %s: 403 must name the %s capability", op.method, op.path, capMirrorsAdmin.ID)
 			}
 		}
 	}

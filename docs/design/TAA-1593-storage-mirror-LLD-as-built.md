@@ -60,8 +60,8 @@ The module adds, as a Module Manager module named `storage-mirror`:
   (`WF/templates/workflowtemplates.yaml:14-18`, `WF/templates/sensors.yaml:14-101`).
 - Two mirror kinds: `repo` (AOSP `repo init --mirror` / `repo sync`) and `git` (one bare repository), each with
   optional git-lfs (`AGT/internal/mirror/agent.go:337-385`, `AGT/internal/mirror/agent.go:583-610`).
-- A Horizon API proxy at `/v1/storage-mirror/*` with six reads and eight audited mutations. All routes use
-  `platform.view`; mutations additionally require the configured Keycloak realm role by default (sections 9.2 and 11.5).
+- A Horizon API proxy at `/v1/storage-mirror/*` with six reads and eight audited mutations. Reads use
+  `platform.view` (`viewer`); mutations use `mirrors.admin` (`admin`) (sections 9.2 and 11.5).
 - Horizon CLI command `horizon mirror` (`CLI/cmd/mirror/mirror.go:33-43`).
 - The on-disk layout and catalog of the Jenkins mirror jobs (`/mnt/mirror-filestore-pvc/horizon-mirrors/<dir>`,
   `metadata.yaml`) (`CH/values.yaml:71-74`, `AGT/internal/catalog/catalog.go:15-37`).
@@ -123,7 +123,7 @@ flowchart LR
 | Child Application `mod-storage-mirror-argo-workflows` | `argocd` | n/a | `CH/templates/application-argo-workflows.yaml:17-63` |
 | WorkflowTemplates, semaphore ConfigMap, SA `storage-mirror-sync` | `{prefix}workflows` | SA `storage-mirror-sync` | `WF/templates/workflowtemplates.yaml:20-290` |
 | Sensors | `{prefix}argo-events` | SA `sensor-submit-workflow` (baseline) | `WF/templates/sensors.yaml:20-101` |
-| Horizon API proxy | `{prefix}horizon-api` | Keycloak user token, shared Horizon RBAC and mirror realm role for writes | `HAPI/internal/api/mirrors.go`, `AUTH/verifier.go` |
+| Horizon API proxy | `{prefix}horizon-api` | Keycloak user token, shared Horizon RBAC (`mirrors.admin` for writes) | `HAPI/internal/api/mirrors.go`, `HAPI/internal/api/access.go` |
 
 Namespaces are `{namespacePrefix}horizon`, `workflows`, `jenkins`, `horizon-api`, `argo-events`
 (`CH/templates/_helpers.tpl:24-42`).
@@ -153,7 +153,6 @@ The API Secrets are not chart templates; the controller creates them (section 11
 | `storage-mirror-module-app` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/manager` | `gcr.io/distroless/static-debian12:nonroot` | `versions.yaml:95-96`, `terraform/modules/base/locals.tf:66-70`, `CTL/Dockerfile:15-34` |
 | `storage-mirror-sync` | 0.1.0 | `golang:${GO_VERSION}-bookworm`, `go build ./cmd/mirror-agent` | `debian:12-slim` after `apt-get upgrade -y` (`AGT/Dockerfile:32-34`) + `git git-lfs python3 gnupg curl ca-certificates`, `repo` launcher verified with GPG key `8BB9AD79…5C65`, user `horizon-sdv-mirror-ops` (UID 1000) | `versions.yaml:97-98`, `terraform/modules/base/locals.tf:71-75`, `AGT/Dockerfile:17-55` |
 | `horizon-api-app` | 1.2.0 | baseline | baseline | `versions.yaml:129-130`, `terraform/modules/base/locals.tf:162-166` |
-| `keycloak-post-horizon-api` | 1.1.0 | adds `storage-mirror-role.mjs` | baseline | `versions.yaml:123-124`, `terraform/modules/base/locals.tf:138-142`, `KC/Dockerfile:22` |
 
 Go modules: controller `storage-mirror-module` (go 1.27.0, controller-runtime v0.23.3, k8s.io/api v0.35.5,
 robfig/cron v3.0.1, sigs.k8s.io/yaml v1.6.0) (`CTL/go.mod:15-28`); agent `storage-mirror-sync` (go 1.27.0,
@@ -1008,38 +1007,37 @@ the mirror and deletes the snapshot), `TestCatalogReportAndUnmanagedList`; `sim:
 | GET, DELETE | `/v1/storage-mirror/volume` | `/api/v1/volume` | DELETE |
 | GET | `/v1/storage-mirror/config` | `/api/v1/config` | no |
 
-`registerMirrorRoutes` registers the six GETs with `authed` and the eight mutations with `audited`.
-The audit wrapper surrounds `withAuth`, so denied writes are recorded as well as successful ones. Reads do not
-emit a mutation audit entry. The action prefix is `storage-mirror.`; suffixes are `create`, `update`, `delete`,
-`sync`, `cancel`, `batchSync`, `import` and `destroyVolume`. The target is `{name}` for named routes or the
-path after `/v1/storage-mirror/` for collection and volume operations (`mirrorAuditTarget`).
+`registerMirrorRoutes` registers the six GETs with `authed` and capability `capView` (`platform.view`, role
+`viewer`), and the eight mutations with `audited` and capability `capMirrorsAdmin` (`mirrors.admin`, role `admin`,
+`HAPI/internal/api/access.go`). `GET /v1/me` lists `mirrors.admin` after `platform.modules`; its group is `mirrors`
+(the part of the ID before the dot). The audit wrapper surrounds `withAuth`, so unauthenticated and denied writes are
+recorded as well as successful ones. Reads do not emit a mutation audit entry. The action prefix is `mirrors.`;
+suffixes are `create`, `update`, `delete`, `sync` (single and batch sync), `cancel`, `import` and `volume.destroy`.
+The target is `{name}` for named routes or the path after `/v1/storage-mirror/` for the other operations
+(`syncs`, `import`, `volume`; `mirrorAuditTarget`).
 
 Request handling (`HAPI/internal/api/server.go`, `access.go` and `mirrors.go`), in order:
 
-1. `withAuth` verifies the Keycloak bearer token with `horizonauth` (401 on failure). All routes declare
-   `capView` (`platform.view`). With platform role checks enabled, the minimum client rank is `viewer` (403 if
-   insufficient). The default order `viewer,developer,admin` gives every signed-in user the first rank implicitly.
+1. `withAuth` verifies the Keycloak bearer token with `horizonauth` (401 on failure). With platform role checks
+   enabled, reads need the client rank `viewer` and mutations need `admin` (403 with the shared `Forbidden` body and
+   the `mirrors.admin` reason otherwise). The default order `viewer,developer,admin` gives every signed-in user the
+   first rank implicitly. With role checks off every signed-in caller passes, as on the other Horizon API routes.
 2. `{name}` must be a DNS-1123 label → 400.
 3. Module `storage-mirror` enabled in Module Manager state (`HAPI/internal/catalog/catalog.go`, `ModuleEnabled`) → else 404;
    lookup error → 500.
-4. For a mutation with a configured `MirrorAdminRole`, `Principal.HasRealmRole` checks `realm_access.roles`
-   (`AUTH/verifier.go`). Missing role → 403. A client role named `admin` or even a client role with the
-   same name as the mirror realm role does not satisfy this check. It is independent of `roleChecks`.
-5. URL, token (re-read from file on each call) and CA must be configured → else 503.
-6. Forward with `Authorization: Bearer <horizon-api token>`, `Content-Type: application/json`,
+4. URL, token (re-read from file on each call) and CA must be configured → else 503.
+5. Forward with `Authorization: Bearer <horizon-api token>`, `Content-Type: application/json`,
    `X-Horizon-User: <sub>`, `X-Horizon-Submitted-From` (from the caller's header), query string, body limit 1 MiB, 30 s
    timeout.
-7. Upstream 401 → 502; upstream 5xx → 502 with the generic body `storage-mirror module error`, the upstream body
+6. Upstream 401 → 502; upstream 5xx → 502 with the generic body `storage-mirror module error`, the upstream body
    (first 512 bytes) only in the log (`handleMirrorProxy`); timeout → 504; connection error → 502;
    otherwise the upstream status and body (16 MiB limit) are returned with `Content-Type: application/json`.
 
-The shared authorizer uses `horizonauth.WriteForbidden` for a platform role denial. The proxy uses `http.Error`
+The shared authorizer uses `horizonauth.WriteForbidden` for a role denial. The proxy uses `http.Error`
 for its own checks. Configuration (`HAPI/main.go`, `gitops/apps/horizon-api/templates/deployment.yaml`): flag `--mirror-module-url` /
 `MIRROR_MODULE_URL` (platform value `https://storage-mirror-module.{prefix}horizon.svc.cluster.local:8443/`,
 `gitops/templates/horizon-api.yaml:48`), `MIRROR_MODULE_TOKEN_FILE=/etc/storage-mirror-token/horizon-api`,
-`MIRROR_MODULE_CA_FILE=/etc/storage-mirror/ca.crt` (both from optional Secret volumes of the controller-created copies),
-`MIRROR_ADMIN_ROLE` (from `gitops/apps/horizon-api/values.yaml`, `mirrorAdminRole`, default
-`horizon-storage-mirror-admin`). An empty value removes only the extra realm-role requirement.
+`MIRROR_MODULE_CA_FILE=/etc/storage-mirror/ca.crt` (both from optional Secret volumes of the controller-created copies).
 `HAPI/internal/catalog/openapi_mirror.go` describes the operations; `CLI/internal/openapi_embed.json` carries
 the corresponding CLI schema.
 
@@ -1047,9 +1045,11 @@ The generic Horizon API submit route `POST /v1/modules/{module}/workflowTemplate
 only accepts templates in the catalog, which lists templates labelled `horizon-sdv.io/expose: "true"`.
 None of the four mirror templates is listed. Horizon API clients use the dedicated proxy (section 7.2).
 
-**Verified by test** `TestMirrorProxyForwards`, `TestMirrorProxyGatesAndRoles`, `TestMirrorProxyUpstreamUnauthorized`,
-`TestMirrorProxyHidesUpstreamServerErrors`, `TestMirrorRouteAuthorizationAndAudit`, `TestVerifyRealmRoles`,
-`TestOpenAPIDocumentsMirrorPaths`, `TestStorageMirrorTemplatesNotInCatalog`. Through a deployed Horizon API with
+**Verified by test** `TestMirrorProxyForwards`, `TestMirrorProxyGates`, `TestMirrorProxyUpstreamUnauthorized`,
+`TestMirrorProxyHidesUpstreamServerErrors`, `TestMirrorRouteAuthorizationAndAudit` (401 without a token, viewer and
+developer refused on every mutation, admin passes, audit action and target), `TestMirrorRoutesWithRoleChecksOff`,
+`TestMe` (`mirrors.admin` row), `TestOpenAPIDocumentsEndpointRoles`, `TestOpenAPIDocumentsMirrorPaths`,
+`TestStorageMirrorTemplatesNotInCatalog`. Through a deployed Horizon API with
 Keycloak: **not verified at runtime**.
 
 ## 10. Horizon CLI
@@ -1154,21 +1154,22 @@ Two policies on Pod CREATE in the workflows namespace, both `failurePolicy: Fail
 may not mount other Secrets` (Secret `storage-mirror-module-api-token`) and `admission: storage-mirror-sync may mount
 storage-mirror-git-* and the API CA Secret` (server dry runs, `E2E/scenarios.sh:123-157`; kind and API-server modes).
 
-### 11.5 Keycloak role
+### 11.5 Horizon API capability
 
-`ensureStorageMirrorAdminRole` (`KC/storage-mirror-role.mjs`) runs in the `keycloak-post-horizon-api`
-job alongside the client-role setup (`KC/keycloak.mjs`; job sync wave 5, `gitops/templates/keycloak-post-apps.yaml`):
-
-1. Create realm role `horizon-storage-mirror-admin` if missing.
-2. Map it to group `administrators` if that group exists and lacks it.
-3. Add it to the composite realm role `realm_admin` if that role exists and lacks it.
+Mirror access uses the shared Horizon roles; there is no mirror-specific Keycloak role. Reads need `platform.view`
+(`viewer`). Mutations need the capability `mirrors.admin` (`capMirrorsAdmin` in `HAPI/internal/api/access.go`):
+required role `admin`, label "Create, change, sync, cancel, delete and import mirrors; manage the mirror volume",
+reason "Mirror changes use the shared mirror volume and can delete mirror data for everyone." The reason is returned in
+the 403 body and by `GET /v1/me`. `keycloak-post-horizon-api` maps the `admin` client role of `horizon-api` to the
+`administrators` group (`KC/keycloak.mjs`); a service account such as `service-account-horizon-api-ci` needs that client
+role to change mirrors. With `roleChecks: false` every signed-in caller has every capability, as on the other routes.
 
 Enforcement is in the Horizon API proxy (section 9.2) for mutating routes, and the generic submit route cannot reach
 the storage-mirror templates (section 7.2). The controller API itself has no role check; it trusts the `horizon-api`
-and `default` callers. The role does not cover a run posted straight to the webhook by a pod that NetworkPolicy lets
-reach it (section 11.3); see sections 5.2 and 18 for the outstanding review decision.
-**Verified by test** the three Node tests in `KC/storage-mirror-role.test.mjs` (fake
-client). Against Keycloak: **not verified at runtime**.
+and `default` callers. The capability does not cover a run posted straight to the webhook by a pod that NetworkPolicy
+lets reach it (section 11.3); see sections 5.2 and 18 for the outstanding review decision.
+**Verified by test** `TestMirrorRouteAuthorizationAndAudit`, `TestMirrorRoutesWithRoleChecksOff` and `TestMe`
+(section 9.2). Against Keycloak: **not verified at runtime**.
 
 ### 11.6 Git credentials Secrets
 
@@ -1308,8 +1309,8 @@ The child chart also has `gcpServiceAccount: gke-argo-workflows-sa` (`WF/values.
 ### 14.3 Horizon API values
 
 `gitops/apps/horizon-api/values.yaml` sets `mirrorModuleUrl` (default `""`, platform supplies the module URL),
-`mirrorAdminRole` (default `horizon-storage-mirror-admin`), `roleOrder` (default `viewer,developer,admin`)
-and `roleChecks` (default `true`). Section 9.2 explains how platform and mirror roles interact.
+`roleOrder` (default `viewer,developer,admin`) and `roleChecks` (default `true`). Section 9.2 explains which role
+each mirror route needs.
 
 ## 15. Sequences
 
@@ -1433,10 +1434,9 @@ Code facts relevant to disable (behaviour with Module Manager and Argo CD: **not
 | `AGT/internal/report` | `TestPublishAllChannels`, `TestConcurrentPublish`, `TestStatFS`, `TestNewHTTPClientNeverFallsBackToSystemRoots` |
 | `AGT/internal/runner` | `TestMask`, `TestLinesAndExitCode`, `TestTTYAndTimeout`, `TestChildEnvDropsControllerVariables` |
 | `AUTH/` | `TestVerifyRealmRoles` distinguishes Keycloak realm roles from client roles |
-| `HAPI/internal/api` | `TestMirrorRouteAuthorizationAndAudit` covers all 14 operations; `TestMirrorProxyForwards`, `TestMirrorProxyGatesAndRoles`, `TestMirrorProxyUpstreamUnauthorized`, `TestMirrorProxyHidesUpstreamServerErrors`, `TestOpenAPIDocumentsMirrorPaths`, `TestAaosBuilderMirrorParamsOptional` (needs `helm`; skipped otherwise) |
+| `HAPI/internal/api` | `TestMirrorRouteAuthorizationAndAudit` and `TestMirrorRoutesWithRoleChecksOff` cover all 14 operations; `TestMirrorProxyForwards`, `TestMirrorProxyGates`, `TestMirrorProxyUpstreamUnauthorized`, `TestMirrorProxyHidesUpstreamServerErrors`, `TestOpenAPIDocumentsMirrorPaths`, `TestAaosBuilderMirrorParamsOptional` (needs `helm`; skipped otherwise) |
 | `HAPI/internal/catalog` | `TestStorageMirrorTemplatesNotInCatalog` (needs `helm`; skipped otherwise) |
 | `CLI/internal` | `TestFormatProgress`, `TestMirrorStatusWatchUntilDone`, `TestMirrorList` |
-| `KC/` (Node) | three tests in `KC/storage-mirror-role.test.mjs:56-76` |
 | Charts | `helm lint` and `helm template` of `CH/`, `WF/` and `gitops/modules/storage-gcs-module` with their `ci/lint-values.yaml`; `helm template` of `gitops/` with environment values checks that MODULE_CONFIG carries the storage-mirror keys (manual, no CI job) |
 
 ### 16.2 Harness (`tools/storage-mirror-e2e`)

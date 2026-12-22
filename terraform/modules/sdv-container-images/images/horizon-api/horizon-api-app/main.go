@@ -285,7 +285,6 @@ func main() {
 		MirrorModuleToken:             strings.TrimSpace(os.Getenv("MIRROR_MODULE_TOKEN")),
 		MirrorModuleTokenFile:         strings.TrimSpace(os.Getenv("MIRROR_MODULE_TOKEN_FILE")),
 		MirrorModuleCAFile:            strings.TrimSpace(os.Getenv("MIRROR_MODULE_CA_FILE")),
-		MirrorAdminRole:               strings.TrimSpace(os.Getenv("MIRROR_ADMIN_ROLE")),
 	})
 	if err := mgr.Add(handler); err != nil {
 		log.Fatalf("http: %v", err)

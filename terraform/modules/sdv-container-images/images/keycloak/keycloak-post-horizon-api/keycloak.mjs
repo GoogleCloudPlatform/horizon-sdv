@@ -17,8 +17,6 @@ import _ from 'lodash';
 import KcAdminClient from '@keycloak/keycloak-admin-client';
 import retry from 'async-retry';
 
-import { ensureStorageMirrorAdminRole } from './storage-mirror-role.mjs';
-
 const REALM = 'horizon';
 
 const HORIZON_API_CLIENT_ID = 'horizon-api';
@@ -471,7 +469,6 @@ async function configureKeycloak() {
   await upsertClient(horizonDevPortalClient(domain));
   await upsertClient(horizonCiClient());
   await writeHorizonCiClientSecretForJenkins();
-  await ensureStorageMirrorAdminRole(keycloakAdmin);
   await ensureHorizonApiClientRoles();
   await mapHorizonApiClientRolesToGroups();
   await grantServiceAccountClientRoles();

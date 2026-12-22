@@ -79,6 +79,12 @@ var (
 		RequiredRole: roleAdmin,
 		Reason:       "Deleting removes the workflow record and its logs for everyone, including workflows you started.",
 	}
+	capMirrorsAdmin = capability{
+		ID:           "mirrors.admin",
+		Label:        "Create, change, sync, cancel, delete and import mirrors; manage the mirror volume",
+		RequiredRole: roleAdmin,
+		Reason:       "Mirror changes use the shared mirror volume and can delete mirror data for everyone.",
+	}
 )
 
 // Capabilities that Horizon API does not enforce itself: Module Manager and the applications do.
@@ -111,10 +117,10 @@ var (
 	}
 )
 
-// capabilities is the permission matrix in the order GET /v1/me returns it: the platform group,
-// then the workflows group.
+// capabilities is the permission matrix in the order GET /v1/me returns it: the platform group
+// (with mirrors.admin after platform.modules), then the workflows group.
 var capabilities = []capability{
-	capView, capModules, capSettings, capAdminApplications, capOpenArgoWorkflows,
+	capView, capModules, capMirrorsAdmin, capSettings, capAdminApplications, capOpenArgoWorkflows,
 	capSubmit, capAbortOwn, capAbortOthers, capDelete,
 }
 

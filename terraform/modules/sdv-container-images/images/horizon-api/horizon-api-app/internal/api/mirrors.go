@@ -62,18 +62,18 @@ func mirrorRoutes() []mirrorRoute {
 	fixed := func(p string) func(*http.Request) string { return func(*http.Request) string { return p } }
 	return []mirrorRoute{
 		{"GET", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), ""},
-		{"POST", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), "storage-mirror.create"},
+		{"POST", "/v1/storage-mirror/mirrors", fixed("/api/v1/mirrors"), "mirrors.create"},
 		{"GET", "/v1/storage-mirror/mirrors/{name}", name(""), ""},
-		{"PATCH", "/v1/storage-mirror/mirrors/{name}", name(""), "storage-mirror.update"},
-		{"DELETE", "/v1/storage-mirror/mirrors/{name}", name(""), "storage-mirror.delete"},
-		{"POST", "/v1/storage-mirror/mirrors/{name}/sync", name("/sync"), "storage-mirror.sync"},
-		{"POST", "/v1/storage-mirror/mirrors/{name}/sync/cancel", name("/sync/cancel"), "storage-mirror.cancel"},
+		{"PATCH", "/v1/storage-mirror/mirrors/{name}", name(""), "mirrors.update"},
+		{"DELETE", "/v1/storage-mirror/mirrors/{name}", name(""), "mirrors.delete"},
+		{"POST", "/v1/storage-mirror/mirrors/{name}/sync", name("/sync"), "mirrors.sync"},
+		{"POST", "/v1/storage-mirror/mirrors/{name}/sync/cancel", name("/sync/cancel"), "mirrors.cancel"},
 		{"GET", "/v1/storage-mirror/mirrors/{name}/status", name("/status"), ""},
 		{"GET", "/v1/storage-mirror/mirrors/{name}/runs", name("/runs"), ""},
-		{"POST", "/v1/storage-mirror/syncs", fixed("/api/v1/syncs"), "storage-mirror.batchSync"},
-		{"POST", "/v1/storage-mirror/import", fixed("/api/v1/import"), "storage-mirror.import"},
+		{"POST", "/v1/storage-mirror/syncs", fixed("/api/v1/syncs"), "mirrors.sync"},
+		{"POST", "/v1/storage-mirror/import", fixed("/api/v1/import"), "mirrors.import"},
 		{"GET", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), ""},
-		{"DELETE", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), "storage-mirror.destroyVolume"},
+		{"DELETE", "/v1/storage-mirror/volume", fixed("/api/v1/volume"), "mirrors.volume.destroy"},
 		{"GET", "/v1/storage-mirror/config", fixed("/api/v1/config"), ""},
 	}
 }
@@ -88,8 +88,7 @@ func (s *Server) registerMirrorRoutes(
 			s.handleMirrorProxy(w, r, p, rt)
 		}
 		if rt.mutating() {
-			// capView is the client-role floor. The proxy checks the separate mirror realm role.
-			audited(pattern, capView, rt.auditAction, mirrorAuditTarget, handler)
+			audited(pattern, capMirrorsAdmin, rt.auditAction, mirrorAuditTarget, handler)
 		} else {
 			authed(pattern, capView, handler)
 		}
@@ -127,10 +126,6 @@ func (s *Server) handleMirrorProxy(w http.ResponseWriter, r *http.Request, p *ho
 	}
 	if !enabled {
 		http.Error(w, "storage-mirror module is not enabled", http.StatusNotFound)
-		return
-	}
-	if rt.mutating() && s.opt.MirrorAdminRole != "" && !p.HasRealmRole(s.opt.MirrorAdminRole) {
-		http.Error(w, "role "+s.opt.MirrorAdminRole+" required", http.StatusForbidden)
 		return
 	}
 	if s.opt.MirrorModuleURL == "" {

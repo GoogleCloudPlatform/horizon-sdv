@@ -139,7 +139,7 @@ func TestVerifyRealmRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	role := "horizon-storage-mirror-admin"
+	role := "realm-admin"
 	claims := iss.Claims(map[string]any{
 		"resource_access": authtest.Roles("developer"),
 		"realm_access": map[string]any{

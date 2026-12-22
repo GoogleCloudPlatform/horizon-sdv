@@ -108,7 +108,7 @@ With NetworkPolicies on, the platform policy `allow-webhook-ingress` (`gitops/te
 pod in `{prefix}argo-events` and `{prefix}horizon-api`, and the `storage-mirror-module` controller pods in
 `{prefix}horizon`; with `config.enableNetworkPolicies: false` any pod in the cluster can post. Such a caller can start
 `storage-mirror-create`, `-sync`, `-delete` (purge of a mirror directory; the template only checks that `confirm`
-repeats the directory) or `-volume-init` without the `horizon-storage-mirror-admin` role and without a `StorageMirror`.
+repeats the directory) or `-volume-init` without the `mirrors.admin` capability and without a `StorageMirror`.
 The controller does not adopt those runs. What a direct post cannot do: mount the read-write claim from another
 identity, or mount a Secret other than `storage-mirror-git-*` and `storage-mirror-module-api-tls` (both enforced by
 ValidatingAdmissionPolicies). The follow-up is to have the controller create the Workflows itself and drop the Sensors.
@@ -135,11 +135,12 @@ with copies holding only the agent token and `ca.crt` in `{prefix}workflows` and
 module keeps them, like the mirror data. To rotate a token, set `previous` and a new `current` for the caller in
 `tokens.json` and restart the controller; it rewrites the per-caller keys and the copies.
 
-Horizon API requires the Keycloak realm role `horizon-storage-mirror-admin` for every mutating call (create, update,
-sync, cancel, delete, import, volume destroy); reads need only a signed-in user. `keycloak-post-horizon-api` creates the
-role and grants it to the `administrators` group and the `realm_admin` composite. Grant it to other users or to
-`service-account-horizon-api-ci` in Keycloak as needed, or set `mirrorAdminRole: ""` in the horizon-api values to opt
-out.
+Horizon API checks access with the shared Horizon roles. Reads need `viewer` (`platform.view`). Every mutating call
+(create, update, sync, cancel, delete, import, volume destroy) needs `admin`: the `mirrors.admin` capability, listed by
+`GET /v1/me`. Members of the Keycloak `administrators` group are admins; a service account such as
+`service-account-horizon-api-ci` needs the `admin` client role of `horizon-api`. With `config.roleChecks: false` every
+signed-in user may make every call, as on the other Horizon API routes. Each mutating call is audited with the action
+`mirrors.<verb>` (`create`, `update`, `delete`, `sync`, `cancel`, `import`, `volume.destroy`).
 
 | Method and path | Purpose |
 |---|---|

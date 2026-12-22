@@ -15,6 +15,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -23,11 +24,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/acn-horizon-sdv/horizon-api/internal/catalog"
 	"github.com/acn-horizon-sdv/horizonauth"
-	"github.com/acn-horizon-sdv/horizonauth/authtest"
 )
 
 func routeFor(t *testing.T, method, pattern string) mirrorRoute {
@@ -41,7 +42,7 @@ func routeFor(t *testing.T, method, pattern string) mirrorRoute {
 	return mirrorRoute{}
 }
 
-func mirrorServer(t *testing.T, upstream http.Handler, enabled bool, role string) *Server {
+func mirrorServer(t *testing.T, upstream http.Handler, enabled bool) *Server {
 	t.Helper()
 	srv := httptest.NewServer(upstream)
 	t.Cleanup(srv.Close)
@@ -52,7 +53,6 @@ func mirrorServer(t *testing.T, upstream http.Handler, enabled bool, role string
 	return &Server{opt: Options{
 		MirrorModuleURL:       srv.URL,
 		MirrorModuleTokenFile: tok,
-		MirrorAdminRole:       role,
 		MirrorModuleEnabled:   func(context.Context) (bool, error) { return enabled, nil },
 	}}
 }
@@ -67,7 +67,7 @@ func TestMirrorProxyForwards(t *testing.T) {
 		gotBody = string(b)
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(`{"requestId":"r1"}`))
-	}), true, "")
+	}), true)
 	req := httptest.NewRequest("DELETE", "/v1/storage-mirror/mirrors/aosp?purge=true&confirm=aosp", strings.NewReader(`{}`))
 	req.SetPathValue("name", "aosp")
 	req.Header.Set("X-Horizon-Submitted-From", "horizon-cli")
@@ -81,85 +81,111 @@ func TestMirrorProxyForwards(t *testing.T) {
 	}
 }
 
-func TestMirrorProxyGatesAndRoles(t *testing.T) {
+func TestMirrorProxyGates(t *testing.T) {
 	t.Parallel()
 	called := false
 	up := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true })
-	get := routeFor(t, "GET", "/v1/storage-mirror/mirrors")
-	post := routeFor(t, "POST", "/v1/storage-mirror/mirrors")
 
-	disabled := mirrorServer(t, up, false, "")
+	disabled := mirrorServer(t, up, false)
 	rec := httptest.NewRecorder()
-	disabled.handleMirrorProxy(rec, httptest.NewRequest("GET", "/v1/storage-mirror/mirrors", nil), &horizonauth.Principal{}, get)
+	disabled.handleMirrorProxy(rec, httptest.NewRequest("GET", "/v1/storage-mirror/mirrors", nil), &horizonauth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/mirrors"))
 	if rec.Code != http.StatusNotFound || called {
 		t.Fatalf("disabled module: %d called=%v", rec.Code, called)
 	}
 
-	gated := mirrorServer(t, up, true, "horizon-storage-mirror-admin")
-	rec = httptest.NewRecorder()
-	gated.handleMirrorProxy(rec, httptest.NewRequest("POST", "/v1/storage-mirror/mirrors", strings.NewReader("{}")), &horizonauth.Principal{Subject: "u"}, post)
-	if rec.Code != http.StatusForbidden || called {
-		t.Fatalf("missing role: %d", rec.Code)
-	}
-	rec = httptest.NewRecorder()
-	gated.handleMirrorProxy(rec, httptest.NewRequest("GET", "/v1/storage-mirror/mirrors", nil), &horizonauth.Principal{Subject: "u"}, get)
-	if rec.Code != http.StatusOK || !called {
-		t.Fatalf("reads need no role: %d", rec.Code)
-	}
-	called = false
-	rec = httptest.NewRecorder()
-	gated.handleMirrorProxy(rec, httptest.NewRequest("POST", "/v1/storage-mirror/mirrors", strings.NewReader("{}")), &horizonauth.Principal{Subject: "u", RealmRoles: []string{"horizon-storage-mirror-admin"}}, post)
-	if rec.Code != http.StatusOK || !called {
-		t.Fatalf("admin: %d", rec.Code)
-	}
-
+	enabled := mirrorServer(t, up, true)
 	bad := httptest.NewRequest("GET", "/v1/storage-mirror/mirrors/x", nil)
 	bad.SetPathValue("name", "Bad_Name")
 	rec = httptest.NewRecorder()
-	gated.handleMirrorProxy(rec, bad, &horizonauth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/mirrors/{name}"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("name validation: %d", rec.Code)
+	enabled.handleMirrorProxy(rec, bad, &horizonauth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/mirrors/{name}"))
+	if rec.Code != http.StatusBadRequest || called {
+		t.Fatalf("name validation: %d called=%v", rec.Code, called)
 	}
 }
 
-func TestMirrorRouteAuthorizationAndAudit(t *testing.T) {
-	const role = "horizon-storage-mirror-admin"
-	e := newRoleEnv(t, newAuthFixture(t), horizonauth.DefaultRoleOrder, true)
+// newMirrorRoleEnv is a roleEnv whose Storage Mirror module is enabled and answers 200 to every
+// call. upstreamCalls counts the calls that reached the module.
+func newMirrorRoleEnv(t *testing.T, auth authFixture, roleChecks bool) (e *roleEnv, logs *bytes.Buffer, upstreamCalls *atomic.Int32) {
+	t.Helper()
+	upstreamCalls = &atomic.Int32{}
+	e = newRoleEnv(t, auth, horizonauth.DefaultRoleOrder, roleChecks)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(up.Close)
 	e.srv.opt.MirrorModuleURL = up.URL
 	e.srv.opt.MirrorModuleToken = "module-token"
 	e.srv.opt.MirrorModuleEnabled = func(context.Context) (bool, error) { return true, nil }
-	e.srv.opt.MirrorAdminRole = role
-	logs := attachAuditBuffer(t, e)
-	clientOnly := map[string]any{"resource_access": authtest.Roles("admin", role)}
-	realmAdmin := map[string]any{"realm_access": map[string]any{"roles": []string{role}}}
+	return e, attachAuditBuffer(t, e), upstreamCalls
+}
+
+func TestMirrorRouteAuthorizationAndAudit(t *testing.T) {
+	auth := newAuthFixture(t)
+	e, logs, upstreamCalls := newMirrorRoleEnv(t, auth, true)
 	for _, rt := range mirrorRoutes() {
 		path := strings.ReplaceAll(rt.pattern, "{name}", "aosp")
 		t.Run(rt.method+" "+path, func(t *testing.T) {
 			logs.Reset()
-			if rt.method == http.MethodGet {
-				if rec := e.call(rt.method, path, "", viewerClaims); rec.Code != http.StatusOK || logs.Len() != 0 {
-					t.Fatalf("read: status %d, audit %s", rec.Code, logs)
+			upstreamCalls.Store(0)
+			if rec := e.call(rt.method, path, "{}", nil); rec.Code != http.StatusUnauthorized {
+				t.Fatalf("no token: status %d, want 401", rec.Code)
+			}
+			if !rt.mutating() {
+				for _, claims := range []map[string]any{viewerClaims, developerClaims, adminClaims} {
+					if rec := e.call(rt.method, path, "", claims); rec.Code != http.StatusOK {
+						t.Fatalf("read: status %d %s", rec.Code, rec.Body)
+					}
+				}
+				if logs.Len() != 0 {
+					t.Fatalf("reads are not audited: %s", logs)
 				}
 				return
 			}
-			if rec := e.call(rt.method, path, "{}", clientOnly); rec.Code != http.StatusForbidden {
-				t.Fatalf("client roles alone: status %d", rec.Code)
+			if f := wantForbidden(t, e.call(rt.method, path, "{}", viewerClaims), "admin", "viewer"); f.Reason != capMirrorsAdmin.Reason {
+				t.Errorf("reason = %q, want %q", f.Reason, capMirrorsAdmin.Reason)
 			}
-			if rec := e.call(rt.method, path, "{}", realmAdmin); rec.Code != http.StatusOK {
-				t.Fatalf("mirror realm role: status %d", rec.Code)
+			wantForbidden(t, e.call(rt.method, path, "{}", developerClaims), "admin", "developer")
+			if got := upstreamCalls.Load(); got != 0 {
+				t.Fatalf("%d refused calls reached the module", got)
+			}
+			if rec := e.call(rt.method, path, "{}", adminClaims); rec.Code != http.StatusOK || upstreamCalls.Load() != 1 {
+				t.Fatalf("admin: status %d %s", rec.Code, rec.Body)
 			}
 			entries := decodeAuditEntries(t, logs)
-			if len(entries) != 2 || entries[0].Result != horizonauth.AuditResultDenied || entries[1].Result != horizonauth.AuditResultSucceeded {
+			wantResults := []string{horizonauth.AuditResultUnauthorized, horizonauth.AuditResultDenied, horizonauth.AuditResultDenied, horizonauth.AuditResultSucceeded}
+			if len(entries) != len(wantResults) {
 				t.Fatalf("write audit: %+v", entries)
 			}
-			for _, entry := range entries {
-				if entry.Action == "" || entry.Action != rt.auditAction || entry.Target == "" {
-					t.Errorf("unexpected audit action or target: %+v", entry)
+			wantTarget := "aosp"
+			switch {
+			case strings.HasSuffix(rt.pattern, "/volume"):
+				wantTarget = "volume"
+			case !strings.Contains(rt.pattern, "{name}"):
+				wantTarget = strings.TrimPrefix(rt.pattern, "/v1/storage-mirror/")
+			}
+			for i, entry := range entries {
+				if entry.Result != wantResults[i] || entry.Action != rt.auditAction || !strings.HasPrefix(entry.Action, "mirrors.") || entry.Target != wantTarget {
+					t.Errorf("audit entry %d = %+v, want result %s, action %s, target %s", i, entry, wantResults[i], rt.auditAction, wantTarget)
 				}
+			}
+		})
+	}
+}
+
+func TestMirrorRoutesWithRoleChecksOff(t *testing.T) {
+	auth := newAuthFixture(t)
+	e, _, upstreamCalls := newMirrorRoleEnv(t, auth, false)
+	for _, rt := range mirrorRoutes() {
+		path := strings.ReplaceAll(rt.pattern, "{name}", "aosp")
+		t.Run(rt.method+" "+path, func(t *testing.T) {
+			upstreamCalls.Store(0)
+			if rec := e.call(rt.method, path, "{}", nil); rec.Code != http.StatusUnauthorized {
+				t.Fatalf("no token: status %d, want 401", rec.Code)
+			}
+			// With role checks off a signed-in user keeps the access they had before.
+			if rec := e.call(rt.method, path, "{}", viewerClaims); rec.Code != http.StatusOK || upstreamCalls.Load() != 1 {
+				t.Fatalf("viewer: status %d %s", rec.Code, rec.Body)
 			}
 		})
 	}
@@ -167,7 +193,7 @@ func TestMirrorRouteAuthorizationAndAudit(t *testing.T) {
 
 func TestMirrorProxyUpstreamUnauthorized(t *testing.T) {
 	t.Parallel()
-	s := mirrorServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }), true, "")
+	s := mirrorServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }), true)
 	rec := httptest.NewRecorder()
 	s.handleMirrorProxy(rec, httptest.NewRequest("GET", "/v1/storage-mirror/volume", nil), &horizonauth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/volume"))
 	if rec.Code != http.StatusBadGateway {
@@ -198,7 +224,7 @@ func TestMirrorProxyHidesUpstreamServerErrors(t *testing.T) {
 	t.Parallel()
 	s := mirrorServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"etcdserver: internal detail"}`, http.StatusInternalServerError)
-	}), true, "")
+	}), true)
 	rec := httptest.NewRecorder()
 	s.handleMirrorProxy(rec, httptest.NewRequest("GET", "/v1/storage-mirror/volume", nil), &horizonauth.Principal{}, routeFor(t, "GET", "/v1/storage-mirror/volume"))
 	if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "etcdserver") {

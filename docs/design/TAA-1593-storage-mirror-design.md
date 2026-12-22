@@ -52,7 +52,7 @@ Revision 4 (2026-12-16, integration with `main` at `4455adbc`):
 
 - All four templates are internal. Users manage mirrors through the dedicated Horizon API or `horizon mirror`.
   A Workflow without a matching `StorageMirror` does not create one.
-- Horizon API uses shared `horizonauth` authentication and client roles, a separate realm role for mirror
+- Horizon API uses shared `horizonauth` authentication and client roles, the `mirrors.admin` capability for mirror
   mutations and an audit entry for each write request (section 7.3).
 - `FilestoreInstance` uses an explicit project reference and a per-resource state merge. Git and repo steps
   use the same Android pool scheduling. See [validation evidence](TAA-1593-storage-mirror-LLD-as-built.md#165-validation-record)
@@ -855,18 +855,14 @@ exposed.
 
 - Authentication: Horizon API's `withAuth` verifies the Keycloak JWT through `horizonauth`. The shared
   `Principal` distinguishes client roles from `realm_access.roles`.
-- Platform authorization: all 14 operations declare `capView` (`platform.view`). With the default
-  `viewer,developer,admin` client role order, `viewer` is implicit for every signed-in user.
-- Mirror authorization: mutations additionally require the configured realm role
-  (`mirrorAdminRole: horizon-storage-mirror-admin` by default). A client role alone does not grant this
-  permission. `mirrorAdminRole: ""` removes only this extra check; `roleChecks` controls platform roles separately.
+- Authorization: the six reads need `capView` (`platform.view`, role `viewer`, implicit for every signed-in user).
+  The eight mutations need `capMirrorsAdmin` (`mirrors.admin`, role `admin`), listed by `GET /v1/me`. Both checks
+  follow `roleChecks`, like every other Horizon API route.
 - Audit: Horizon API registers six reads with `authed` and eight writes with `audited`. Each write records an
   action and target, including denied attempts. See [LLD section 9](TAA-1593-storage-mirror-LLD-as-built.md#9-rest-apis).
-- Provisioning: the `keycloak-post-horizon-api` job (wave 5, after `keycloak-post` created the groups) creates the realm
-  role idempotently (`storage-mirror-role.mjs`) and grants it to the `administrators` group (the group Argo CD already
-  maps to its admin role) and, as a composite, to `realm_admin`, so the initial realm administrator has it too. Other
-  users or service accounts (for example `service-account-horizon-api-ci` for CI pipelines) get it by an explicit
-  Keycloak role mapping.
+- Provisioning: no mirror-specific Keycloak role. Members of the `administrators` group have the `horizon-api` client
+  role `admin`; other users or service accounts (for example `service-account-horizon-api-ci` for CI pipelines) need
+  that client role to change mirrors.
 - Horizon API → module: the per-caller bearer token `horizon-api`. The module also allows-lists which routes each caller
   may use: `storage-mirror-agent` only `/internal/*`, `horizon-api` only `/api/v1/*`.
 
@@ -1125,7 +1121,7 @@ Bucket CR details:
 - **Agent token scope:** a run may report only for its own `runId`, which must be a live Workflow in
   `{prefix}workflows` with label `horizon-sdv.io/module: storage-mirror` and a matching mirror label. The controller
   checks this against its informer cache.
-- **User authorisation:** Keycloak JWT and `platform.view` at Horizon API, plus the configured mirror realm role
+- **User authorisation:** Keycloak JWT and `platform.view` at Horizon API, plus `mirrors.admin`
   for mutations (section 7.3, Q1).
   `purge` and volume destroy need the confirm parameter, and volume destroy also needs `allowDestroy` in Git.
 - **Admission:** CRD schemas and CEL validate the singleton name, mirror URLs and directories. The two Pod
@@ -1201,7 +1197,7 @@ for actual results, earlier SBX evidence and outstanding environment checks.
 |---|---|---|
 | Unit (Go) | CRD defaulting and CEL (immutability, no shrink, capacity steps); catalog round-trip (Jenkins-written `metadata.yaml` fixtures read and rewritten byte-compatible, unknown keys kept, string types kept); dispatch body and de-duplication; Workflow-to-mirror mapping; schedule tick and missed-run handling; finalizer paths (Retain, Delete, controller absent) | `storage-mirror-module-app/internal/...` with `envtest`, following `storage-gcs-module-app` |
 | Unit (agent) | Progress parsers against **recorded** `repo sync` pty output, `git fetch --progress` and `git lfs fetch` stderr (golden files); retry policy (lock error, then 3, then 1, no retry on timeout) with a fake `repo`; TERM handling and lock cleanup | `cmd/mirror-agent`, `internal/progress` |
-| Horizon API | Proxy, module enablement (`404`), token file and CA handling, client and realm roles, audit of allowed and denied writes, OpenAPI | `horizon-api-app/internal/api/mirrors_test.go`, `shared/horizonauth/verifier_test.go` |
+| Horizon API | Proxy, module enablement (`404`), token file and CA handling, capabilities, audit of allowed and denied writes, OpenAPI | `horizon-api-app/internal/api/mirrors_test.go`, `shared/horizonauth/verifier_test.go` |
 | CLI | Command wiring, `--json`, `--watch` rendering (TTY and non-TTY), delete confirmation | `tools/horizon/cmd/mirror/*_test.go` |
 | Helm | `helm template` and lint for the module and `aaos_builder` with `aospMirror.enabled` true and false; `.agents/plugins/horizon-dev/skills/horizon-create-module/scripts/lint-values.yaml`; check that the sensor parameter indexes are unchanged for existing parameters | CI |
 | Kind e2e | In-cluster NFS server instead of Filestore (controller env `TEST_NFS_SERVER`, never set by the chart); Gitea over HTTPS with a 3-project manifest and an LFS repository; create, sync, batch (semaphore), mutex, cancel, controller restart mid-sync, Retain delete and import, purge, `flock` on NFS, CEL and admission | `tools/storage-mirror-e2e/run.sh` (README there) |
@@ -1258,7 +1254,7 @@ Order: S1 → (S2, S4, S13 in parallel) → S3 → S5 → S6 → (S7 → S8), S9
 
 | # | Question | Options | Default |
 |---|---|---|---|
-| Q1 | Who may mutate mirrors through Horizon API? | n/a | `platform.view` plus the `horizon-storage-mirror-admin` realm role by default. See section 7.3. |
+| Q1 | Who may mutate mirrors through Horizon API? | n/a | Callers with the `mirrors.admin` capability (role `admin`). See section 7.3. |
 | Q2 | Default manifest URL: `platform/manifest` (job default) or `mirror/manifest` (full AOSP mirror)? | either | `platform/manifest` + `android-17.0.0_r1`, aligned with the Android build by `fa63685`. |
 | Q3 | Should sub-environments mount the main volume read-only? | no / RO PV per sub-environment | **No in v1; the design allows adding `consumers.extra[]` later** |
 | Q4 | Developer Portal mirror page? | none / module overview with links / full page | **Overview HTML with CLI and API usage; portal page is a follow-up** |

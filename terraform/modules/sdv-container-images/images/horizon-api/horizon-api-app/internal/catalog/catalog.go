@@ -456,7 +456,7 @@ func accessOpenAPIComponentSchemas() map[string]interface{} {
 			"description": "One row of the permission matrix with the decision for the caller.",
 			"properties": map[string]interface{}{
 				"id":           str("Stable identifier, e.g. `workflows.abortOwn`."),
-				"group":        str("Section the capability belongs to: `platform` or `workflows`."),
+				"group":        str("Section the capability belongs to: `platform`, `mirrors` or `workflows`."),
 				"label":        str("Text to display."),
 				"requiredRole": str("Minimum role. A role in `roles` at or after it has the capability."),
 				"allowed": map[string]interface{}{

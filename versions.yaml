@@ -121,7 +121,7 @@ images:
   # HORIZON_VERSION_KEYCLOAK_POST_ARGO_WORKFLOWS
   keycloak-post-argo-workflows: "1.0.1"
   # HORIZON_VERSION_KEYCLOAK_POST_HORIZON_API
-  keycloak-post-horizon-api: "1.1.0"
+  keycloak-post-horizon-api: "1.0.2"
   # HORIZON_VERSION_MODULE_MANAGER
   module-manager-app: "0.3.11"
   # HORIZON_VERSION_WORKFLOW_NAMESPACE_DRAIN
