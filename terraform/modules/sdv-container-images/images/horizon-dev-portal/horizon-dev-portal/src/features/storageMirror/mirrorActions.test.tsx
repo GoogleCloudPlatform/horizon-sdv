@@ -142,7 +142,9 @@ describe('mirror actions', () => {
     const labels = (name: string) =>
       within(screen.getByText(name).closest('tr')!)
         .queryAllByRole('button')
-        .map((b) => b.getAttribute('aria-label'));
+        .map((b) => b.getAttribute('aria-label'))
+        // The name itself is a button too.
+        .filter((label) => label !== null);
     expect(labels('aosp')).toEqual(['Sync aosp', 'Suspend aosp', 'Edit aosp']);
     expect(labels('busy')).toEqual(['Cancel the sync of busy', 'Suspend busy', 'Edit busy']);
     expect(labels('off')).toEqual(['Resume off', 'Edit off']);

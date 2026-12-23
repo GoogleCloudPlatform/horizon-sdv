@@ -28,6 +28,7 @@ import {
   Chip,
   CircularProgress,
   IconButton,
+  Link as MuiLink,
   MenuItem,
   Paper,
   Stack,
@@ -47,6 +48,7 @@ import { CAP, hasGrant } from '../../utils/portalAccess';
 import { cancelMirrorSync, updateMirror, type Mirror, type SyncResult } from './api';
 import { BatchStrip } from './BatchStrip';
 import { CancelSyncDialog } from './CancelSyncDialog';
+import { MirrorDrawer } from './MirrorDrawer';
 import { MirrorFormDialog } from './MirrorFormDialog';
 import {
   cancellableRun,
@@ -61,11 +63,17 @@ import {
   mirrorPhaseColor,
   scheduleLabel,
 } from './mirrorsLogic';
+import { PendingChip } from './PendingChip';
 import { PendingRequestWatch } from './PendingRequestWatch';
 import { SyncDialog, type SyncTarget } from './SyncDialog';
 import { useMirrorActions } from './useMirrorActions';
 import { useMirrorsData } from './useMirrorsData';
 import { VolumePanel } from './VolumePanel';
+
+/** An unmanaged directory can have the name of a managed mirror that uses another directory. */
+function rowKey(mirror: Mirror): string {
+  return `${mirror.managed ? 'mirror' : 'directory'}/${mirror.name}`;
+}
 
 /** An accepted request of a mirror that is followed until it has a run. */
 interface PendingRequest {
@@ -81,6 +89,8 @@ export function MirrorsTab() {
   const canManage = hasGrant(usePortalAccess(), CAP.mirrorsAdmin);
   /** The open form: a mirror to edit, or null for a new one. */
   const [form, setForm] = useState<{ mirror: Mirror | null } | null>(null);
+  /** The mirror whose details are open, as it was in the list then. */
+  const [detail, setDetail] = useState<Mirror | null>(null);
   const [pending, setPending] = useState<PendingRequest[]>([]);
   const [selection, setSelection] = useState<string[]>([]);
   const [sync, setSync] = useState<SyncTarget | null>(null);
@@ -202,6 +212,7 @@ export function MirrorsTab() {
         <MirrorsTable
           mirrors={shown}
           pending={pending.map((p) => p.mirror)}
+          onOpen={setDetail}
           actions={
             canManage
               ? {
@@ -232,6 +243,14 @@ export function MirrorsTab() {
           <CircularProgress size={32} aria-label="Loading mirrors" />
         </Box>
       ) : null}
+      {detail && (
+        <MirrorDrawer
+          key={rowKey(detail)}
+          mirror={items.find((m) => rowKey(m) === rowKey(detail)) ?? detail}
+          pending={detail.managed && pending.some((p) => p.mirror === detail.name)}
+          onClose={() => setDetail(null)}
+        />
+      )}
       {pending.map((p) => (
         <PendingRequestWatch key={p.requestId} {...p} onEnd={endPending} />
       ))}
@@ -349,12 +368,14 @@ function MirrorsTable({
   mirrors,
   pending,
   emptyText,
+  onOpen,
   actions,
 }: {
   mirrors: Mirror[];
   /** Names of the mirrors whose request is followed; the list can be older than the request. */
   pending: string[];
   emptyText: string;
+  onOpen: (mirror: Mirror) => void;
   /** Missing when the user cannot change mirrors. */
   actions?: TableActions;
 }) {
@@ -392,11 +413,11 @@ function MirrorsTable({
         </TableHead>
         <TableBody>
           {mirrors.map((m) => (
-            // An unmanaged directory can have the name of a managed mirror that uses another directory.
             <MirrorRow
-              key={`${m.managed ? 'mirror' : 'directory'}/${m.name}`}
+              key={rowKey(m)}
               mirror={m}
               pending={m.managed && pending.includes(m.name)}
+              onOpen={() => onOpen(m)}
               actions={actions}
             />
           ))}
@@ -409,10 +430,12 @@ function MirrorsTable({
 function MirrorRow({
   mirror,
   pending,
+  onOpen,
   actions,
 }: {
   mirror: Mirror;
   pending: boolean;
+  onOpen: () => void;
   actions?: TableActions;
 }) {
   const { managed, status } = mirror;
@@ -420,9 +443,9 @@ function MirrorRow({
   // Unmanaged entries have no phase, only the status text of the catalog.
   const phase = managed ? status?.phase : mirror.catalog?.status;
   return (
-    <TableRow hover>
+    <TableRow hover onClick={onOpen} sx={{ cursor: 'pointer' }}>
       {actions && (
-        <TableCell padding="checkbox">
+        <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
           <Checkbox
             size="small"
             disabled={!canSync(mirror)}
@@ -434,7 +457,16 @@ function MirrorRow({
       )}
       <TableCell sx={{ minWidth: 200 }}>
         <Typography fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>
-          {mirror.name}
+          {/* For the keyboard; its click is the click of the row. */}
+          <MuiLink
+            component="button"
+            type="button"
+            underline="hover"
+            color="inherit"
+            sx={{ font: 'inherit', textAlign: 'left', overflowWrap: 'anywhere' }}
+          >
+            {mirror.name}
+          </MuiLink>
         </Typography>
         {mirror.directory !== mirror.name ? (
           <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
@@ -452,9 +484,7 @@ function MirrorRow({
             label={phase || '—'}
             color={managed ? mirrorPhaseColor(phase) : 'default'}
           />
-          {pending || status?.pendingRequestId ? (
-            <Chip size="small" variant="outlined" label="Request pending" />
-          ) : null}
+          {pending || status?.pendingRequestId ? <PendingChip /> : null}
         </Stack>
       </TableCell>
       <TableCell>
@@ -475,7 +505,7 @@ function MirrorRow({
       <TableCell>{scheduleLabel(mirror)}</TableCell>
       <TableCell>{!managed ? '—' : mirror.spec?.suspend ? 'Yes' : 'No'}</TableCell>
       {actions && (
-        <TableCell>
+        <TableCell onClick={(e) => e.stopPropagation()}>
           {managed && phase !== 'Deleting' && <RowActions mirror={mirror} actions={actions} />}
         </TableCell>
       )}

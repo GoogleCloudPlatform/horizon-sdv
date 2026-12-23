@@ -25,6 +25,30 @@ const BASE_PATH = '/v1/storage-mirror';
 /** Longer than the 30 s limit of the Horizon API proxy. Without a limit a hanging request would stop the polling. */
 const REQUEST_TIMEOUT_MS = 45_000;
 
+/** What the agent of a run has reported last. */
+export interface MirrorProgress {
+  /** init, fetch, prune-refs, lfs, gc or delete. */
+  phase?: string;
+  /** running, retrying, succeeded, failed or cancelled. */
+  state?: string;
+  attempt?: number;
+  maxAttempts?: number;
+  projectsDone?: number;
+  projectsTotal?: number;
+  currentProject?: string;
+  refsUpdated?: number;
+  objectsReceived?: number;
+  objectsTotal?: number;
+  lfsObjectsDone?: number;
+  lfsObjectsTotal?: number;
+  overallPercent?: number;
+  elapsedSeconds?: number;
+  /** Rest of the current phase. */
+  etaSeconds?: number;
+  updatedAt?: string;
+  stale?: boolean;
+}
+
 /** One Argo Workflow run of a mirror. */
 export interface MirrorRun {
   /** The run id. */
@@ -36,6 +60,9 @@ export interface MirrorRun {
   phase?: string;
   startedAt?: string;
   finishedAt?: string;
+  message?: string;
+  /** Only of an active run. */
+  progress?: MirrorProgress;
 }
 
 export interface MirrorSpec {
@@ -61,6 +88,7 @@ export interface MirrorStatus {
   /** Last finished run, also a delete run. */
   lastRun?: MirrorRun;
   history?: MirrorRun[];
+  conditions?: MirrorCondition[];
 }
 
 export interface Mirror {
@@ -353,6 +381,30 @@ export async function getMirrorStatus(name: string, signal?: AbortSignal): Promi
     throw new Error(UNEXPECTED_ANSWER);
   }
   return body as MirrorStatus;
+}
+
+/** GET /v1/storage-mirror/mirrors/{name}/runs: the ended runs that the module keeps, newest first. */
+export async function getMirrorRuns(name: string, signal?: AbortSignal): Promise<MirrorRun[]> {
+  const body = await mirrorRequest(`/mirrors/${encodeURIComponent(name)}/runs`, { signal });
+  if (!isObject(body) || typeof body.mirror !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  // Go sends null, or nothing, for an empty list.
+  return Array.isArray(body.items) ? (body.items as MirrorRun[]) : [];
+}
+
+/** Namespace of an Argo Workflow; null when it cannot be read, for example because the Workflow was cleaned up. */
+export async function getWorkflowNamespace(
+  workflow: string,
+  signal?: AbortSignal
+): Promise<string | null> {
+  try {
+    const r = await apiHorizon(`/v1/workflows/${encodeURIComponent(workflow)}`, { signal });
+    const body = r.ok ? parseJson(await r.text()) : undefined;
+    return isObject(body) && typeof body.namespace === 'string' ? body.namespace || null : null;
+  } catch {
+    return null;
+  }
 }
 
 /** GET /v1/storage-mirror/volume */
