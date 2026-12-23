@@ -28,6 +28,7 @@ RUN go run mkdist.go /out "$HORIZON_CLI_VERSION"
 
 FROM node:22-alpine AS frontend
 ENV HUSKY=0
+ENV SCARF_ANALYTICS=false
 WORKDIR /app
 COPY horizon-dev-portal/horizon-dev-portal/package.json horizon-dev-portal/horizon-dev-portal/package-lock.json* horizon-dev-portal/horizon-dev-portal/.npmrc* ./
 RUN npm ci
