@@ -17,9 +17,10 @@ import { Alert, Box, Checkbox, FormControlLabel, Typography } from '@mui/materia
 import {
   activeRunsOf,
   destroyMirrorVolume,
-  MirrorApiError,
+  isRefusal,
   recreateMirrorVolume,
   type ActiveRun,
+  type MirrorApiError,
   type MirrorList,
   type MirrorVolume,
 } from './api';
@@ -40,11 +41,6 @@ const NO_IDENTITY =
   'The API does not report since when the volume is in its state, so it cannot be told from a new volume with the same name. It cannot be confirmed here.';
 const NOT_LOADED =
   'The current state of the volume could not be loaded, and nothing is sent without it. You can confirm when it is loaded again.';
-
-/** The API has refused the request. Any other failure, also a 5xx, does not tell whether the change has started. */
-function isRefusal(error: unknown): error is MirrorApiError {
-  return error instanceof MirrorApiError && error.status >= 400 && error.status < 500;
-}
 
 interface VolumeDialogProps {
   /** Name of the instance when the dialog was opened: the user types it, and the request sends it. */

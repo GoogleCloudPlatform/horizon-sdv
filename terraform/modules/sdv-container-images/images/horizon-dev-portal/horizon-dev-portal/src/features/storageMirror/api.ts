@@ -44,6 +44,11 @@ export interface MirrorSpec {
   /** Inherit, None or a cron expression in UTC. */
   schedule?: string;
   suspend?: boolean;
+  /** Inherit, Disabled, Enabled or Auto. */
+  lfs?: string;
+  syncTimeout?: string;
+  repo?: { manifestUrl?: string; manifestRef?: string; manifestFile?: string; syncJobs?: number };
+  git?: { url: string; branches?: string[]; credentialsSecretRef?: { name: string } };
 }
 
 export interface MirrorStatus {
@@ -70,6 +75,32 @@ export interface Mirror {
   status?: MirrorStatus;
   /** Entry of metadata.yaml: status, last_successful_sync_time, last_successful_sync_time_rfc3339 and others. */
   catalog?: Record<string, string>;
+}
+
+/** Body of POST /mirrors. What is left out gets the default of the module. */
+export interface CreateMirrorBody {
+  name: string;
+  kind: string;
+  directory?: string;
+  repo?: { manifestUrl?: string; manifestRef?: string; manifestFile?: string; syncJobs?: number };
+  git?: { url: string; branches?: string[]; credentialsSecretName?: string };
+  lfs?: string;
+  schedule?: string;
+  /** Stays with the mirror; firstRunSyncTimeout and gc are for the create run only. */
+  syncTimeout?: string;
+  gc?: string;
+  firstRunSyncTimeout?: string;
+}
+
+/** Body of PATCH /mirrors/{name}. An empty text or list brings the default of the module back. */
+export interface MirrorPatch {
+  manifestRef?: string;
+  manifestFile?: string;
+  syncJobs?: number;
+  branches?: string[];
+  lfs?: string;
+  schedule?: string;
+  syncTimeout?: string;
 }
 
 export interface MirrorList {
@@ -144,6 +175,11 @@ export class MirrorApiError extends Error {
   }
 }
 
+/** The API has refused the request. Any other failure, also a 5xx, does not tell whether the change was made. */
+export function isRefusal(error: unknown): error is MirrorApiError {
+  return error instanceof MirrorApiError && error.status >= 400 && error.status < 500;
+}
+
 /**
  * Error for a failed call. The message is the detail of the module, the plain text of Horizon API or the sentence of a 403,
  * and the HTTP status when the body has no message for a user, for example an HTML page of the gateway.
@@ -197,6 +233,42 @@ export async function listMirrors(signal?: AbortSignal): Promise<MirrorList> {
     throw new Error(UNEXPECTED_ANSWER);
   }
   return body as unknown as MirrorList;
+}
+
+function sendJson(method: string, path: string, body: unknown): Promise<unknown> {
+  return mirrorRequest(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** POST /v1/storage-mirror/mirrors: creates a mirror and requests its first sync, which has the returned requestId. */
+export async function createMirror(
+  mirror: CreateMirrorBody
+): Promise<{ name: string; requestId: string }> {
+  const body = await sendJson('POST', '/mirrors', mirror);
+  if (!isObject(body) || typeof body.name !== 'string' || typeof body.requestId !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  return { name: body.name, requestId: body.requestId };
+}
+
+/** PATCH /v1/storage-mirror/mirrors/{name}: changes the given settings. It starts no sync. */
+export async function updateMirror(name: string, patch: MirrorPatch): Promise<void> {
+  const body = await sendJson('PATCH', `/mirrors/${encodeURIComponent(name)}`, patch);
+  if (!isObject(body) || typeof body.name !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+}
+
+/** GET /v1/storage-mirror/mirrors/{name}/status, always current, unlike the list. */
+export async function getMirrorStatus(name: string, signal?: AbortSignal): Promise<MirrorStatus> {
+  const body = await mirrorRequest(`/mirrors/${encodeURIComponent(name)}/status`, { signal });
+  if (!isObject(body) || typeof body.mirror !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  return body as MirrorStatus;
 }
 
 /** GET /v1/storage-mirror/volume */

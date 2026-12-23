@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import {
   Alert,
@@ -33,7 +34,10 @@ import {
   Typography,
 } from '@mui/material';
 import { formatLocaleDateTime, runningPhaseChipColor } from '../../pages/modulePageLogic';
+import { usePortalAccess } from '../../rbac/AccessProvider';
+import { CAP, hasGrant } from '../../utils/portalAccess';
 import type { Mirror } from './api';
+import { MirrorFormDialog } from './MirrorFormDialog';
 import {
   FILTER_ALL,
   filterMirrors,
@@ -45,14 +49,25 @@ import {
   mirrorPhaseColor,
   scheduleLabel,
 } from './mirrorsLogic';
+import { PendingRequestWatch } from './PendingRequestWatch';
 import { useMirrorsData } from './useMirrorsData';
 import { VolumePanel } from './VolumePanel';
+
+/** An accepted request of a mirror that is followed until it has a run. */
+interface PendingRequest {
+  mirror: string;
+  requestId: string;
+}
 
 /** Mirrors tab of the storage-mirror module page. */
 export function MirrorsTab() {
   const { mirrors, volume } = useMirrorsData();
   const [kind, setKind] = useState(FILTER_ALL);
   const [phase, setPhase] = useState(FILTER_ALL);
+  const canManage = hasGrant(usePortalAccess(), CAP.mirrorsAdmin);
+  /** The open form: a mirror to edit, or null for a new one. */
+  const [form, setForm] = useState<{ mirror: Mirror | null } | null>(null);
+  const [pending, setPending] = useState<PendingRequest[]>([]);
   const items = mirrors.data?.items ?? [];
   // The button follows the list only: a volume call that hangs must not block it.
   const { refreshing } = mirrors;
@@ -63,6 +78,15 @@ export function MirrorsTab() {
       void volume.refresh();
     }
   };
+
+  const { refresh: refreshMirrors } = mirrors;
+  const endPending = useCallback(
+    (requestId: string) => {
+      setPending((all) => all.filter((p) => p.requestId !== requestId));
+      void refreshMirrors();
+    },
+    [refreshMirrors]
+  );
 
   return (
     <Stack spacing={2}>
@@ -89,13 +113,26 @@ export function MirrorsTab() {
           )}
           onChange={setPhase}
         />
+        {canManage && (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setForm({ mirror: null })}
+            sx={{ ml: 'auto' }}
+          >
+            Add mirror
+          </Button>
+        )}
         <Button
           variant="outlined"
           startIcon={<RefreshIcon />}
           // Not `disabled`: that would take the keyboard focus away.
           aria-disabled={refreshing}
           onClick={refresh}
-          sx={{ ml: 'auto', '&[aria-disabled="true"]': { opacity: 0.6, cursor: 'default' } }}
+          sx={{
+            ml: canManage ? 0 : 'auto',
+            '&[aria-disabled="true"]': { opacity: 0.6, cursor: 'default' },
+          }}
         >
           {refreshing ? 'Refreshing…' : 'Refresh'}
         </Button>
@@ -109,6 +146,8 @@ export function MirrorsTab() {
       {mirrors.data ? (
         <MirrorsTable
           mirrors={filterMirrors(items, kind, phase)}
+          pending={pending.map((p) => p.mirror)}
+          onEdit={canManage ? (mirror) => setForm({ mirror }) : undefined}
           emptyText={
             items.length === 0 ? 'There are no mirrors yet.' : 'No mirrors match the filters.'
           }
@@ -118,6 +157,23 @@ export function MirrorsTab() {
           <CircularProgress size={32} aria-label="Loading mirrors" />
         </Box>
       ) : null}
+      {pending.map((p) => (
+        <PendingRequestWatch key={p.requestId} {...p} onEnd={endPending} />
+      ))}
+      {form && (
+        <MirrorFormDialog
+          mirror={form.mirror}
+          onSaved={(mirror, requestId) => {
+            setForm(null);
+            if (requestId) {
+              setPending((all) => [...all, { mirror, requestId }]);
+            }
+            void refreshMirrors();
+          }}
+          onUnknown={() => void refreshMirrors()}
+          onClose={() => setForm(null)}
+        />
+      )}
     </Stack>
   );
 }
@@ -155,7 +211,19 @@ function FilterSelect({
   );
 }
 
-function MirrorsTable({ mirrors, emptyText }: { mirrors: Mirror[]; emptyText: string }) {
+function MirrorsTable({
+  mirrors,
+  pending,
+  emptyText,
+  onEdit,
+}: {
+  mirrors: Mirror[];
+  /** Names of the mirrors whose request is followed; the list can be older than the request. */
+  pending: string[];
+  emptyText: string;
+  /** Missing when the user cannot change mirrors. */
+  onEdit?: (mirror: Mirror) => void;
+}) {
   if (mirrors.length === 0) {
     return <Typography color="text.secondary">{emptyText}</Typography>;
   }
@@ -171,12 +239,18 @@ function MirrorsTable({ mirrors, emptyText }: { mirrors: Mirror[]; emptyText: st
             <TableCell>Last sync</TableCell>
             <TableCell>Schedule</TableCell>
             <TableCell>Suspended</TableCell>
+            {onEdit && <TableCell>Actions</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
           {mirrors.map((m) => (
             // An unmanaged directory can have the name of a managed mirror that uses another directory.
-            <MirrorRow key={`${m.managed ? 'mirror' : 'directory'}/${m.name}`} mirror={m} />
+            <MirrorRow
+              key={`${m.managed ? 'mirror' : 'directory'}/${m.name}`}
+              mirror={m}
+              pending={m.managed && pending.includes(m.name)}
+              onEdit={onEdit}
+            />
           ))}
         </TableBody>
       </Table>
@@ -184,7 +258,15 @@ function MirrorsTable({ mirrors, emptyText }: { mirrors: Mirror[]; emptyText: st
   );
 }
 
-function MirrorRow({ mirror }: { mirror: Mirror }) {
+function MirrorRow({
+  mirror,
+  pending,
+  onEdit,
+}: {
+  mirror: Mirror;
+  pending: boolean;
+  onEdit?: (mirror: Mirror) => void;
+}) {
   const { managed, status } = mirror;
   const sync = lastSync(mirror);
   // Unmanaged entries have no phase, only the status text of the catalog.
@@ -211,7 +293,7 @@ function MirrorRow({ mirror }: { mirror: Mirror }) {
             label={phase || '—'}
             color={managed ? mirrorPhaseColor(phase) : 'default'}
           />
-          {status?.pendingRequestId ? (
+          {pending || status?.pendingRequestId ? (
             <Chip size="small" variant="outlined" label="Request pending" />
           ) : null}
         </Stack>
@@ -233,6 +315,15 @@ function MirrorRow({ mirror }: { mirror: Mirror }) {
       </TableCell>
       <TableCell>{scheduleLabel(mirror)}</TableCell>
       <TableCell>{!managed ? '—' : mirror.spec?.suspend ? 'Yes' : 'No'}</TableCell>
+      {onEdit && (
+        <TableCell>
+          {managed && phase !== 'Deleting' && (
+            <Button size="small" aria-label={`Edit ${mirror.name}`} onClick={() => onEdit(mirror)}>
+              Edit
+            </Button>
+          )}
+        </TableCell>
+      )}
     </TableRow>
   );
 }
