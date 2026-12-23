@@ -29,20 +29,28 @@ import { deleteFailed } from './mirrorsLogic';
 
 const CHANGED =
   'This mirror has changed since the dialog was opened: it was deleted, or replaced by a new one with the same name. Close the dialog and check the table before you start again.';
+const PURGING =
+  'The data of this mirror is being deleted now, so it cannot be kept any more. Close the dialog.';
 const NO_IDENTITY =
   'The API does not report the identity of this mirror, so it cannot be told from a new one with the same name. Its data cannot be deleted here.';
 
 /** Asks before a mirror is unregistered. Its data stays. Mount it to open it. */
 export function DeleteMirrorDialog({
   mirror,
+  current,
   onConfirm,
   onClose,
 }: {
+  /** The mirror as it was shown when the dialog was opened. */
   mirror: Mirror;
+  /** The mirror that has the name now. */
+  current: Mirror | undefined;
   onConfirm: () => void;
   onClose: () => void;
 }) {
   const titleId = useId();
+  const purging = current?.status?.phase === 'Deleting' && !deleteFailed(current);
+  const blocked = !current || current.uid !== mirror.uid ? CHANGED : purging ? PURGING : null;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
       <DialogTitle id={titleId} sx={{ overflowWrap: 'anywhere' }}>
@@ -66,10 +74,15 @@ export function DeleteMirrorDialog({
             </li>
           )}
         </Box>
+        {blocked !== null && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {blocked}
+          </Alert>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" color="error" onClick={onConfirm}>
+        <Button variant="contained" color="error" disabled={blocked !== null} onClick={onConfirm}>
           Delete mirror
         </Button>
       </DialogActions>

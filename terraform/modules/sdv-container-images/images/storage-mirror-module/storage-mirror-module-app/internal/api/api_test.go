@@ -337,3 +337,61 @@ func TestDeleteOnlyTheMirrorThatWasSeen(t *testing.T) {
 		t.Fatalf("patch %s, delete precondition %q", patched, deleted)
 	}
 }
+
+// Releasing a mirror does not stop its delete run, so the data cannot be kept while one is active.
+func TestKeepIsRefusedWhileTheDataIsDeleted(t *testing.T) {
+	purging := func() *smv1.StorageMirror {
+		m := readyMirror("aosp")
+		m.Finalizers = []string{smv1.Finalizer}
+		m.Spec.DeletionPolicy = smv1.DeletionPolicyDelete
+		return m
+	}
+	deleteRun := func(phase string) *unstructured.Unstructured {
+		wf := moduleWorkflow("delete-1", "aosp", phase)
+		_ = unstructured.SetNestedField(wf.Object, "storage-mirror-delete", "spec", "workflowTemplateRef", "name")
+		return wf
+	}
+	policy := func(c client.Client) string {
+		var m smv1.StorageMirror
+		if err := c.Get(context.Background(), client.ObjectKey{Namespace: "horizon", Name: "aosp"}, &m); err != nil {
+			t.Fatal(err)
+		}
+		return string(m.Spec.DeletionPolicy)
+	}
+	for _, tc := range []struct {
+		phase string
+		code  int
+		want  string
+	}{{"Running", http.StatusConflict, smv1.DeletionPolicyDelete}, {"Failed", http.StatusAccepted, smv1.DeletionPolicyRetain}} {
+		m := purging()
+		s, c := newServer(t, m, deleteRun(tc.phase))
+		if err := c.Delete(context.Background(), m); err != nil {
+			t.Fatal(err)
+		}
+		rec := do(t, s, "DELETE", "/api/v1/mirrors/aosp", "hapi", "")
+		if rec.Code != tc.code || policy(c) != tc.want {
+			t.Errorf("run %s: %d %s, policy %s", tc.phase, rec.Code, rec.Body, policy(c))
+		}
+	}
+
+	// A run that starts between the check and the write: the controller saves its attempt first.
+	m := purging()
+	s, c := newServer(t, m)
+	if err := c.Delete(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	hooked(s, c, func(verb string, o client.Object) error {
+		if verb != "patch" || o.GetName() != "aosp" {
+			return nil
+		}
+		var cur smv1.StorageMirror
+		if err := c.Get(context.Background(), client.ObjectKeyFromObject(o), &cur); err != nil {
+			return err
+		}
+		cur.Status.PendingRequestID = "delete-2"
+		return c.Status().Update(context.Background(), &cur)
+	})
+	if rec := do(t, s, "DELETE", "/api/v1/mirrors/aosp", "hapi", ""); rec.Code != http.StatusConflict || policy(c) != smv1.DeletionPolicyDelete {
+		t.Errorf("race: %d %s, policy %s", rec.Code, rec.Body, policy(c))
+	}
+}

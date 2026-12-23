@@ -66,6 +66,11 @@ export function scheduleLabel(mirror: Mirror): string {
   return schedule === 'None' ? 'None' : `${schedule} (UTC)`;
 }
 
+/** Last successful sync in the catalog, which is all that an imported mirror has before its first run. */
+export function catalogSyncTime(catalog: Mirror['catalog']): string | undefined {
+  return catalog?.last_successful_sync_time_rfc3339 || catalog?.last_successful_sync_time;
+}
+
 export interface LastSync {
   time?: string;
   /** Argo phase of the run. */
@@ -83,10 +88,7 @@ export function lastSync(mirror: Mirror): LastSync | null {
   if (run) {
     return { time: run.finishedAt ?? run.startedAt, result: run.phase || 'Unknown' };
   }
-  const time =
-    status?.lastSuccessfulSyncTime ||
-    catalog?.last_successful_sync_time_rfc3339 ||
-    catalog?.last_successful_sync_time;
+  const time = status?.lastSuccessfulSyncTime || catalogSyncTime(catalog);
   return time ? { time, result: 'Succeeded' } : null;
 }
 
@@ -95,10 +97,15 @@ export function canSync(mirror: Mirror): boolean {
   return mirror.managed && mirror.status?.phase !== 'Deleting' && !mirror.spec?.suspend;
 }
 
-/** The delete of the data has failed. The mirror stays in Deleting, and only a delete without the data frees it. */
+/**
+ * The delete of the data has failed and no other try is requested or active, so what is left of the data can be kept. The
+ * module tries again by itself when the failed Workflow is cleaned up.
+ */
 export function deleteFailed(mirror: Mirror): boolean {
   return (
     mirror.status?.phase === 'Deleting' &&
+    !mirror.status.currentRun &&
+    !mirror.status.pendingRequestId &&
     (mirror.status.conditions ?? []).some(
       (c) => c.type === 'Deleted' && c.reason === 'DeleteFailed'
     )

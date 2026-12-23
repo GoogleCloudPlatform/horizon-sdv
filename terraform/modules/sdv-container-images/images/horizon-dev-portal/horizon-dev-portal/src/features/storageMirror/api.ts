@@ -418,9 +418,12 @@ export async function deleteMirror(
     ...(uid && { uid }),
     ...(purge && { purge: 'true', confirm: purge }),
   });
-  await mirrorRequest(`/mirrors/${encodeURIComponent(name)}?${query.toString()}`, {
+  const body = await mirrorRequest(`/mirrors/${encodeURIComponent(name)}?${query.toString()}`, {
     method: 'DELETE',
   });
+  if (!isObject(body) || typeof body.mirror !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
 }
 
 /** POST /v1/storage-mirror/import: manages unmanaged directories. For a 409 with conflicts see importConflictsOf. */

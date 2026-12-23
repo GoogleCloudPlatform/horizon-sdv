@@ -48,7 +48,7 @@ import {
   runTypeLabel,
   type Fact,
 } from './mirrorDetailLogic';
-import { kindLabel, mirrorPhaseColor } from './mirrorsLogic';
+import { catalogSyncTime, kindLabel, mirrorPhaseColor } from './mirrorsLogic';
 import { PendingChip } from './PendingChip';
 import { useMirrorDetail } from './useMirrorDetail';
 
@@ -107,6 +107,7 @@ function LiveDetails({ mirror, pending }: { mirror: Mirror; pending: boolean }) 
   const { status, runs, error, gone } = useMirrorDetail(mirror.name);
   const canOpenArgo = hasGrant(usePortalAccess(), CAP.openArgoWorkflows);
   const run = status?.currentRun ?? status?.lastRun;
+  const lastSuccess = status?.lastSuccessfulSyncTime || catalogSyncTime(mirror.catalog);
   const dispatched = status?.conditions?.find((c) => c.type === 'Dispatched');
   const isPending = Boolean(status?.pendingRequestId) || (pending && !status?.currentRun);
 
@@ -132,10 +133,7 @@ function LiveDetails({ mirror, pending }: { mirror: Mirror; pending: boolean }) 
               {isPending && <PendingChip />}
             </Stack>
             <Typography variant="body2">
-              Last successful sync:{' '}
-              {status.lastSuccessfulSyncTime
-                ? formatLocaleDateTime(status.lastSuccessfulSyncTime)
-                : 'Never'}
+              Last successful sync: {lastSuccess ? formatLocaleDateTime(lastSuccess) : 'Never'}
             </Typography>
             {dispatched?.status === 'False' && (
               <Alert severity="warning" role="status" sx={{ overflowWrap: 'anywhere' }}>

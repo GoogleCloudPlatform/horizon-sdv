@@ -593,11 +593,17 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		policy = smv1.DeletionPolicyDelete
+	} else if s.purgeActive(w, r, m) {
+		return
 	}
 	// Without the uid in the base the patch carries it, and the API server refuses it for a mirror that was created since.
 	base := m.DeepCopy()
 	base.UID = ""
 	patch := client.MergeFrom(base)
+	if !purge {
+		// A purge that starts after the check above has changed the mirror.
+		patch = client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})
+	}
 	m.Spec.DeletionPolicy = policy
 	if m.Annotations == nil {
 		m.Annotations = map[string]string{}
@@ -627,6 +633,29 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 	}
 	s.wakeMirror(name)
 	writeJSON(w, http.StatusAccepted, map[string]interface{}{"mirror": name, "purge": purge, "deletionPolicy": policy})
+}
+
+// purgeActive refuses a delete that keeps the data while a run deletes it: releasing the mirror does not stop the run.
+// While the volume is destroyed the data is lost anyway, and the mirror must not wait for a run.
+func (s *Server) purgeActive(w http.ResponseWriter, r *http.Request, m *smv1.StorageMirror) bool {
+	active, err := controller.PurgeActive(r.Context(), s.live(), s.WorkflowNamespace, m, s.now())
+	if err != nil {
+		writeK8sErr(w, err)
+		return true
+	}
+	if !active {
+		return false
+	}
+	cfg, err := s.config(r.Context())
+	if err != nil && !apierrors.IsNotFound(err) {
+		writeK8sErr(w, err)
+		return true
+	}
+	if err == nil && controller.VolumeRefusal(cfg) != "" {
+		return false
+	}
+	writeErr(w, http.StatusConflict, "the data of this mirror is being deleted; it cannot be kept any more")
+	return true
 }
 
 // importMirrors takes catalog entries under management: the named directories, or all of them. Two directories that

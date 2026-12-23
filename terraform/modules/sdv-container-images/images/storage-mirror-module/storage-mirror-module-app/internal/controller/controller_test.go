@@ -585,3 +585,37 @@ func TestStatusChangedThrottlesProgressOnly(t *testing.T) {
 		t.Error("run phase change was not written")
 	}
 }
+
+// The Workflow of a failed delete run is cleaned up, and the delete starts again: the old failure must not stay.
+func TestDeleteStartsAgainWithoutTheOldFailure(t *testing.T) {
+	m := mirror()
+	m.Finalizers = []string{smv1.Finalizer}
+	m.Spec.DeletionPolicy = smv1.DeletionPolicyDelete
+	r, d, c := newMirrorReconciler(config(), m)
+	_ = c.Delete(context.Background(), m)
+	reconcileMirror(t, r, "aosp")
+	failed := workflow("delete-1", dispatch.TemplateDelete, "aosp", d.reqs[0].Params["requestId"], "Failed", now)
+	if err := c.Create(context.Background(), failed); err != nil {
+		t.Fatal(err)
+	}
+	got := reconcileMirror(t, r, "aosp")
+	if cond := meta.FindStatusCondition(got.Status.Conditions, "Deleted"); cond == nil || cond.Reason != "DeleteFailed" {
+		t.Fatalf("conditions %+v", got.Status.Conditions)
+	}
+	if active, err := PurgeActive(context.Background(), c, r.WorkflowNamespace, &got, now); err != nil || active {
+		t.Fatalf("a failed purge counts as active: %v %v", active, err)
+	}
+	if err := c.Delete(context.Background(), failed); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(72 * time.Hour)
+	r.Now = func() time.Time { return later }
+	got = reconcileMirror(t, r, "aosp")
+	if cond := meta.FindStatusCondition(got.Status.Conditions, "Deleted"); len(d.reqs) != 2 || cond != nil {
+		t.Fatalf("%d dispatches, condition %+v", len(d.reqs), cond)
+	}
+	// Sent, and no Workflow yet.
+	if active, err := PurgeActive(context.Background(), c, r.WorkflowNamespace, &got, later); err != nil || !active {
+		t.Fatalf("a purge that was sent does not count as active: %v %v", active, err)
+	}
+}

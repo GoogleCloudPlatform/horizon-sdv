@@ -57,6 +57,10 @@ function partOf(done: number | undefined, total: number | undefined): string {
 /** The numbers of a run. Go leaves out zeros, so only what belongs to the kind is shown without a value. */
 export function progressFacts(kind: string | undefined, progress: MirrorProgress): Fact[] {
   const facts: Fact[] = [];
+  if (progress.stale && !progress.updatedAt) {
+    // Without a report of the agent the module counts the steps of the Workflow, not projects or objects.
+    return facts;
+  }
   if (kind === 'git') {
     facts.push(['Objects', partOf(progress.objectsReceived, progress.objectsTotal)]);
     facts.push(['Refs updated', partOf(progress.refsUpdated, 0)]);

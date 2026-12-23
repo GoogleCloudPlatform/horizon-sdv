@@ -276,6 +276,10 @@ func (r *MirrorReconciler) reconcileDelete(ctx context.Context, m *smv1.StorageM
 	id := m.Annotations[smv1.AnnotationDeleteRequestID]
 	requeue := statusWriteEvery
 	run := deleteRun(runs, id)
+	if run == nil || run.Active() {
+		// Left by an earlier run: when its Workflow is cleaned up, the delete is started again.
+		meta.RemoveStatusCondition(&st.Conditions, "Deleted")
+	}
 	switch {
 	case run != nil && run.Succeeded():
 		if err := ClearUnregistered(ctx, r.live(), r.Client, r.Namespace, m.DirectoryOrName()); err != nil {
@@ -334,6 +338,27 @@ func deleteRun(runs []Run, id string) *Run {
 		}
 	}
 	return nil
+}
+
+// PurgeActive reports that a run deletes the data of the mirror, or was started and has no Workflow yet. The runs are
+// read live. The controller saves an attempt in the status before it starts a run, so a caller that writes m with an
+// optimistic lock after this cannot miss one.
+func PurgeActive(ctx context.Context, live client.Reader, workflowNamespace string, m *smv1.StorageMirror, now time.Time) (bool, error) {
+	if m.DeletionTimestamp.IsZero() || m.Spec.DeletionPolicy != smv1.DeletionPolicyDelete {
+		return false, nil
+	}
+	runs, err := ListRuns(ctx, live, workflowNamespace, m.Name)
+	if err != nil {
+		return false, err
+	}
+	for _, run := range runs {
+		if run.Template == dispatch.TemplateDelete && run.Active() {
+			return true, nil
+		}
+	}
+	st := ComputeStatus(m, runs, nil, smv1.RetentionSpec{}, now)
+	id := m.Annotations[smv1.AnnotationDeleteRequestID]
+	return id != "" && st.Dispatch != nil && st.Dispatch.RequestID == id && awaitsRun(m, &st, now), nil
 }
 
 func splitCSV(s string) []string {

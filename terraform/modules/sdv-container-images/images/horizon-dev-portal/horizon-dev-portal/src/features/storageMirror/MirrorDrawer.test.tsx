@@ -186,6 +186,22 @@ describe('MirrorDrawer', () => {
     expect(section('Runs')).toHaveTextContent('No run has ended yet.');
   });
 
+  it('shows the last sync of the catalog for an imported mirror without runs', async () => {
+    answers[RUNS] = json({ mirror: 'aosp', items: null });
+    const imported = managedMirror('aosp', {
+      status: { phase: 'Ready' },
+      catalog: { last_successful_sync_time_rfc3339: '2026-12-19T03:00:00Z' },
+    });
+    await open(
+      { mirror: 'aosp', phase: 'Ready', lastSuccessfulSyncTime: null },
+      'viewer',
+      imported
+    );
+    expect(section('State')).toHaveTextContent(
+      `Last successful sync: ${new Date('2026-12-19T03:00:00Z').toLocaleString()}`
+    );
+  });
+
   describe('Argo link', () => {
     it('leads to the active run with the capability', async () => {
       await open(syncing, 'developer');
@@ -274,6 +290,10 @@ describe('facts', () => {
       ['LFS objects', '0 of 5'],
       ['Attempt', '2 of 3'],
     ]);
+  });
+
+  it('names no numbers without a report of the agent', () => {
+    expect(progressFacts('repo', { projectsDone: 0, projectsTotal: 1, stale: true })).toEqual([]);
   });
 
   it('shows settings and says where the default applies', () => {

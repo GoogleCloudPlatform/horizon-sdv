@@ -46,7 +46,7 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `POST /v1/storage-mirror/mirrors` | admin | Create a mirror. `gc` and `firstRunSyncTimeout` apply to its first run only. |
 | `GET /v1/storage-mirror/mirrors/{name}` | viewer | Get a mirror's configuration, status and catalog entry. |
 | `PATCH /v1/storage-mirror/mirrors/{name}` | admin | Update mutable fields. |
-| `DELETE /v1/storage-mirror/mirrors/{name}` | admin | Unregister a mirror. `purge=true&confirm=<name>` also deletes its data. `uid=<uid>` refuses a newer mirror with the same name (`409`). |
+| `DELETE /v1/storage-mirror/mirrors/{name}` | admin | Unregister a mirror. `purge=true&confirm=<name>` also deletes its data. `uid=<uid>` refuses a newer mirror with the same name (`409`). Without `purge`, `409` while a run deletes the data. |
 | `POST /v1/storage-mirror/mirrors/{name}/sync` | admin | Request a sync. Returns the `requestId` to follow, plus the `runId` when it joined an active run. Optional body: `gc` and `syncTimeout` for this run only; `detail` names those that a joined run was not given. |
 | `POST /v1/storage-mirror/mirrors/{name}/sync/cancel` | admin | Stop the active sync. |
 | `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress and the pending request id. |

@@ -267,6 +267,24 @@ describe('mirror actions', () => {
       expect(body(BATCH)).toEqual({ all: true });
     });
 
+    it('keeps the directories that are selected for an import', async () => {
+      await renderTab([managedMirror('aosp'), managedMirror('two'), unmanagedMirror('old')]);
+      select('Select all shown mirrors');
+      await click('Sync selected (2)');
+      await click('Start sync');
+      await advance(1000);
+      expect(button('Sync selected')).toBeDisabled();
+      expect(button('Import selected (1)')).toBeEnabled();
+    });
+
+    it('waits for the list before all mirrors can be synced', async () => {
+      accessBox.current = portalAccess('admin');
+      answers[LIST] = json({ error: 'down' }, 502);
+      renderRouted(<MirrorsTab />);
+      await advance(0);
+      expect(button('Sync all')).toBeDisabled();
+    });
+
     const start = async () => {
       await renderTab([managedMirror('aosp'), managedMirror('two')]);
       await click('Sync all');

@@ -129,6 +129,41 @@ describe('delete and import', () => {
       );
     });
 
+    it.each([
+      ['active', { currentRun: { workflowName: 'delete-2' } }],
+      ['requested', { pendingRequestId: 'r2' }],
+    ])('is not offered while another delete of the data is %s', async (_, extra) => {
+      await renderTab([
+        aosp('uid-1', {
+          status: {
+            phase: 'Deleting',
+            conditions: [
+              { type: 'Deleted', status: 'False', reason: 'DeleteFailed', message: 'exit code 1' },
+            ],
+            ...extra,
+          },
+        }),
+      ]);
+      expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
+    });
+
+    it.each([
+      [
+        'the data is being deleted',
+        [aosp('uid-1', { status: { phase: 'Deleting' } })],
+        /is being deleted now/,
+      ],
+      ['the mirror was replaced', [aosp('uid-2')], /This mirror has changed/],
+      ['the mirror is gone', [], /This mirror has changed/],
+    ])('cannot be confirmed any more when %s', async (_, next, text) => {
+      await renderTab([aosp()]);
+      await click(KEEP);
+      list = next;
+      await advance(15_000);
+      expect(screen.getByRole('dialog')).toHaveTextContent(text);
+      expect(button('Delete mirror')).toBeDisabled();
+    });
+
     it('is the way out of a failed delete of the data', async () => {
       const failed = (status: string) =>
         aosp('uid-1', {
@@ -237,6 +272,16 @@ describe('delete and import', () => {
     it('has no import button without unmanaged directories', async () => {
       await renderTab([aosp()]);
       expect(screen.queryByRole('button', { name: /^Import selected/ })).toBeNull();
+    });
+
+    it('forgets the selection of a row that has left the list', async () => {
+      await renderTab([aosp(), unmanagedMirror('old')]);
+      select('Select directory old');
+      list = [aosp(), managedMirror('old')];
+      await advance(15_000);
+      list = [aosp(), unmanagedMirror('old')];
+      await advance(15_000);
+      expect(screen.getByRole('checkbox', { name: 'Select directory old' })).not.toBeChecked();
     });
 
     const importTwo = async () => {

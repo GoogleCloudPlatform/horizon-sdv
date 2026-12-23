@@ -78,7 +78,12 @@ import { VolumePanel } from './VolumePanel';
 
 /** An unmanaged directory can have the name of a managed mirror that uses another directory. */
 function rowKey(mirror: Mirror): string {
-  return `${mirror.managed ? 'mirror' : 'directory'}/${mirror.name}`;
+  return mirror.managed ? mirrorKey(mirror.name) : `directory/${mirror.name}`;
+}
+
+/** rowKey of a managed mirror. */
+function mirrorKey(name: string): string {
+  return `mirror/${name}`;
 }
 
 /** A managed mirror can be selected for a sync, an unmanaged directory for an import. */
@@ -115,6 +120,10 @@ export function MirrorsTab() {
   const [batches, setBatches] = useState<{ id: string; results: SyncResult[] }[]>([]);
   const items = mirrors.data?.items ?? [];
   const shown = filterMirrors(items, kind, phase);
+  // A row that has left the list must not come back selected.
+  if (mirrors.data && selection.some((k) => !items.some((m) => rowKey(m) === k))) {
+    setSelection(selection.filter((k) => items.some((m) => rowKey(m) === k)));
+  }
   // A mirror that the filters hide, or that cannot be synced any more, is not synced with the others.
   const selected = shown.filter((m) => canSelect(m) && selection.includes(rowKey(m)));
   const toSync = selected.filter((m) => m.managed).map((m) => m.name);
@@ -184,7 +193,11 @@ export function MirrorsTab() {
                 Import selected{toImport.length > 0 ? ` (${toImport.length})` : ''}
               </Button>
             )}
-            <Button variant="outlined" onClick={() => setSync({ mode: 'all' })}>
+            <Button
+              variant="outlined"
+              disabled={!mirrors.data}
+              onClick={() => setSync({ mode: 'all' })}
+            >
               Sync all
             </Button>
             <Button
@@ -299,7 +312,9 @@ export function MirrorsTab() {
           }}
           onBatch={({ batchId, results }) => {
             setSync(null);
-            setSelection([]);
+            setSelection((all) =>
+              all.filter((k) => !results.some((r) => k === mirrorKey(r.mirror)))
+            );
             if (batchId) {
               setNotice(null);
               setBatches((all) => [...all, { id: batchId, results }]);
@@ -331,6 +346,7 @@ export function MirrorsTab() {
       {remove && !remove.purge && (
         <DeleteMirrorDialog
           mirror={remove.mirror}
+          current={items.find((m) => rowKey(m) === rowKey(remove.mirror))}
           onConfirm={() => {
             const { name, uid } = remove.mirror;
             setRemove(null);
