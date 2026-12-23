@@ -556,8 +556,12 @@ sync_mirror() {
   local monitor_mode_was_on=0
   local state
 
-  # Ensure parallel sync jobs are at least 1, and not more than nproc value
+  # Ensure parallel sync jobs are a plain integer, at least 1, and not more than nproc.
+  # Reject non-digits before any (( )) so a crafted value cannot be evaluated as code.
   local jobs=$repo_sync_jobs
+  if [[ ! "$jobs" =~ ^[0-9]+$ ]]; then
+    log_error "repo_sync_jobs must be a positive integer (digits only). Got: '${jobs}'."
+  fi
   local max_jobs
   max_jobs=$(nproc)
   if (( jobs < 1 )); then
@@ -633,8 +637,10 @@ sync_mirror() {
 
   log_success "Repo sync completed at [$(date)].\n Time elapsed: [${formatted_elapsed_time}].\n Local mirror ${operation_type}."
 
-  log_info "Performing aggressive garbage collection..."
-  repo forall -c "git gc --aggressive --prune=all" || log_error "Failed to perform garbage collection post repo sync."
+  # `git gc --aggressive` and parallel `repo forall` OOM-killed the sync container (exit 137).
+  # Use one Git thread and a limited pack window to reduce gc memory use.
+  log_info "Performing garbage collection..."
+  repo forall -c "git -c pack.threads=1 -c pack.windowMemory=256m gc --prune=all" || log_error "Failed to perform garbage collection post repo sync."
 
   return 0
 }
@@ -652,6 +658,12 @@ sync_mirror_with_retries() {
   local metadata_root_key="$8"
   local repo_sync_timeout=${9:-"20h"}
   check_missing_func_args mirror_path manifest_url manifest_ref manifest_file repo_sync_jobs operation_type metadata_file_path metadata_root_key repo_sync_timeout
+
+  # Reject non-digits before metadata updates or retries. sync_mirror also checks, but it
+  # runs in a pipeline, so its exit does not stop this retry loop.
+  if [[ ! "$repo_sync_jobs" =~ ^[0-9]+$ ]]; then
+    log_error "repo_sync_jobs must be a positive integer (digits only). Got: '${repo_sync_jobs}'."
+  fi
 
   local mirror_dir_name
   mirror_dir_name=$(basename "$mirror_path")
