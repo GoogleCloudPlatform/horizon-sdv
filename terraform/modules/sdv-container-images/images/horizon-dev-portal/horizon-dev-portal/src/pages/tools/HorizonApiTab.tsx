@@ -69,6 +69,11 @@ function HorizonApiTab() {
 
         // Route "Try it out" calls through the same-origin Portal proxy so subpath mounts and
         // local dev work without CORS issues while enforcing the same token and role checks.
+        // Strip security and components.securitySchemes from the Portal's in-memory spec copy
+        // so Swagger UI hides the Authorize button and per-endpoint lock icons. The button is
+        // misleading here because requestInterceptor always overwrites Authorization with the
+        // signed-in session token. Server-side Bearer token enforcement in Horizon API and the
+        // Portal proxy, as well as the real /openapi.json document, remain untouched.
         const spec: Record<string, unknown> = {
           ...rawSpec,
           servers: [
@@ -78,6 +83,16 @@ function HorizonApiTab() {
             },
           ],
         };
+        delete spec.security;
+        if (
+          spec.components &&
+          typeof spec.components === 'object' &&
+          !Array.isArray(spec.components)
+        ) {
+          const components = { ...(spec.components as Record<string, unknown>) };
+          delete components.securitySchemes;
+          spec.components = components;
+        }
 
         const SwaggerUIBundle = (
           'default' in swaggerMod ? swaggerMod.default : swaggerMod

@@ -61,6 +61,13 @@ describe('HorizonApiTab', () => {
           openapi: '3.0.3',
           info: { title: 'Horizon API', version: '0.3.5' },
           servers: [{ url: '/horizon-api' }],
+          components: {
+            securitySchemes: {
+              bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+            },
+            schemas: { Health: { type: 'object' } },
+          },
+          security: [{ bearerAuth: [] }],
           paths: {},
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -78,7 +85,11 @@ describe('HorizonApiTab', () => {
 
     const cfg = swaggerBundleMock.mock.calls[0][0] as {
       domNode: HTMLElement;
-      spec: { servers: Array<{ url: string }> };
+      spec: {
+        servers: Array<{ url: string }>;
+        security?: unknown;
+        components?: { securitySchemes?: unknown; schemas?: unknown };
+      };
       requestInterceptor: (req: { headers?: Record<string, string> }) => Promise<{
         headers?: Record<string, string>;
       }>;
@@ -92,7 +103,14 @@ describe('HorizonApiTab', () => {
         description: 'Horizon API via Developer Portal proxy',
       },
     ]);
+    // Verify the Portal's spec copy strips security/securitySchemes so Swagger UI hides the
+    // misleading Authorize button (Portal auto-injects the signed-in session token) while
+    // preserving other components like schemas. Server-side Bearer enforcement is untouched.
+    expect(cfg.spec.security).toBeUndefined();
+    expect(cfg.spec.components?.securitySchemes).toBeUndefined();
+    expect(cfg.spec.components?.schemas).toEqual({ Health: { type: 'object' } });
 
+    // Confirm Try-it-out requests still receive the signed-in session Bearer token.
     const intercepted = await cfg.requestInterceptor({ headers: { Accept: 'application/json' } });
     expect(authService.ensureFreshToken).toHaveBeenCalledTimes(1);
     expect(intercepted.headers).toEqual({
