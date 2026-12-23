@@ -333,7 +333,7 @@ Labels and annotations used on CRs, Workflows and Secrets:
 | `storagemirror.horizon-sdv.io/request-id` | Workflows | `CTL/api/v1alpha1/types.go:76` |
 | `storagemirror.horizon-sdv.io/batch-id` | Workflows of create and sync; empty unless a batch started the run | `CTL/api/v1alpha1/types.go:77-78` |
 | `storagemirror.horizon-sdv.io/sync-batch` | StorageMirror annotation (JSON): the batch of one request, and the id of that request | `CTL/internal/controller/batch.go:39-40` |
-| `storagemirror.horizon-sdv.io/kind` | StorageMirror (`repo`/`git`) | `CTL/api/v1alpha1/types.go:79`, `CTL/internal/api/mirrors.go:254` |
+| `storagemirror.horizon-sdv.io/kind` | StorageMirror (`repo`/`git`) | `CTL/api/v1alpha1/types.go:79`, `CTL/internal/api/mirrors.go:256` |
 | `storagemirror.horizon-sdv.io/access` | PVs (`rw`/`ro`) | `CTL/api/v1alpha1/types.go:80`, `CTL/internal/volume/volume.go:276` |
 | `storagemirror.horizon-sdv.io/sync-requested-at`, `sync-request-id`, `sync-requested-by`, `submitted-from` | StorageMirror annotations (sync or create request) | `CTL/api/v1alpha1/types.go:68`, `CTL/internal/controller/mirror_controller.go:45-57` |
 | `storagemirror.horizon-sdv.io/sync-options-for`, `sync-gc`, `sync-timeout` | StorageMirror annotations: the options of one request, and its id | `CTL/internal/controller/options.go:27-34` |
@@ -656,7 +656,7 @@ unknown time zone or has no next tick. The API applies it to the mirror `schedul
   delete at any time.
 
 The REST API sets `deletionPolicy` and `delete-requested-by` before deleting: `Retain` without `purge`, `Delete` with
-`purge=true` and `confirm` equal to the name or directory (`CTL/internal/api/mirrors.go:570-621`).
+`purge=true` and `confirm` equal to the name or directory (`CTL/internal/api/mirrors.go:572-630`).
 
 **Verified by test** `TestDeleteRetainReleasesFinalizer`, `TestDeleteIDIsSavedBeforeDispatch`,
 `TestDeleteAfterAFailedCreate`,
@@ -1199,7 +1199,7 @@ Controller side: `putProgress` (`CTL/internal/api/volume.go:364-393`) accepts th
 the workflows namespace with the module label and `mirror` label equal to the reported mirror (else 404/403), stores it
 in memory with the receive time (`CTL/internal/state/state.go:25-64`) and wakes the reconciler. Reports older than 60 s
 are marked `stale` (`CTL/internal/controller/mirror_controller.go:56`, `CTL/internal/controller/status.go:162-170`).
-`GET …/status` overlays the latest in-memory report on `currentRun.progress` (`CTL/internal/api/mirrors.go:511-531`).
+`GET …/status` overlays the latest in-memory report on `currentRun.progress` (`CTL/internal/api/mirrors.go:513-533`).
 
 **Verified by test** `TestRepoFetchLines`, `TestRepoInterleavedSyncLines`, `TestGitLines`, `TestLFSAndCounts`,
 `TestEta`, `TestPublishAllChannels`, `TestConcurrentPublish` (under `-race`), `TestStatFS`,
@@ -1238,24 +1238,24 @@ Headers: `X-Horizon-User` (submitter; falls back to the caller name), `X-Horizon
 
 Reads: `GET` routes use `Reader` (cache). The mirror and config reads behind every write, the directory conflict list
 of a create, the Workflow read of a cancel and every read of the volume destroy use `APIReader`
-(`CTL/internal/api/mirrors.go:95-101`, `CTL/internal/api/mirrors.go:190-196`, `CTL/internal/api/mirrors.go:331-340`,
-`CTL/internal/api/mirrors.go:553`, `CTL/internal/api/volume.go:183-216`). **Verified by test**
+(`CTL/internal/api/mirrors.go:97-103`, `CTL/internal/api/mirrors.go:192-198`, `CTL/internal/api/mirrors.go:333-342`,
+`CTL/internal/api/mirrors.go:555`, `CTL/internal/api/volume.go:183-216`). **Verified by test**
 `TestLiveReadsBeforeMutations`.
 
 | Method and path | Behaviour | Success | Errors | Source |
 |---|---|---|---|---|
-| `GET /api/v1/mirrors?kind=&phase=` | CRs plus catalog-only entries (without `phase` filter) as `managed:false`; sorted by name; `catalogReportedAt` | 200 `{items, catalogReportedAt}` | 500 | `CTL/internal/api/mirrors.go:111-153` |
-| `POST /api/v1/mirrors` | `BuildMirror` (below); for `git`, refuses when the Jenkins claim is enabled and not read-only; refuses a directory already in the catalog or used by a CR; `ValidateCreate` on the merged parameters; sets annotations `created-by`, `sync-request-id`, `submitted-from` and those of the run options (below); creates the CR | 201 `{name, requestId, mirror}` | 400 JSON, 404 (no config), 409, 422, 500 | `CTL/internal/api/mirrors.go:291-369` |
-| `GET /api/v1/mirrors/{name}` | CR view with catalog entry, or catalog-only entry | 200 `MirrorView` | 404, 500 | `CTL/internal/api/mirrors.go:166-188` |
-| `PATCH /api/v1/mirrors/{name}` | mutable fields `manifestRef`, `manifestFile`, `syncJobs` (repo, ≥1), `branches` (git), `lfs`, `schedule`, `suspend`, `syncTimeout`; `manifestUrl`, `url`, `kind`, `directory` → 422 | 200 view | 400, 404, 409, 422, 500 | `CTL/internal/api/mirrors.go:371-447` |
-| `DELETE /api/v1/mirrors/{name}?purge=&confirm=` | sets `deletionPolicy` and `delete-requested-by`; without purge lists the directory as unregistered (section 5.7); deletes the CR | 202 `{mirror, purge, deletionPolicy}` | 400 (purge without matching confirm), 404 | `CTL/internal/api/mirrors.go:570-621` |
-| `POST /api/v1/mirrors/{name}/sync` | Optional body `{gc?, syncTimeout?}` (run options, below). `RequestSync` (section 5.4). Deleting or suspended → 409. A pending request or active run is not doubled: the answer carries its `requestId`, and `runId` for a run; `detail` names the options that were not applied | 202 `{mirror, requestId, runId?, detail?}` | 400 JSON, 404, 409 (also after two conflicting changes in a row), 422, 500 | `CTL/internal/api/mirrors.go:449-509` |
-| `POST /api/v1/mirrors/{name}/sync/cancel` | merge-patch `spec.shutdown: Stop` on the current Workflow (must carry the mirror label) | 202 `{mirror, runId, status:stopping}` | 404, 409 | `CTL/internal/api/mirrors.go:542-568` |
-| `GET /api/v1/mirrors/{name}/status` | phase, catalog status, current/last run (live progress), pending ID (shown from the moment the request is accepted), last success, conditions | 200 | 404 | `CTL/internal/api/mirrors.go:511-531` |
-| `GET /api/v1/mirrors/{name}/runs` | `{mirror, current, items=history}` | 200 | 404 | `CTL/internal/api/mirrors.go:533-540` |
+| `GET /api/v1/mirrors?kind=&phase=` | CRs plus catalog-only entries (without `phase` filter) as `managed:false`; sorted by name; `catalogReportedAt` | 200 `{items, catalogReportedAt}` | 500 | `CTL/internal/api/mirrors.go:113-155` |
+| `POST /api/v1/mirrors` | `BuildMirror` (below); for `git`, refuses when the Jenkins claim is enabled and not read-only; refuses a directory already in the catalog or used by a CR; `ValidateCreate` on the merged parameters; sets annotations `created-by`, `sync-request-id`, `submitted-from` and those of the run options (below); creates the CR | 201 `{name, requestId, mirror}` | 400 JSON, 404 (no config), 409, 422, 500 | `CTL/internal/api/mirrors.go:293-371` |
+| `GET /api/v1/mirrors/{name}` | CR view with catalog entry, or catalog-only entry | 200 `MirrorView` | 404, 500 | `CTL/internal/api/mirrors.go:168-190` |
+| `PATCH /api/v1/mirrors/{name}` | mutable fields `manifestRef`, `manifestFile`, `syncJobs` (repo, ≥1), `branches` (git), `lfs`, `schedule`, `suspend`, `syncTimeout`; `manifestUrl`, `url`, `kind`, `directory` → 422 | 200 view | 400, 404, 409, 422, 500 | `CTL/internal/api/mirrors.go:373-449` |
+| `DELETE /api/v1/mirrors/{name}?purge=&confirm=&uid=` | with `uid`, refuses a mirror that has the name but another uid; both writes name the uid of the mirror that was read; sets `deletionPolicy` and `delete-requested-by`; without purge lists the directory as unregistered (section 5.7); deletes the CR | 202 `{mirror, purge, deletionPolicy}` | 400 (purge without matching confirm), 404, 409 (mirror was replaced) | `CTL/internal/api/mirrors.go:572-630` |
+| `POST /api/v1/mirrors/{name}/sync` | Optional body `{gc?, syncTimeout?}` (run options, below). `RequestSync` (section 5.4). Deleting or suspended → 409. A pending request or active run is not doubled: the answer carries its `requestId`, and `runId` for a run; `detail` names the options that were not applied | 202 `{mirror, requestId, runId?, detail?}` | 400 JSON, 404, 409 (also after two conflicting changes in a row), 422, 500 | `CTL/internal/api/mirrors.go:451-511` |
+| `POST /api/v1/mirrors/{name}/sync/cancel` | merge-patch `spec.shutdown: Stop` on the current Workflow (must carry the mirror label) | 202 `{mirror, runId, status:stopping}` | 404, 409 | `CTL/internal/api/mirrors.go:544-570` |
+| `GET /api/v1/mirrors/{name}/status` | phase, catalog status, current/last run (live progress), pending ID (shown from the moment the request is accepted), last success, conditions | 200 | 404 | `CTL/internal/api/mirrors.go:513-533` |
+| `GET /api/v1/mirrors/{name}/runs` | `{mirror, current, items=history}` | 200 | 404 | `CTL/internal/api/mirrors.go:535-542` |
 | `POST /api/v1/syncs` | `{all, kinds?}` (non-suspended CRs, optionally of some kinds) or `{mirrors}`, with `gc?`, `syncTimeout?` for all of these runs, checked before any request is recorded; per-mirror `SyncResult` as for a single sync (a mirror that cannot be synced gets a `detail` and no `requestId`); below | 202 `{batchId?, items, results}` | 400, 422 (nothing selected, kinds, run options), 500 | `CTL/internal/api/batch.go:82-144` |
 | `GET /api/v1/syncs/{batchId}` | State of a batch, computed from the mirrors; below | 200 `{batchId, requestedAt, aggregate, mirrors}` | 404 (unknown or expired), 500 | `CTL/internal/api/batch.go:146-212` |
-| `POST /api/v1/import` | `{mirrors:[<directory>…]}` or `{all:true}`; `Import` from the snapshot (section 5.7) | 200 `{imported, skipped:[{directory, name?, reason}], catalogReportedAt}` | 400 (no selection, or both; an empty list counts as not given), 409 `{detail, conflicts:[{crName, directories}], imported, skipped}`, 500 | `CTL/internal/api/mirrors.go:625-663` |
+| `POST /api/v1/import` | `{mirrors:[<directory>…]}` or `{all:true}`; `Import` from the snapshot (section 5.7) | 200 `{imported, skipped:[{directory, name?, reason}], catalogReportedAt}` | 400 (no selection, or both; an empty list counts as not given), 409 `{detail, conflicts:[{crName, directories}], imported, skipped}`, 500 | `CTL/internal/api/mirrors.go:634-672` |
 | `GET /api/v1/volume` | instance, tier, zone, capacities, `allowDestroy`, status, conditions; below | 200 | 404, 500 | `CTL/internal/api/volume.go:39-71` |
 | `DELETE /api/v1/volume?confirm=&force=` | below | 202 `{instance, status:destroying, step, remaining}`, 202 or 200 `{instance, status:destroyed}` | 400, 403, 404, 409, 500; with `step` when a pass was paused or has failed | `CTL/internal/api/volume.go:113-219` |
 | `POST /api/v1/volume/recreate?confirm=` | below | 202 `{instance, status:recreating}` | 400, 404, 409, 500 | `CTL/internal/api/volume.go:222-315` |
@@ -1319,18 +1319,18 @@ no Workflow yet; `currentRun.requestId` = running; `lastRun.requestId` (later `i
 result in `phase`. If the id is in none of them, `conditions[type=Dispatched]` gives the reason (section 5.3).
 
 Kubernetes errors map to 404 (not found), 422 (invalid), 409 (conflict), else 500
-(`CTL/internal/api/mirrors.go:665-676`).
+(`CTL/internal/api/mirrors.go:674-685`).
 
-`BuildMirror` (`CTL/internal/api/mirrors.go:198-256`): name must be a DNS-1123 label (63); `kind` `repo` (default) or
+`BuildMirror` (`CTL/internal/api/mirrors.go:200-258`): name must be a DNS-1123 label (63); `kind` `repo` (default) or
 `git`; `git` needs `git.url` starting with `https://`; a given `repo.manifestUrl` must start with `https://`
-(`CTL/internal/api/mirrors.go:226-228`); repo/git sections must match the kind; `directory` must not
+(`CTL/internal/api/mirrors.go:228-230`); repo/git sections must match the kind; `directory` must not
 contain `/` or `\`, start with `.`, or be `metadata.yaml`; `git.credentialsSecretName`, if given, must be a DNS-1123
 label starting with `storage-mirror-git-`; `lfs` and `deletionPolicy` are case-insensitive enums with
 defaults `Inherit`/`Retain`; `schedule` `inherit`/`none` normalised, any other value must be a cron expression that
-parses and fires (`validateSchedule` → `ValidateSchedule` in UTC, section 5.4; `CTL/internal/api/mirrors.go:251-253`,
-`CTL/internal/api/mirrors.go:280-289`), on create and on PATCH (`CTL/internal/api/mirrors.go:434-439`). Create body fields:
+parses and fires (`validateSchedule` → `ValidateSchedule` in UTC, section 5.4; `CTL/internal/api/mirrors.go:253-255`,
+`CTL/internal/api/mirrors.go:282-291`), on create and on PATCH (`CTL/internal/api/mirrors.go:436-441`). Create body fields:
 `name, kind, directory, repo{manifestUrl, manifestRef, manifestFile, syncJobs}, git{url, branches,
-credentialsSecretName}, lfs, schedule, syncTimeout, deletionPolicy, gc, firstRunSyncTimeout` (`CTL/internal/api/mirrors.go:47-76`).
+credentialsSecretName}, lfs, schedule, syncTimeout, deletionPolicy, gc, firstRunSyncTimeout` (`CTL/internal/api/mirrors.go:49-78`).
 
 Run options (`CTL/internal/api/options.go`) apply to the requested run only; a create applies them to its first run:
 
@@ -1715,7 +1715,7 @@ lets reach it (section 11.3); see sections 5.2 and 18 for the outstanding review
 
 The `run-git-credentials` step mounts the Secret named by `gitCredentialsSecret`, and the agent sends its contents to
 the mirror URL host. Only Secrets named `storage-mirror-git-*` can be used, checked three times: `BuildMirror`
-(`CTL/internal/api/mirrors.go:240-242`), the CRD pattern on `credentialsSecretRef.name`
+(`CTL/internal/api/mirrors.go:242-244`), the CRD pattern on `credentialsSecretRef.name`
 (`CTL/api/v1alpha1/types.go:367-371`, constant `GitCredentialsSecretPrefix` at `CTL/api/v1alpha1/types.go:85`), and
 the agent before it reads the files (`AGT/internal/mirror/agent.go:337-339`). For runs posted directly to the webhook
 the agent check stops the contents of another Secret from being read, and the admission policy
@@ -1920,7 +1920,7 @@ sequenceDiagram
 ```
 
 Sync uses the same path after `POST …/sync` records the request (sections 5.3 and 5.4)
-(`CTL/internal/api/mirrors.go:472-509`).
+(`CTL/internal/api/mirrors.go:474-511`).
 
 ### 15.3 Delete
 
@@ -2122,8 +2122,8 @@ Established by searching the diff for the corresponding code:
   which matches `safe.directory` only exactly or with `*` (prefix patterns such as `<root>/*` need git 2.46), so the
   mirror root alone would not cover the repositories under it.
 - The Mirrors tab of the Developer Portal lists the mirrors, with details, live progress and runs of each, and shows the volume. With `mirrors.admin` it can create mirrors,
-  edit their mutable fields, sync, cancel, suspend and resume them, and destroy and recreate the volume (typed instance name; `force` only after a `RunsActive` refusal).
-  It cannot delete or import mirrors. It is hidden until the
+  edit their mutable fields, sync, cancel, suspend and resume them, delete them with or without their data (typed directory name, `uid` of the mirror that was shown), import unmanaged directories, and destroy and recreate the volume (typed instance name; `force` only after a `RunsActive` refusal).
+  It is hidden until the
   rollout flag is on: `storageMirrorUi` in Module Manager (`GET`/`PUT /settings/storage-mirror-ui`, default `false`), read
   in the portal with `useStorageMirrorUi()`. The other actions need the REST API or the CLI.
 

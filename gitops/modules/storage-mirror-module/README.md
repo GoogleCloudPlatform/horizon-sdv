@@ -168,7 +168,7 @@ signed-in user may make every call, as on the other Horizon API routes. Each mut
 |---|---|
 | `GET /api/v1/mirrors` | List managed and unmanaged (catalog-only) mirrors |
 | `POST /api/v1/mirrors` | Create (`{"name","kind":"repo|git","repo":{...}|"git":{"url",...},"lfs","schedule","syncTimeout"}`; for the first run only: `"gc"`, `"firstRunSyncTimeout"`) |
-| `GET/PATCH/DELETE /api/v1/mirrors/{name}` | Get, update mutable fields, unregister (`?purge=true&confirm=<name>` deletes data) |
+| `GET/PATCH/DELETE /api/v1/mirrors/{name}` | Get, update mutable fields, unregister (`?purge=true&confirm=<name>` deletes data; `uid=<uid>` refuses a newer mirror with the name) |
 | `POST /api/v1/mirrors/{name}/sync`, `POST /api/v1/syncs` | Sync one, or `{"all":true}` (optionally with `"kinds":["repo"]`) / `{"mirrors":[..]}`; for these runs only: `"gc"`, `"syncTimeout"` |
 | `GET /api/v1/syncs/{batchId}` | State of a sync of several mirrors |
 | `GET /api/v1/mirrors/{name}/status`, `/runs` | Live progress, pending request id and run history |

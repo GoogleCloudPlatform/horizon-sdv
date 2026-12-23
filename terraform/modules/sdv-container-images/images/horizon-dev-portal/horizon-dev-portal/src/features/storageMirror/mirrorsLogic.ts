@@ -95,6 +95,16 @@ export function canSync(mirror: Mirror): boolean {
   return mirror.managed && mirror.status?.phase !== 'Deleting' && !mirror.spec?.suspend;
 }
 
+/** The delete of the data has failed. The mirror stays in Deleting, and only a delete without the data frees it. */
+export function deleteFailed(mirror: Mirror): boolean {
+  return (
+    mirror.status?.phase === 'Deleting' &&
+    (mirror.status.conditions ?? []).some(
+      (c) => c.type === 'Deleted' && c.reason === 'DeleteFailed'
+    )
+  );
+}
+
 /** Id of the active run that can be cancelled: a create or sync, not a delete. */
 export function cancellableRun(mirror: Mirror): string | undefined {
   return mirror.status?.phase === 'Deleting' ? undefined : mirror.status?.currentRun?.workflowName;

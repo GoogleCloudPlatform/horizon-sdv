@@ -293,3 +293,47 @@ func TestVolumeDestroyNeedsBothKeys(t *testing.T) {
 		t.Fatal("catalog snapshot of the destroyed share kept")
 	}
 }
+
+// A mirror that was deleted and created again has the name but not the uid of the one the caller saw.
+func TestDeleteOnlyTheMirrorThatWasSeen(t *testing.T) {
+	seen := readyMirror("aosp")
+	seen.UID = "uid-1"
+	s, c := newServer(t, seen)
+	if rec := do(t, s, "GET", "/api/v1/mirrors/aosp", "hapi", ""); !strings.Contains(rec.Body.String(), `"uid":"uid-1"`) {
+		t.Fatalf("no uid in the view: %s", rec.Body)
+	}
+	for _, q := range []string{"?uid=uid-0", "?uid=uid-0&purge=true&confirm=aosp"} {
+		if rec := do(t, s, "DELETE", "/api/v1/mirrors/aosp"+q, "hapi", ""); rec.Code != http.StatusConflict {
+			t.Fatalf("%s: %d %s", q, rec.Code, rec.Body)
+		}
+	}
+	var m smv1.StorageMirror
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(seen), &m); err != nil || m.Spec.DeletionPolicy == smv1.DeletionPolicyDelete {
+		t.Fatalf("a refused delete changed the mirror: %v %v", err, m.Spec.DeletionPolicy)
+	}
+
+	// Replaced after the check: both writes name the uid, so the API server refuses them.
+	var patched, deleted string
+	s.Client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
+		Patch: func(ctx context.Context, w client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if _, ok := o.(*smv1.StorageMirror); ok {
+				b, _ := p.Data(o)
+				patched = string(b)
+			}
+			return w.Patch(ctx, o, p, opts...)
+		},
+		Delete: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.DeleteOption) error {
+			var d client.DeleteOptions
+			if d.ApplyOptions(opts); d.Preconditions != nil && d.Preconditions.UID != nil {
+				deleted = string(*d.Preconditions.UID)
+			}
+			return w.Delete(ctx, o, opts...)
+		},
+	})
+	if rec := do(t, s, "DELETE", "/api/v1/mirrors/aosp?uid=uid-1&purge=true&confirm=aosp", "hapi", ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(patched, `"uid":"uid-1"`) || deleted != "uid-1" {
+		t.Fatalf("patch %s, delete precondition %q", patched, deleted)
+	}
+}

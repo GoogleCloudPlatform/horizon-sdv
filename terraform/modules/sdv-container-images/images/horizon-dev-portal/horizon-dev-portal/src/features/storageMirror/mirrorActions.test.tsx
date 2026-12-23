@@ -145,17 +145,34 @@ describe('mirror actions', () => {
         .map((b) => b.getAttribute('aria-label'))
         // The name itself is a button too.
         .filter((label) => label !== null);
-    expect(labels('aosp')).toEqual(['Sync aosp', 'Suspend aosp', 'Edit aosp']);
-    expect(labels('busy')).toEqual(['Cancel the sync of busy', 'Suspend busy', 'Edit busy']);
-    expect(labels('off')).toEqual(['Resume off', 'Edit off']);
+    expect(labels('aosp')).toEqual([
+      'Sync aosp',
+      'Suspend aosp',
+      'Edit aosp',
+      'Delete aosp and keep its data',
+      'Delete aosp with its data',
+    ]);
+    expect(labels('busy')).toEqual([
+      'Cancel the sync of busy',
+      'Suspend busy',
+      'Edit busy',
+      'Delete busy and keep its data',
+      'Delete busy with its data',
+    ]);
+    expect(labels('off')).toEqual([
+      'Resume off',
+      'Edit off',
+      'Delete off and keep its data',
+      'Delete off with its data',
+    ]);
     expect(labels('leaving')).toEqual([]);
-    expect(labels('old')).toEqual([]);
+    expect(labels('old')).toEqual(['Import old']);
     expect(
       screen
         .getAllByRole('checkbox')
         .filter((c) => !(c as HTMLInputElement).disabled)
         .map((c) => c.getAttribute('aria-label'))
-    ).toEqual(['Select all shown mirrors', 'Select aosp', 'Select busy']);
+    ).toEqual(['Select all shown mirrors', 'Select aosp', 'Select busy', 'Select directory old']);
   });
 
   describe('one mirror', () => {

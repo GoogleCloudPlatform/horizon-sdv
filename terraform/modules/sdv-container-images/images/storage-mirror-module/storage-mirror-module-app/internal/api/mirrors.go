@@ -35,7 +35,9 @@ import (
 
 // MirrorView is one mirror in API responses.
 type MirrorView struct {
-	Name      string                    `json:"name"`
+	Name string `json:"name"`
+	// UID tells a mirror from a later one with the same name; empty for an unmanaged directory.
+	UID       string                    `json:"uid,omitempty"`
 	Directory string                    `json:"directory"`
 	Kind      string                    `json:"kind,omitempty"`
 	Managed   bool                      `json:"managed"`
@@ -156,7 +158,7 @@ func view(m *smv1.StorageMirror, snap *catalog.Snapshot) MirrorView {
 	m.Status.PendingRequestID = controller.PendingRequest(m)
 	// Up to 100 entries per mirror; GET /syncs/{batchId} answers for them.
 	m.Status.Batches, m.Status.BatchesDroppedUntil = nil, nil
-	v := MirrorView{Name: m.Name, Directory: m.DirectoryOrName(), Kind: strings.ToLower(m.Spec.Kind), Managed: true, Spec: &m.Spec, Status: &m.Status}
+	v := MirrorView{Name: m.Name, UID: string(m.UID), Directory: m.DirectoryOrName(), Kind: strings.ToLower(m.Spec.Kind), Managed: true, Spec: &m.Spec, Status: &m.Status}
 	if snap != nil {
 		v.Catalog = snap.Entries[m.DirectoryOrName()]
 	}
@@ -575,6 +577,10 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 		writeK8sErr(w, err)
 		return
 	}
+	if uid := r.URL.Query().Get("uid"); uid != "" && uid != string(m.UID) {
+		writeErr(w, http.StatusConflict, "the mirror was replaced by a new one with the same name; nothing was deleted")
+		return
+	}
 	purge := r.URL.Query().Get("purge") == "true"
 	policy := smv1.DeletionPolicyRetain
 	if purge {
@@ -588,7 +594,10 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 		}
 		policy = smv1.DeletionPolicyDelete
 	}
-	patch := client.MergeFrom(m.DeepCopy())
+	// Without the uid in the base the patch carries it, and the API server refuses it for a mirror that was created since.
+	base := m.DeepCopy()
+	base.UID = ""
+	patch := client.MergeFrom(base)
 	m.Spec.DeletionPolicy = policy
 	if m.Annotations == nil {
 		m.Annotations = map[string]string{}
@@ -606,7 +615,7 @@ func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.Client.Delete(ctx, m); err != nil && !apierrors.IsNotFound(err) {
+	if err := s.Client.Delete(ctx, m, client.Preconditions{UID: &m.UID}); err != nil && !apierrors.IsNotFound(err) {
 		if !purge {
 			// The mirror stays. An entry left behind has no effect while it exists.
 			if uerr := controller.ClearUnregistered(ctx, s.live(), s.Client, s.Namespace, dir); uerr != nil {

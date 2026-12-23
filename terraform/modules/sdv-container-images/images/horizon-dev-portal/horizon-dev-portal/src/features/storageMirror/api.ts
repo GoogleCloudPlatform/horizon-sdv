@@ -91,7 +91,30 @@ export interface MirrorStatus {
   conditions?: MirrorCondition[];
 }
 
+/** A selected directory that was not imported. */
+export interface ImportSkip {
+  directory: string;
+  /** The mirror that has the directory. */
+  name?: string;
+  /** AlreadyManaged, Deleting, NotInCatalog, NoRepositoryURL or Invalid. */
+  reason: string;
+}
+
+/** A mirror name that several directories lead to. */
+export interface ImportConflict {
+  crName: string;
+  directories: string[];
+}
+
+export interface ImportResult {
+  /** Names of the new mirrors. */
+  imported: string[];
+  skipped: ImportSkip[];
+}
+
 export interface Mirror {
+  /** Tells a mirror from a later one with the same name. Only managed mirrors have it. */
+  uid?: string;
   /** Mirror name; the directory for an unmanaged entry. */
   name: string;
   directory: string;
@@ -381,6 +404,47 @@ export async function getMirrorStatus(name: string, signal?: AbortSignal): Promi
     throw new Error(UNEXPECTED_ANSWER);
   }
   return body as MirrorStatus;
+}
+
+/**
+ * DELETE /v1/storage-mirror/mirrors/{name}: unregisters the mirror and keeps its data. `purge`, the name of its directory,
+ * deletes the data too. With `uid` a newer mirror of the same name is refused.
+ */
+export async function deleteMirror(
+  name: string,
+  { uid, purge }: { uid?: string; purge?: string }
+): Promise<void> {
+  const query = new URLSearchParams({
+    ...(uid && { uid }),
+    ...(purge && { purge: 'true', confirm: purge }),
+  });
+  await mirrorRequest(`/mirrors/${encodeURIComponent(name)}?${query.toString()}`, {
+    method: 'DELETE',
+  });
+}
+
+/** POST /v1/storage-mirror/import: manages unmanaged directories. For a 409 with conflicts see importConflictsOf. */
+export async function importMirrors(directories: string[]): Promise<ImportResult> {
+  const body = await sendJson('POST', '/import', { mirrors: directories });
+  if (!isObject(body) || !Array.isArray(body.imported) || !Array.isArray(body.skipped)) {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  return body as unknown as ImportResult;
+}
+
+/** The result of an import that a name conflict has stopped; null for any other failure. */
+export function importConflictsOf(
+  error: unknown
+): (ImportResult & { conflicts: ImportConflict[] }) | null {
+  if (!isRefusal(error) || !Array.isArray(error.details.conflicts)) {
+    return null;
+  }
+  const { conflicts, imported, skipped } = error.details;
+  return {
+    conflicts: conflicts as ImportConflict[],
+    imported: Array.isArray(imported) ? (imported as string[]) : [],
+    skipped: Array.isArray(skipped) ? (skipped as ImportSkip[]) : [],
+  };
 }
 
 /** GET /v1/storage-mirror/mirrors/{name}/runs: the ended runs that the module keeps, newest first. */

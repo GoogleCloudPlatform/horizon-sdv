@@ -317,6 +317,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "`uid` of the mirror from a GET; 409 when a newer mirror has the name",
+            "in": "query",
+            "name": "uid",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

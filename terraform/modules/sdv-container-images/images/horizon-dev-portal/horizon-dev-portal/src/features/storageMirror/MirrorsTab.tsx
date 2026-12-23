@@ -14,6 +14,9 @@
 //
 import { useCallback, useState, type ReactNode } from 'react';
 import AddIcon from '@mui/icons-material/Add';
+import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import DownloadIcon from '@mui/icons-material/Download';
 import EditIcon from '@mui/icons-material/Edit';
 import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -45,14 +48,17 @@ import {
 import { formatLocaleDateTime, runningPhaseChipColor } from '../../pages/modulePageLogic';
 import { usePortalAccess } from '../../rbac/AccessProvider';
 import { CAP, hasGrant } from '../../utils/portalAccess';
-import { cancelMirrorSync, updateMirror, type Mirror, type SyncResult } from './api';
+import { cancelMirrorSync, deleteMirror, updateMirror, type Mirror, type SyncResult } from './api';
 import { BatchStrip } from './BatchStrip';
 import { CancelSyncDialog } from './CancelSyncDialog';
+import { DeleteMirrorDialog, PurgeMirrorDialog } from './DeleteMirrorDialogs';
+import { ImportDialog } from './ImportDialog';
 import { MirrorDrawer } from './MirrorDrawer';
 import { MirrorFormDialog } from './MirrorFormDialog';
 import {
   cancellableRun,
   canSync,
+  deleteFailed,
   FILTER_ALL,
   filterMirrors,
   filterOptions,
@@ -75,6 +81,11 @@ function rowKey(mirror: Mirror): string {
   return `${mirror.managed ? 'mirror' : 'directory'}/${mirror.name}`;
 }
 
+/** A managed mirror can be selected for a sync, an unmanaged directory for an import. */
+function canSelect(mirror: Mirror): boolean {
+  return !mirror.managed || canSync(mirror);
+}
+
 /** An accepted request of a mirror that is followed until it has a run. */
 interface PendingRequest {
   mirror: string;
@@ -92,7 +103,11 @@ export function MirrorsTab() {
   /** The mirror whose details are open, as it was in the list then. */
   const [detail, setDetail] = useState<Mirror | null>(null);
   const [pending, setPending] = useState<PendingRequest[]>([]);
+  /** rowKeys of the selected rows: managed mirrors to sync, unmanaged directories to import. */
   const [selection, setSelection] = useState<string[]>([]);
+  /** The open delete dialog, with the mirror as it was in the list then. */
+  const [remove, setRemove] = useState<{ mirror: Mirror; purge: boolean } | null>(null);
+  const [importing, setImporting] = useState<string[] | null>(null);
   const [sync, setSync] = useState<SyncTarget | null>(null);
   const [cancel, setCancel] = useState<{ name: string; run: string } | null>(null);
   /** Runs that were told to stop. They stay the current run until they have ended. */
@@ -101,7 +116,9 @@ export function MirrorsTab() {
   const items = mirrors.data?.items ?? [];
   const shown = filterMirrors(items, kind, phase);
   // A mirror that the filters hide, or that cannot be synced any more, is not synced with the others.
-  const selected = shown.filter((m) => canSync(m) && selection.includes(m.name)).map((m) => m.name);
+  const selected = shown.filter((m) => canSelect(m) && selection.includes(rowKey(m)));
+  const toSync = selected.filter((m) => m.managed).map((m) => m.name);
+  const toImport = selected.filter((m) => !m.managed).map((m) => m.directory);
   // The button follows the list only: a volume call that hangs must not block it.
   const { refreshing } = mirrors;
 
@@ -152,12 +169,21 @@ export function MirrorsTab() {
           <>
             <Button
               variant="outlined"
-              disabled={selected.length === 0}
-              onClick={() => setSync({ mode: 'selected', names: selected })}
+              disabled={toSync.length === 0}
+              onClick={() => setSync({ mode: 'selected', names: toSync })}
               sx={{ ml: 'auto' }}
             >
-              Sync selected{selected.length > 0 ? ` (${selected.length})` : ''}
+              Sync selected{toSync.length > 0 ? ` (${toSync.length})` : ''}
             </Button>
+            {items.some((m) => !m.managed) && (
+              <Button
+                variant="outlined"
+                disabled={toImport.length === 0}
+                onClick={() => setImporting(toImport)}
+              >
+                Import selected{toImport.length > 0 ? ` (${toImport.length})` : ''}
+              </Button>
+            )}
             <Button variant="outlined" onClick={() => setSync({ mode: 'all' })}>
               Sync all
             </Button>
@@ -218,11 +244,11 @@ export function MirrorsTab() {
               ? {
                   busy,
                   stopping,
-                  selected,
-                  onSelect: (names, on) =>
+                  selected: selected.map(rowKey),
+                  onSelect: (keys, on) =>
                     setSelection((all) => [
-                      ...all.filter((n) => !names.includes(n)),
-                      ...(on ? names : []),
+                      ...all.filter((k) => !keys.includes(k)),
+                      ...(on ? keys : []),
                     ]),
                   onSync: (name) => setSync({ mode: 'one', name }),
                   onCancel: (name, workflow) => setCancel({ name, run: workflow }),
@@ -231,6 +257,8 @@ export function MirrorsTab() {
                       updateMirror(name, { suspend })
                     ),
                   onEdit: (mirror) => setForm({ mirror }),
+                  onDelete: (mirror, purge) => setRemove({ mirror, purge }),
+                  onImport: (directory) => setImporting([directory]),
                 }
               : undefined
           }
@@ -300,6 +328,44 @@ export function MirrorsTab() {
           onClose={() => setCancel(null)}
         />
       )}
+      {remove && !remove.purge && (
+        <DeleteMirrorDialog
+          mirror={remove.mirror}
+          onConfirm={() => {
+            const { name, uid } = remove.mirror;
+            setRemove(null);
+            void run(name, `Delete ${name}`, () => deleteMirror(name, { uid }));
+          }}
+          onClose={() => setRemove(null)}
+        />
+      )}
+      {remove?.purge && (
+        <PurgeMirrorDialog
+          mirror={remove.mirror}
+          current={items.find((m) => rowKey(m) === rowKey(remove.mirror))}
+          onAccepted={() => {
+            setRemove(null);
+            setNotice({
+              severity: 'info',
+              text: `${remove.mirror.name} and its data are being deleted. The mirror leaves the table when that is done.`,
+            });
+            void refreshMirrors();
+          }}
+          onFailed={() => void refreshMirrors()}
+          onClose={() => setRemove(null)}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          directories={importing}
+          onEnd={() => void refreshMirrors()}
+          onImported={(names) => {
+            setImporting(null);
+            setNotice({ severity: 'info', text: `Imported: ${names.join(', ')}.` });
+          }}
+          onClose={() => setImporting(null)}
+        />
+      )}
       {form && (
         <MirrorFormDialog
           mirror={form.mirror}
@@ -356,12 +422,15 @@ interface TableActions {
   /** Mirrors with a request of a row button. */
   busy: string[];
   stopping: string[];
+  /** rowKeys of the selected rows. */
   selected: string[];
-  onSelect: (names: string[], on: boolean) => void;
+  onSelect: (keys: string[], on: boolean) => void;
   onSync: (name: string) => void;
   onCancel: (name: string, workflow: string) => void;
   onSuspend: (name: string, suspend: boolean) => void;
   onEdit: (mirror: Mirror) => void;
+  onDelete: (mirror: Mirror, purge: boolean) => void;
+  onImport: (directory: string) => void;
 }
 
 function MirrorsTable({
@@ -379,7 +448,7 @@ function MirrorsTable({
   /** Missing when the user cannot change mirrors. */
   actions?: TableActions;
 }) {
-  const selectable = mirrors.filter(canSync).map((m) => m.name);
+  const selectable = mirrors.filter(canSelect).map(rowKey);
   const selected = actions?.selected.length ?? 0;
   if (mirrors.length === 0) {
     return <Typography color="text.secondary">{emptyText}</Typography>;
@@ -448,10 +517,12 @@ function MirrorRow({
         <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
           <Checkbox
             size="small"
-            disabled={!canSync(mirror)}
-            checked={managed && actions.selected.includes(mirror.name)}
-            onChange={(e) => actions.onSelect([mirror.name], e.target.checked)}
-            slotProps={{ input: { 'aria-label': `Select ${mirror.name}` } }}
+            disabled={!canSelect(mirror)}
+            checked={actions.selected.includes(rowKey(mirror))}
+            onChange={(e) => actions.onSelect([rowKey(mirror)], e.target.checked)}
+            slotProps={{
+              input: { 'aria-label': `Select ${managed ? '' : 'directory '}${mirror.name}` },
+            }}
           />
         </TableCell>
       )}
@@ -506,7 +577,18 @@ function MirrorRow({
       <TableCell>{!managed ? '—' : mirror.spec?.suspend ? 'Yes' : 'No'}</TableCell>
       {actions && (
         <TableCell onClick={(e) => e.stopPropagation()}>
-          {managed && phase !== 'Deleting' && <RowActions mirror={mirror} actions={actions} />}
+          {!managed ? (
+            <RowButton
+              label={`Import ${mirror.directory}`}
+              icon={<DownloadIcon fontSize="small" />}
+              disabled={false}
+              onClick={() => actions.onImport(mirror.directory)}
+            />
+          ) : phase !== 'Deleting' ? (
+            <RowActions mirror={mirror} actions={actions} />
+          ) : deleteFailed(mirror) ? (
+            <DeleteButton mirror={mirror} actions={actions} />
+          ) : null}
         </TableCell>
       )}
     </TableRow>
@@ -519,7 +601,8 @@ function RowActions({ mirror, actions }: { mirror: Mirror; actions: TableActions
   const suspended = mirror.spec?.suspend === true;
   const busy = actions.busy.includes(name);
   return (
-    <Stack direction="row">
+    // Three buttons in a line, so that the table fits next to the sidebar at 1280 px.
+    <Stack direction="row" flexWrap="wrap" sx={{ width: 90 }}>
       {workflow ? (
         <RowButton
           label={`Cancel the sync of ${name}`}
@@ -547,7 +630,25 @@ function RowActions({ mirror, actions }: { mirror: Mirror; actions: TableActions
         disabled={false}
         onClick={() => actions.onEdit(mirror)}
       />
+      <DeleteButton mirror={mirror} actions={actions} />
+      <RowButton
+        label={`Delete ${name} with its data`}
+        icon={<DeleteForeverIcon fontSize="small" color="error" />}
+        disabled={busy}
+        onClick={() => actions.onDelete(mirror, true)}
+      />
     </Stack>
+  );
+}
+
+function DeleteButton({ mirror, actions }: { mirror: Mirror; actions: TableActions }) {
+  return (
+    <RowButton
+      label={`Delete ${mirror.name} and keep its data`}
+      icon={<DeleteOutlineIcon fontSize="small" />}
+      disabled={actions.busy.includes(mirror.name)}
+      onClick={() => actions.onDelete(mirror, false)}
+    />
   );
 }
 
