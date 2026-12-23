@@ -119,11 +119,11 @@ images:
   # HORIZON_VERSION_KEYCLOAK_POST_HORIZON_API
   keycloak-post-horizon-api: "1.0.2"
   # HORIZON_VERSION_MODULE_MANAGER
-  module-manager-app: "0.3.11"
+  module-manager-app: "0.3.12"
   # HORIZON_VERSION_WORKFLOW_NAMESPACE_DRAIN
   workflow-namespace-drain-app: "1.0.2"
   # HORIZON_VERSION_HORIZON_API
-  horizon-api-app: "1.1.4"
+  horizon-api-app: "1.1.5"
   # HORIZON_VERSION_KCC_WEBHOOK_CERT_MONITOR
   kcc-webhook-cert-monitor: "1.0.1"
 

@@ -443,11 +443,11 @@ func TestNewHorizonProxyOpenAPIRequiresAuth(t *testing.T) {
 	h := newHorizonProxy(upURL, horizonVerifier(t, iss.URL()))
 
 	rejected := map[string]string{
-		"no header":       "",
-		"not a JWT":       "Bearer unchecked",
-		"expired token":   "Bearer " + iss.Token(t, iss.Claims(map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})),
-		"wrong audience":  "Bearer " + iss.Token(t, iss.Claims(map[string]any{"azp": "grafana", "aud": []string{"grafana", "account"}})),
-		"ID token":        "Bearer " + iss.Token(t, iss.Claims(map[string]any{"typ": "ID"})),
+		"no header":      "",
+		"not a JWT":      "Bearer unchecked",
+		"expired token":  "Bearer " + iss.Token(t, iss.Claims(map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})),
+		"wrong audience": "Bearer " + iss.Token(t, iss.Claims(map[string]any{"azp": "grafana", "aud": []string{"grafana", "account"}})),
+		"ID token":       "Bearer " + iss.Token(t, iss.Claims(map[string]any{"typ": "ID"})),
 	}
 	for _, path := range []string{"/api/horizon/openapi.json", "/api/horizon/swagger"} {
 		for name, header := range rejected {
