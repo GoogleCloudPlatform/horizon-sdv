@@ -12,6 +12,1125 @@
     }
   ],
   "paths": {
+    "/v1/storage-mirror/config": {
+      "get": {
+        "description": "Read-only; Git is the only writer. Conditions hold a fixed message per reason, as in the volume state; the address and the reserved IP range of the volume are left out.",
+        "operationId": "getMirrorConfig",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Effective StorageMirrorConfig",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/import": {
+      "post": {
+        "description": "Creates Retain StorageMirror resources for metadata.yaml entries without one. Body `{\"mirrors\":[\"<directory>\",...]}` or `{\"all\":true}`; both or neither gets 400, and an empty list counts as not given. Returns `{imported:[<mirror name>], skipped:[{directory, name?, reason}], catalogReportedAt}`; `reason` is AlreadyManaged, Deleting (try again), NotInCatalog, NoRepositoryURL or Invalid. 409 `{detail, conflicts:[{crName, directories:[...]}], imported, skipped}` when several directories map to one mirror name: nothing is imported (`imported` is empty), unless the conflict appeared only during the import. Only one directory of a conflict can be managed: import it by name. 409 `{detail}` while the volume is being destroyed or is destroyed.",
+        "operationId": "importMirrors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "properties": {
+                  "all": {
+                    "description": "Every directory of the catalog, also those whose mirror was deleted.",
+                    "type": "boolean"
+                  },
+                  "mirrors": {
+                    "description": "Directories of the catalog. An empty list counts as not given.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Selection: either `mirrors` or `all`, not both",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Manage catalog-only mirrors",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/mirrors": {
+      "get": {
+        "description": "Managed mirrors (StorageMirror resources) and catalog-only entries of metadata.yaml (`managed: false`).",
+        "operationId": "listMirrors",
+        "parameters": [
+          {
+            "description": "repo or git",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Pending, Initializing, Syncing, Ready, Error, Deleting",
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "List mirrors",
+        "tags": [
+          "Storage Mirror"
+        ]
+      },
+      "post": {
+        "description": "Body: `{\"name\",\"kind\":\"repo|git\",\"directory\",\"repo\":{\"manifestUrl\",\"manifestRef\",\"manifestFile\",\"syncJobs\"},\"git\":{\"url\",\"branches\",\"credentialsSecretName\"},\"lfs\":\"inherit|disabled|enabled|auto\",\"schedule\":\"inherit|none|\u003ccron\u003e\",\"syncTimeout\",\"gc\",\"firstRunSyncTimeout\"}`. Starts the create run. `gc` and `firstRunSyncTimeout` apply to that run only; `syncTimeout` is stored in the mirror. 409 while the volume is being destroyed or is destroyed.",
+        "operationId": "createMirror",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "properties": {
+                  "firstRunSyncTimeout": {
+                    "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
+                    "example": "6h",
+                    "type": "string"
+                  },
+                  "gc": {
+                    "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
+                    "enum": [
+                      "None",
+                      "Auto",
+                      "Aggressive"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Mirror definition",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Create a mirror",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/mirrors/{name}": {
+      "delete": {
+        "description": "Unregisters the mirror and keeps its data. The directory is then listed in `status.unregisteredDirectories` of the config: `mirror.adoptExisting` does not bring it back, an import does. `purge=true\u0026confirm=\u003cname\u003e` deletes the data too; 409 while the volume is being destroyed or is destroyed: delete without purge then. Without purge, 409 while a run deletes the data.",
+        "operationId": "deleteMirror",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "true deletes the mirror directory",
+            "in": "query",
+            "name": "purge",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "mirror name, required with purge",
+            "in": "query",
+            "name": "confirm",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`uid` of the mirror from a GET; 409 when a newer mirror has the name",
+            "in": "query",
+            "name": "uid",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Delete a mirror",
+        "tags": [
+          "Storage Mirror"
+        ]
+      },
+      "get": {
+        "description": "Spec, status and catalog entry.",
+        "operationId": "getMirror",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Get a mirror",
+        "tags": [
+          "Storage Mirror"
+        ]
+      },
+      "patch": {
+        "description": "manifestRef, manifestFile, syncJobs, branches, lfs, schedule, suspend, syncTimeout. kind, directory, manifestUrl and url are immutable.",
+        "operationId": "updateMirror",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "description": "Fields to change",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Update mutable fields",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/mirrors/{name}/runs": {
+      "get": {
+        "description": "Run IDs are Workflow names; use /v1/workflows/{workflowName}/log for logs.",
+        "operationId": "listMirrorRuns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Run history",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/mirrors/{name}/status": {
+      "get": {
+        "description": "phase, currentRun.progress (projects/refs done, percentages, state), lastRun. To follow a request id: `pendingRequestId` (accepted, no Workflow yet), then `currentRun.requestId`, then `lastRun.requestId`. The condition `Dispatched` tells why a request is still pending (`DispatchFailed`, retried) or got no run (`Folded`, `Suspended`, `InvalidSpec`, `RunNotStarted`, `VolumeDestroyed`).",
+        "operationId": "getMirrorStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Sync status and live progress",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/mirrors/{name}/sync": {
+      "post": {
+        "description": "Requests a sync through the storage-mirror-sync WorkflowTemplate (Argo Events). Returns `{mirror, requestId, runId?, detail?}`. A request made while another one is pending or a run is active joins it: `requestId` is then the id of that request or run, `runId` its Workflow name once it exists. The joined run keeps its own options; `detail` then ends with `; not applied: gc, syncTimeout` (the requested options it was not given). Follow `requestId` in the status. 409 while the volume is being destroyed or is destroyed.",
+        "operationId": "syncMirror",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "properties": {
+                  "gc": {
+                    "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
+                    "enum": [
+                      "None",
+                      "Auto",
+                      "Aggressive"
+                    ],
+                    "type": "string"
+                  },
+                  "syncTimeout": {
+                    "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
+                    "example": "6h",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Options of this run (optional)",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Sync a mirror",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/mirrors/{name}/sync/cancel": {
+      "post": {
+        "description": "",
+        "operationId": "cancelMirrorSync",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Stop the active run",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/syncs": {
+      "post": {
+        "description": "Body `{\"all\":true}` (optionally with `kinds`) or `{\"mirrors\":[...]}`, optionally with `gc` and `syncTimeout` for these runs only (checked before any sync is requested). Returns `{batchId, items:[{name, requestId?}], results:[{mirror, requestId?, runId?, detail?}]}`, both lists with one entry per mirror; a mirror that cannot be synced has a `detail` and no `requestId`. Follow the batch with GET /v1/storage-mirror/syncs/{batchId}. `batchId` is absent when no mirror could record the batch, for example when every name is unknown. 409 while the volume is being destroyed or is destroyed.",
+        "operationId": "syncMirrors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "properties": {
+                  "all": {
+                    "description": "Every mirror that is not suspended.",
+                    "type": "boolean"
+                  },
+                  "gc": {
+                    "description": "git gc after this run only. Absent: the module setting. `None` switches gc off whatever the module setting is.",
+                    "enum": [
+                      "None",
+                      "Auto",
+                      "Aggressive"
+                    ],
+                    "type": "string"
+                  },
+                  "kinds": {
+                    "description": "Only together with `all`: the kinds to sync. Absent: all kinds.",
+                    "items": {
+                      "enum": [
+                        "repo",
+                        "git"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "mirrors": {
+                    "description": "Mirror names; ignored with `all`.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "syncTimeout": {
+                    "description": "Maximum fetch time of this run only, greater than zero. Absent: the setting of the mirror, else of the module.",
+                    "example": "6h",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "Selection and options of the runs",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Sync several mirrors",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/syncs/{batchId}": {
+      "get": {
+        "description": "Returns `{batchId, requestedAt, aggregate:{state, total, running, succeeded, failed, missing}, mirrors:[{name, requestId?, runId?, phase, result?, message?}]}`. `state` is `running` while a mirror waits or runs, then `failed` if at least one failed, else `succeeded`. `phase` is Pending, Running, Succeeded, Failed, Error, Refused (suspended or being deleted) or NotRun (the request ended without a run, or got none within 2 hours; a run that starts later still counts); `result` is `succeeded` or `failed` once the mirror is done. A mirror that joined an earlier request or run has the ids and the result of that one. `missing` counts the mirrors of the batch that are unknown, deleted since or could not record the request; they are part of `failed`. 404: unknown batch, or expired (a mirror keeps its latest 100 batches).",
+        "operationId": "getMirrorBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{24}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "State of a batch sync",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/volume": {
+      "delete": {
+        "description": "Two-key: needs mirror.volume.allowDestroy=true in Git and `confirm=\u003cinstance\u003e`. Deletes every mirror's data. An adopted instance (`mirror.volume.existingInstance`) is deleted in Google Cloud too. Refused before anything is changed: 403, 400 and 409 `{detail, reason, runs?}` with `reason` `RunsActive` (`runs:[{mirror?, runId?, requestId?}]`; only this one is overridden by `force=true`, which stops these runs), `InstanceInUse` (PersistentVolumes that do not belong to the module use the instance, by its name or IP address) or `OtherInstance`. 202 `{instance, status:\"destroying\", step, remaining:[...]}`: the module goes on by itself; follow the conditions `VolumeDestroying` and `VolumeDestroyFailed` of the volume state, whose reason is the step (`StoppingRuns`, `DeletingClaims`, `DeletingVolumes`, `ReleasingMirrors`, `SettingDeletionPolicy`, `DeletingInstance`). 202 or 200 `{instance, status:\"destroyed\"}` when nothing is left. A failed step gets 502 here (500 with `step` from the module itself); it is tried again every 30 seconds. Calling DELETE again tries at once, from the first unfinished step, and needs no `force`. A destroy that is paused gets `{detail, step, reason}` and deletes nothing more: 403 `DestroyNotAllowed` (`allowDestroy` was taken back), 409 `InstanceInUse` or `OtherInstance` (checked again before the instance is deleted). It goes on by itself when the cause is gone. `DestroyNotConfirmed` in the conditions: the destroy was not confirmed for the instance configured now; DELETE checks everything again, as for a new destroy, and confirms it.",
+        "operationId": "destroyMirrorVolume",
+        "parameters": [
+          {
+            "description": "Filestore instance name",
+            "in": "query",
+            "name": "confirm",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "true also when runs are active or requested: they are stopped",
+            "in": "query",
+            "name": "force",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`), or volume destruction is not enabled in Git (the module's `{\"error\"}` body)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Destroy the volume",
+        "tags": [
+          "Storage Mirror"
+        ]
+      },
+      "get": {
+        "description": "Filestore instance, capacity, usage and conditions. `requestedCapacityGb` is the capacity set in Git (`capacityGb` is the same value, for older clients); `actualCapacityGb` is the last capacity the instance was confirmed with: null until it was ready once, and the previous value while a resize runs or is refused. `status.phase` is Provisioning, Ready, Destroying or Destroyed. The condition `VolumeDestroying` is present during a destroy, `VolumeDestroyFailed` while its last attempt has failed; their reason is the step. While a destroy is paused, the reason of `VolumeDestroyFailed` is `DestroyNotAllowed`, `DestroyNotConfirmed`, `InstanceInUse` or `OtherInstance`. Conditions hold a fixed message per reason; the cause of an error is in the Kubernetes events of the StorageMirrorConfig.",
+        "operationId": "getMirrorVolume",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `viewer`"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Volume state",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
+    "/v1/storage-mirror/volume/recreate": {
+      "post": {
+        "description": "Creates a new, empty volume after a destroy. 409 while the volume is not destroyed (also when a recreate already runs), while the destroy is in progress, while runs of the old volume are still being stopped, or while mirrors exist.",
+        "operationId": "recreateMirrorVolume",
+        "parameters": [
+          {
+            "description": "Filestore instance name",
+            "in": "query",
+            "name": "confirm",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "202": {
+            "description": "Accepted (run requested; see requestId / runId)"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            },
+            "description": "Forbidden: role checks are on and the caller ranks below `admin` (capability `mirrors.admin`)"
+          },
+          "404": {
+            "description": "Not found, or the storage-mirror module is not enabled"
+          },
+          "409": {
+            "description": "Conflict (directory in use, run active, mirrors still exist)"
+          },
+          "422": {
+            "description": "Validation failed (immutable field, bad kind, gc or timeout)"
+          },
+          "502": {
+            "description": "storage-mirror module error"
+          },
+          "503": {
+            "description": "storage-mirror module URL, token or CA not configured"
+          }
+        },
+        "summary": "Recreate a destroyed volume",
+        "tags": [
+          "Storage Mirror"
+        ]
+      }
+    },
     "/v1/me": {
       "get": {
         "tags": ["Access"],

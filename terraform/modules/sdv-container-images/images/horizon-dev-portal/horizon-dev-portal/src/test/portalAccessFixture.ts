@@ -32,6 +32,12 @@ const MATRIX: { id: string; label: string; requiredRole: string; reason?: string
       'Enabling a module creates cloud resources that everyone shares, and disabling it deletes them.',
   },
   {
+    id: 'mirrors.admin',
+    label: 'Create, change, sync, cancel, delete and import mirrors; manage the mirror volume',
+    requiredRole: 'admin',
+    reason: 'Mirror changes use the shared mirror volume and can delete mirror data for everyone.',
+  },
+  {
     id: 'platform.settings',
     label: 'Portal settings (workflow visibility)',
     requiredRole: 'admin',

@@ -46,6 +46,8 @@ type State struct {
 	ModuleTargetRevisions map[string]string `json:"moduleTargetRevisions,omitempty"`
 	// WorkflowsVisibility is optional portal configuration (ignored by module enable/disable logic).
 	WorkflowsVisibility *WorkflowsVisibilitySettings `json:"workflowsVisibility,omitempty"`
+	// StorageMirrorUI shows the Mirrors pages in the Developer Portal (ignored by module enable/disable logic).
+	StorageMirrorUI bool `json:"storageMirrorUi,omitempty"`
 }
 
 // IsModulePinned reports whether moduleName has an explicit Git ref pin in persisted state.

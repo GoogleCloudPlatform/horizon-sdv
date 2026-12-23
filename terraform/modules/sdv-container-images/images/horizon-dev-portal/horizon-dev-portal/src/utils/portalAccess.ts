@@ -59,6 +59,7 @@ export interface TemplateRole {
 export const CAP = {
   view: 'platform.view',
   modules: 'platform.modules',
+  mirrorsAdmin: 'mirrors.admin',
   settings: 'platform.settings',
   adminApplications: 'platform.adminApplications',
   openArgoWorkflows: 'platform.openArgoWorkflows',

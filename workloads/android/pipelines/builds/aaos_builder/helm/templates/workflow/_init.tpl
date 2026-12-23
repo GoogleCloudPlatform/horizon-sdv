@@ -33,6 +33,10 @@ Dependencies: requires compute-vars output and clean completion.
           revision: {{ .Values.spec.pipelineRepoRevision | quote }}
 {{- include "aaos-builder.gitArtifactCredsContent" . | nindent 10 }}
 {{- end }}
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+  podSpecPatch: |
+{{- include "aaos-builder.aospMirrorPodSpecPatch" . | nindent 4 }}
+{{- end }}
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
     workingDir: {{ include "aaos-builder.pipelineMonorepoPath" . | quote }}
@@ -69,5 +73,12 @@ Dependencies: requires compute-vars output and clean completion.
         export WORKSPACE="${WORKDIR}"
         # manifestUrl must match the operator allowlist before repo sync.
 {{- include "aaos-builder.manifestUrlCheck" . | nindent 8 }}
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+        if [ "${USE_LOCAL_AOSP_MIRROR}" = "true" ]; then
+          case "${AOSP_MIRROR_DIR_NAME}" in
+            ""|none|*/*|.*) echo "ERROR: aospMirrorDirName must name a mirror directory when useLocalAospMirror is true." >&2; exit 1 ;;
+          esac
+        fi
+{{- end }}
         "${WORKDIR}"/workloads/android/pipelines/builds/aaos_builder/aaos_initialise.sh
 {{- end }}

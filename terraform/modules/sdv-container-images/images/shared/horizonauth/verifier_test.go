@@ -131,3 +131,29 @@ func TestHasClientRole(t *testing.T) {
 		t.Error("nil principal holds a client role")
 	}
 }
+
+func TestVerifyRealmRoles(t *testing.T) {
+	iss := authtest.NewIssuer(t)
+	ctx := context.Background()
+	v, err := NewVerifier(ctx, iss.URL(), "horizon-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := "realm-admin"
+	claims := iss.Claims(map[string]any{
+		"resource_access": authtest.Roles("developer"),
+		"realm_access": map[string]any{
+			"roles": []string{role},
+		},
+	})
+	p, err := v.Verify(ctx, iss.Token(t, claims))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.HasRealmRole(role) || p.HasClientRole(role) {
+		t.Fatal("incorrect realm role handling")
+	}
+	if !p.HasClientRole("developer") || p.HasRealmRole("developer") {
+		t.Fatal("incorrect client role handling")
+	}
+}

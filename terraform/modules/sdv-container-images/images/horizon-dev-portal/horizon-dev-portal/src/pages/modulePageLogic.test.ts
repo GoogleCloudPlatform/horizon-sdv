@@ -87,7 +87,12 @@ describe('tabs', () => {
   });
 
   it('keeps applications only once module metadata has loaded and an application exists', () => {
-    const state = { moduleMetaLoaded: false, hasApplications: true, hasTemplates: false };
+    const state = {
+      moduleMetaLoaded: false,
+      hasApplications: true,
+      hasMirrors: false,
+      hasTemplates: false,
+    };
     expect(resolveActiveTab('applications', state)).toBe('overview');
     expect(
       resolveActiveTab('applications', { ...state, moduleMetaLoaded: true, hasApplications: false })
@@ -98,13 +103,25 @@ describe('tabs', () => {
   });
 
   it('keeps workflow tabs only when the module has templates', () => {
-    const none = { moduleMetaLoaded: true, hasApplications: false, hasTemplates: false };
+    const none = {
+      moduleMetaLoaded: true,
+      hasApplications: false,
+      hasMirrors: false,
+      hasTemplates: false,
+    };
     const some = { ...none, hasTemplates: true };
     for (const tab of ['templates', 'running', 'history'] as const) {
       expect(resolveActiveTab(tab, none)).toBe('overview');
       expect(resolveActiveTab(tab, some)).toBe(tab);
     }
     expect(resolveActiveTab('overview', none)).toBe('overview');
+  });
+
+  it('keeps the mirrors tab only when it is available', () => {
+    const state = { moduleMetaLoaded: true, hasApplications: true, hasTemplates: true };
+    expect(parseTabKey('mirrors')).toBe('mirrors');
+    expect(resolveActiveTab('mirrors', { ...state, hasMirrors: true })).toBe('mirrors');
+    expect(resolveActiveTab('mirrors', { ...state, hasMirrors: false })).toBe('overview');
   });
 });
 

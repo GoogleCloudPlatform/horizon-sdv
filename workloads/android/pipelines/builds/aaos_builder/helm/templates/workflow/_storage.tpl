@@ -26,6 +26,9 @@ Storage maps workflow.parameters.enableGeminiAiAssistant → ENABLE_GEMINI_AI_AS
   # Keep storage pod on the same node as other workflow pods that use the cache PVC.
   podSpecPatch: |
 {{- include "aaos-builder.podAffinitySameWorkflow" . | nindent 4 }}
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+{{- include "aaos-builder.aospMirrorPodSpecPatch" . | nindent 4 }}
+{{- end }}
   inputs:
     parameters:
       - name: sdkAndroidVersion

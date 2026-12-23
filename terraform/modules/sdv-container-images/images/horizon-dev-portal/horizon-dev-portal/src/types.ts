@@ -75,6 +75,12 @@ export interface WorkflowsVisibilityDTO {
   allowedSubmittedFrom?: string[] | null;
 }
 
+/** GET/PUT /settings/storage-mirror-ui (Module Manager). */
+export interface StorageMirrorUiDTO {
+  /** True shows the Mirrors pages to every user. */
+  storageMirrorUi: boolean;
+}
+
 export interface StatusResponse {
   syncStatus?: string;
   healthStatus?: string;

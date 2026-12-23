@@ -88,6 +88,7 @@ func (s *StateStoreCR) Get(ctx context.Context) (*State, error) {
 			AllowedSubmittedFrom: append([]string(nil), wv.AllowedSubmittedFrom...),
 		}
 	}
+	st.StorageMirrorUI = obj.Status.StorageMirrorUI
 	if st.ModuleIDs == nil {
 		st.ModuleIDs = make(map[string]string)
 	}
@@ -123,6 +124,7 @@ func (s *StateStoreCR) Update(ctx context.Context, st *State) error {
 					AllowedSubmittedFrom: append([]string(nil), st.WorkflowsVisibility.AllowedSubmittedFrom...),
 				}
 			}
+			obj.Status.StorageMirrorUI = st.StorageMirrorUI
 			if st.ModuleTargetRevisions != nil {
 				obj.Status.ModuleTargetRevisions = make(map[string]string, len(st.ModuleTargetRevisions))
 				for k, v := range st.ModuleTargetRevisions {
@@ -164,6 +166,7 @@ func (s *StateStoreCR) Update(ctx context.Context, st *State) error {
 	} else {
 		obj.Status.WorkflowsVisibility = nil
 	}
+	obj.Status.StorageMirrorUI = st.StorageMirrorUI
 	if err := s.client.Status().Update(ctx, obj); err != nil {
 		return err
 	}

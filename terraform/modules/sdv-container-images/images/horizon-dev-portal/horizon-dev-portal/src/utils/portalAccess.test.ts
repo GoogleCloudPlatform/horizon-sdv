@@ -62,7 +62,7 @@ describe('parsePortalAccess', () => {
       roles: ['viewer', 'developer', 'admin'],
       roleChecks: true,
     });
-    expect(access?.capabilities).toHaveLength(9);
+    expect(access?.capabilities).toHaveLength(10);
     expect(access?.capabilities[0]).toEqual({
       id: 'platform.view',
       group: 'platform',
@@ -234,9 +234,10 @@ describe('grants', () => {
     const groups = groupedCapabilities(portalAccess('admin'));
     expect(groups.map((g) => [g.group, g.title, g.capabilities.length])).toEqual([
       ['platform', 'PLATFORM', 5],
+      ['mirrors', 'MIRRORS', 1],
       ['workflows', 'WORKFLOWS', 4],
     ]);
-    expect(groups[1].capabilities.map((c) => c.id)).toEqual([
+    expect(groups[2].capabilities.map((c) => c.id)).toEqual([
       CAP.submit,
       CAP.abortOwn,
       CAP.abortOthers,

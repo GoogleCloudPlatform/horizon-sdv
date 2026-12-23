@@ -149,6 +149,18 @@ spec:
           - agy
           - gemini-cli
         description: "AI review runtime: agy (Antigravity SDK, default) or gemini-cli."
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+      # Appended after aiReviewRuntime (sensors.yaml maps them to the next indexes).
+      - name: useLocalAospMirror
+        value: {{ .Values.spec.useLocalAospMirror | default "false" | quote }}
+        enum:
+          - "true"
+          - "false"
+        description: "Use a Storage Mirror mirror for repo init --reference (Jenkins USE_LOCAL_AOSP_MIRROR)."
+      - name: aospMirrorDirName
+        value: {{ .Values.spec.aospMirrorDirName | default "none" | quote }}
+        description: "Mirror directory under {{ .Values.aospMirror.mountPath }}/{{ .Values.aospMirror.rootSubdir }} (Jenkins AOSP_MIRROR_DIR_NAME). Required when useLocalAospMirror is true; none means not set."
+{{- end }}
 {{- if $abfs }}
   templateDefaults:
     metadata:

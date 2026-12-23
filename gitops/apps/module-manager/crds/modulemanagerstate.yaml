@@ -67,5 +67,8 @@ spec:
                       description: Allowed horizon-sdv.io/submitted-from label values; empty array hides all.
                       items:
                         type: string
+                storageMirrorUi:
+                  type: boolean
+                  description: Show the Mirrors pages in the Developer Portal; unset means false.
       subresources:
         status: {}

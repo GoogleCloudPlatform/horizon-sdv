@@ -700,6 +700,7 @@ func TestMe(t *testing.T) {
 	wantRows := []capabilityRow{
 		{"platform.view", "platform", "viewer"},
 		{"platform.modules", "platform", "admin"},
+		{"mirrors.admin", "mirrors", "admin"},
 		{"platform.settings", "platform", "admin"},
 		{"platform.adminApplications", "platform", "admin"},
 		{"platform.openArgoWorkflows", "platform", "developer"},
@@ -895,7 +896,8 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 	}
 	// Every operation that needs a token, with its minimum role. The document has one submit
 	// operation per catalog entry instead of the submit route pattern.
-	gated := []struct{ method, path, role string }{
+	type operation struct{ method, path, role string }
+	gated := []operation{
 		{"GET", "/v1/me", "viewer"},
 		{"GET", "/v1/catalog", "viewer"},
 		{"POST", "/v1/modules/sample/workflowTemplates/launcher/submit", "developer"},
@@ -912,6 +914,13 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 		{"GET", "/v1/artifacts/buckets", "viewer"},
 		{"GET", "/v1/artifacts/buckets/{bucket}/objects", "viewer"},
 	}
+	for _, rt := range mirrorRoutes() {
+		role := "viewer"
+		if rt.mutating() {
+			role = "admin"
+		}
+		gated = append(gated, operation{rt.method, rt.pattern, role})
+	}
 	seen := make(map[string]bool, len(gated))
 	for _, op := range gated {
 		seen[op.method+" "+op.path] = true
@@ -926,6 +935,11 @@ func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
 		}
 		if got := forbidden.Content["application/json"].Schema["$ref"]; got != "#/components/schemas/Forbidden" {
 			t.Errorf("%s %s: 403 body schema = %v, want the Forbidden schema", op.method, op.path, got)
+		}
+		if strings.HasPrefix(op.path, "/v1/storage-mirror/") && op.method != http.MethodGet {
+			if !strings.Contains(forbidden.Description, "`"+capMirrorsAdmin.ID+"`") {
+				t.Errorf("%s %s: 403 must name the %s capability", op.method, op.path, capMirrorsAdmin.ID)
+			}
 		}
 	}
 	for path, methods := range doc.Paths {

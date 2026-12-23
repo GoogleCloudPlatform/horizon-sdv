@@ -47,6 +47,9 @@ Dependencies: requires init and compute-vars output.
                   operator: Exists
             namespaceSelector: {}
             topologyKey: kubernetes.io/hostname
+{{- if eq (include "aaos-builder.aospMirrorEnabled" .) "true" }}
+{{- include "aaos-builder.aospMirrorPodSpecPatch" . | nindent 4 }}
+{{- end }}
   container:
     image: {{ include "aaos-builder.builderImage" . | quote }}
     workingDir: {{ include "aaos-builder.pipelineMonorepoPath" . | quote }}

@@ -90,7 +90,7 @@ Below these, the sidebar lists one entry per enabled module, once the module is 
 
 ### Administration
 
-Administration has two tabs: **Modules** and **Settings**. Everyone can open them. Changing a module or the **Workflows visibility** setting needs Admin; other users see the page as view only.
+Administration has two tabs: **Modules** and **Settings**. Everyone can open them. Changing a module or a setting needs Admin; other users see the page as view only.
 
 #### Modules
 
@@ -117,14 +117,16 @@ Hard and soft dependencies are explained in [Horizon modules overview](01_overvi
 #### Settings
 
 - **Workflows visibility** controls which workflow runs appear under **Running Workflows** and **History** in every module, based on where they were submitted from (the `horizon-sdv.io/submitted-from` label: API, Developer Portal, Horizon CLI, or other values seen in recent runs). **Show all sources (no filter)** is the default. If you clear it and select no sources, no runs are shown. While a filter is active, runs without the label are hidden. The setting is saved in Module Manager, so it applies to all users.
+- **Storage Mirror pages** has the switch **Show the Mirrors pages**, which shows the **Mirrors** tab of the `storage-mirror` module to all users. It is off by default and saved in Module Manager. An open module page picks up a change after a reload.
 - **Workflow log buffer (browser)** sets **Max lines**, the number of log lines the log viewer keeps in memory. The default is 50,000 and the range is 5,000–200,000. Higher values use more memory in the browser tab. The setting is stored only in this browser.
 
 ### Module pages
 
-Opening a module from the sidebar shows up to five tabs. The selected tab is part of the URL (`?tab=`), so you can bookmark it.
+Opening a module from the sidebar shows up to six tabs. The selected tab is part of the URL (`?tab=`), so you can bookmark it.
 
 - **Overview**: the module's own overview page, served from inside the cluster and styled to match the portal theme. If the module has no overview configured, the tab says so.
 - **Applications**: one card per application the module exposes, each with an **Open** button that opens it in a new tab. Shown only if the module exposes applications.
+- **Mirrors**: the mirrors on the shared volume with kind, phase, last sync, schedule and suspension, and filters for kind and phase. A click on a mirror opens its details: settings, conditions, the progress of the active run and the ended runs, with a link to the run in Argo Workflows for users with `platform.openArgoWorkflows`. Users with the capability `mirrors.admin` can add a mirror and edit its changeable settings; name, kind, directory, URL and credentials are fixed after the creation. A new mirror shows **Request pending** until its first sync has a run. They can also sync one, the selected or all mirrors (repo mirrors only by default, suspended ones never) with a timeout for that sync, cancel an active run, and suspend or resume a mirror. They can delete a mirror and keep its data, which leaves the directory on the volume as not managed and never brings the mirror back by itself, or delete it with its data after typing the directory name; and they can import directories that are not managed, with the conflicts and the directories that were left out shown. A sync of several mirrors shows its progress and result above the table until the page is left. A panel above the list shows the volume: instance, tier, requested and actual capacity, usage, and its state with the reason, also the step of a destroy. Users with the capability `mirrors.admin` can destroy the volume there, when `mirror.volume.allowDestroy` is `true` in Git, and recreate it after a destroy; both need the typed name of the instance. Refreshed every 15 seconds while the browser tab is visible, the volume every 5 seconds while a destroy moves on. Shown only for the enabled `storage-mirror` module, and only when **Show the Mirrors pages** is on under **Administration → Settings**.
 - **Workflow Templates**, **Running Workflows** and **History**: shown only if the module exposes workflow templates in the Horizon catalog. See [Expose label (catalog and portal links)](05_creating-modules.md#expose-label-catalog-and-portal-links).
 
 #### Submit a workflow

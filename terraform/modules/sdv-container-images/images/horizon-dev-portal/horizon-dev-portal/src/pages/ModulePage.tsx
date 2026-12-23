@@ -68,6 +68,8 @@ import {
 import { useMaxWorkflowLogLines } from '../utils/logBufferSettings';
 import { injectOverviewPortalTheme } from '../utils/overviewPortalTheme';
 import { workflowPassesSubmittedFromFilter } from '../utils/workflowVisibilityDiscovery';
+import { MirrorsTab } from '../features/storageMirror/MirrorsTab';
+import { useStorageMirrorUi } from '../features/storageMirror/useStorageMirrorUi';
 import { usePortalAccess } from '../rbac/AccessProvider';
 import { HoverTooltip, RoleBadge } from '../rbac/GatedControl';
 import { responseErrorText } from '../utils/forbidden';
@@ -115,6 +117,7 @@ import {
   runningPhaseChipColor,
   sortWorkflowsForHistory,
   sortWorkflowsForRunning,
+  STORAGE_MIRROR_MODULE,
   templateNames,
   visibleParamDescription,
   workflowParamHelperText,
@@ -168,15 +171,26 @@ export function ModulePage() {
   const access = usePortalAccess();
   const [moduleMetaLoaded, setModuleMetaLoaded] = useState(false);
   const hasApplications = moduleApplications.length > 0;
+  /** Name of the module when Module Manager reports it as enabled. */
+  const [enabledModule, setEnabledModule] = useState<string | null>(null);
+  const mirrorUi = useStorageMirrorUi();
+  const hasMirrors =
+    mirrorUi && moduleName === STORAGE_MIRROR_MODULE && enabledModule === moduleName;
 
   // Must match a rendered Tab — MUI Tabs breaks when value has no matching Tab.
   const activeTab: TabKey = useMemo(
-    () => resolveActiveTab(tabFromUrl, { moduleMetaLoaded, hasApplications, hasTemplates }),
-    [tabFromUrl, hasApplications, hasTemplates, moduleMetaLoaded]
+    () =>
+      resolveActiveTab(tabFromUrl, { moduleMetaLoaded, hasApplications, hasMirrors, hasTemplates }),
+    [tabFromUrl, hasApplications, hasMirrors, hasTemplates, moduleMetaLoaded]
   );
 
   useEffect(() => {
     if (!moduleMetaLoaded) {
+      return;
+    }
+    // Without its tab, `mirrors` is treated like an unknown key: Overview, and the URL stays. So a direct link
+    // opens the tab as soon as the rollout flag has loaded.
+    if (tabFromUrl === 'mirrors') {
       return;
     }
     if (activeTab !== tabFromUrl) {
@@ -243,6 +257,7 @@ export function ModulePage() {
     const loadModuleMeta = (initial: boolean) => {
       if (initial) {
         setModuleMetaLoaded(false);
+        setEnabledModule(null);
         setOverviewInCluster(false);
         setOverviewErr(null);
       }
@@ -258,6 +273,7 @@ export function ModulePage() {
             const ns = (m.overviewServiceNamespace ?? '').trim();
             setOverviewInCluster(!!(svc && ns));
             setModuleApplications(m.applications ?? []);
+            setEnabledModule(m.enabled ? moduleName : null);
           }
         } catch {
           if (!cancelled && initial) {
@@ -418,6 +434,7 @@ export function ModulePage() {
       >
         <Tab label="Overview" value="overview" />
         {hasApplications ? <Tab label="Applications" value="applications" /> : null}
+        {hasMirrors ? <Tab label="Mirrors" value="mirrors" /> : null}
         {hasTemplates ? <Tab label="Workflow Templates" value="templates" /> : null}
         {hasTemplates ? <Tab label="Running Workflows" value="running" /> : null}
         {hasTemplates ? <Tab label="History" value="history" /> : null}
@@ -544,6 +561,7 @@ export function ModulePage() {
           })}
         </Box>
       )}
+      {activeTab === 'mirrors' && <MirrorsTab />}
       {activeTab === 'templates' && hasTemplates && (
         <TemplatesTab entries={entries} onOpenSubmit={(e) => setSelTpl(e)} />
       )}

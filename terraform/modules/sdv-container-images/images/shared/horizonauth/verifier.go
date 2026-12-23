@@ -33,12 +33,19 @@ type Principal struct {
 	Username string
 	// ClientRoles are the caller's roles from resource_access.<verifier client>.roles.
 	ClientRoles []string
+	// RealmRoles are the Keycloak realm roles from realm_access.roles.
+	RealmRoles []string
 }
 
 // HasClientRole reports whether the caller holds a client role, ranked or not (e.g. impersonate).
 // A nil p holds no role.
 func (p *Principal) HasClientRole(name string) bool {
 	return p != nil && slices.Contains(p.ClientRoles, name)
+}
+
+// HasRealmRole reports whether the caller holds a realm role.
+func (p *Principal) HasRealmRole(name string) bool {
+	return p != nil && slices.Contains(p.RealmRoles, name)
 }
 
 // Verifier checks Keycloak access tokens locally against the realm's signing keys.
@@ -52,7 +59,7 @@ type Verifier struct {
 // (key rotation)
 //
 // clientID is the Keycloak client the token must be meant for: it must appear in aud, and the
-// caller's roles are read from resource_access.<clientID>.roles only.
+// caller's client roles are read from resource_access.<clientID>.roles only.
 func NewVerifier(ctx context.Context, issuerURL, clientID string) (*Verifier, error) {
 	if clientID == "" {
 		return nil, errors.New("OIDC client ID (required token audience) is required")
@@ -78,6 +85,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Principal, error) {
 		Sub               string                     `json:"sub"`
 		PreferredUsername string                     `json:"preferred_username"`
 		ResourceAccess    map[string]json.RawMessage `json:"resource_access"`
+		RealmAccess       struct {
+			Roles []string `json:"roles"`
+		} `json:"realm_access"`
 	}
 	if err := tok.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("token claims: %w", err)
@@ -102,5 +112,6 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Principal, error) {
 		Subject:     claims.Sub,
 		Username:    claims.PreferredUsername,
 		ClientRoles: access.Roles,
+		RealmRoles:  claims.RealmAccess.Roles,
 	}, nil
 }

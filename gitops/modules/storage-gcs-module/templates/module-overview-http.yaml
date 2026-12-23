@@ -66,7 +66,8 @@ spec:
     spec:
       containers:
         - name: nginx
-          image: {{ .Values.config.nginx.image }}:{{ .Values.config.nginx.tag }}
+          {{- $nginx := .Values.config.nginx | default dict }}
+          image: "{{ $nginx.image | required "config.nginx.image is required (MODULE_CONFIG)" }}:{{ $nginx.tag | required "config.nginx.tag is required (MODULE_CONFIG)" }}"
           ports:
             - containerPort: 80
               name: http

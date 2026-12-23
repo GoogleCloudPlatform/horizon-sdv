@@ -162,6 +162,18 @@ func TestWriteCallsEmitStructuredAuditEntries(t *testing.T) {
 			wantAction: "settings.update", wantTarget: "workflows-visibility", wantResult: horizonauth.AuditResultFailed, wantSeverity: "WARNING",
 		},
 		{
+			name: "update storage mirror UI succeeded", roleChecks: true, verifierReady: true,
+			method: "PUT", path: "/settings/storage-mirror-ui", body: `{"storageMirrorUi":true}`, claims: adminClaims,
+			wantStatus: 200, wantUser: "anna", wantRole: "admin",
+			wantAction: "settings.update", wantTarget: "storage-mirror-ui", wantResult: horizonauth.AuditResultSucceeded, wantSeverity: "INFO",
+		},
+		{
+			name: "update storage mirror UI denied for viewer", roleChecks: true, verifierReady: true,
+			method: "PUT", path: "/settings/storage-mirror-ui", body: `{"storageMirrorUi":true}`, claims: viewerClaims,
+			wantStatus: 403, wantUser: "dev-alice", wantRole: "viewer",
+			wantAction: "settings.update", wantTarget: "storage-mirror-ui", wantResult: horizonauth.AuditResultDenied, wantSeverity: "WARNING",
+		},
+		{
 			name: "enable module by ID succeeded", roleChecks: true, verifierReady: true,
 			initialState: disabledSample,
 			method:       "POST", path: "/modules/mod-11223344/enable", body: `{}`, claims: adminClaims,

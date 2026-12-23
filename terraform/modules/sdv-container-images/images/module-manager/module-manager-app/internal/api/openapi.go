@@ -74,6 +74,56 @@ func OpenAPISpec() []byte {
         }
       }
     },
+    "/settings/storage-mirror-ui": {
+      "get": {
+        "summary": "Get the Mirrors pages setting",
+        "description": "Returns whether the Developer Portal shows the Mirrors pages. storageMirrorUi is always present and is false when nothing is stored.",
+        "operationId": "getStorageMirrorUi",
+        "responses": {
+          "200": {
+            "description": "Current setting",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StorageMirrorUi" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowViewer" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
+        }
+      },
+      "put": {
+        "summary": "Update the Mirrors pages setting",
+        "description": "Show or hide the Mirrors pages in the Developer Portal for every user. Other settings are not changed.",
+        "operationId": "putStorageMirrorUi",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StorageMirrorUi" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "status": { "type": "string", "example": "ok" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid JSON body, or storageMirrorUi is missing or not a boolean" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/BelowAdmin" },
+          "503": { "$ref": "#/components/responses/AuthNotReady" }
+        }
+      }
+    },
     "/modules": {
       "get": {
         "summary": "List modules",
@@ -500,6 +550,13 @@ func OpenAPISpec() []byte {
             "items": { "type": "string" },
             "description": "If set, only workflows whose horizon-sdv.io/submitted-from label is in this list are shown in the Developer Portal. Omit or null for no restriction; empty array hides all."
           }
+        }
+      },
+      "StorageMirrorUi": {
+        "type": "object",
+        "required": ["storageMirrorUi"],
+        "properties": {
+          "storageMirrorUi": { "type": "boolean", "description": "True shows the Mirrors pages in the Developer Portal." }
         }
       }
     }

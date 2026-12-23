@@ -13,14 +13,15 @@
 // limitations under the License.
 //
 // @vitest-environment jsdom
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PortalAccess } from '../utils/portalAccess';
 import { apiHorizon, apiMm } from '../utils/api';
 import { renderRouted } from '../test/render';
 import { portalAccess } from '../test/portalAccessFixture';
+import { managedMirror, mirrorList, mirrorVolume } from '../test/storageMirrorFixture';
 import { ModulePage } from './ModulePage';
 
 const accessBox = vi.hoisted(() => ({ current: null as PortalAccess | null }));
@@ -403,6 +404,109 @@ describe('ModulePage', () => {
       await user.click(await screen.findByRole('tab', { name: 'Running Workflows' }));
       await user.click(await screen.findByText('aaos-builder'));
       expect(await screen.findByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
+  });
+
+  describe('mirrors tab', () => {
+    let flag: () => Promise<Response>;
+    let enabled: boolean;
+
+    function LocationProbe() {
+      return <output aria-label="search">{useLocation().search}</output>;
+    }
+
+    async function openMirrors(module = 'storage-mirror') {
+      renderRouted(
+        <>
+          <Routes>
+            <Route path="/module/:name" element={<ModulePage />} />
+          </Routes>
+          <LocationProbe />
+        </>,
+        { initialEntries: [`/module/${module}?tab=mirrors`] }
+      );
+      // Lets the module metadata and the flag arrive.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    const selectedTab = () => screen.getByRole('tab', { selected: true }).textContent;
+    const mirrorCalls = () =>
+      vi.mocked(apiHorizon).mock.calls.filter(([path]) => path.startsWith('/v1/storage-mirror/'));
+
+    beforeEach(() => {
+      flag = async () => json({ storageMirrorUi: true });
+      enabled = true;
+      vi.mocked(apiMm).mockImplementation(async (path: string) => {
+        if (path === '/settings/storage-mirror-ui') {
+          return flag();
+        }
+        if (path.startsWith('/modules/')) {
+          return json({ name: path.slice('/modules/'.length), enabled });
+        }
+        return json({});
+      });
+      vi.mocked(apiHorizon).mockImplementation(async (path: string) => {
+        if (path === '/v1/storage-mirror/mirrors') {
+          return json(mirrorList(managedMirror('aosp')));
+        }
+        if (path === '/v1/storage-mirror/volume') {
+          return json(mirrorVolume());
+        }
+        return json({ entries: [] });
+      });
+    });
+
+    it('opens from a direct link when the flag is on', async () => {
+      await openMirrors();
+      expect(await screen.findByText('aosp')).toBeInTheDocument();
+      expect(selectedTab()).toBe('Mirrors');
+    });
+
+    it('shows Overview while the flag loads and then the tab of the link', async () => {
+      let answer: (r: Response) => void = () => {};
+      flag = () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        });
+      await openMirrors();
+      expect(selectedTab()).toBe('Overview');
+      expect(screen.getByText(/No overview is configured/)).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: 'Mirrors' })).not.toBeInTheDocument();
+      await act(async () => answer(json({ storageMirrorUi: true })));
+      expect(await screen.findByText('aosp')).toBeInTheDocument();
+      expect(selectedTab()).toBe('Mirrors');
+    });
+
+    it.each([
+      ['the flag is off', 'storage-mirror', false, true],
+      ['the module is another one', 'aaos', true, true],
+      ['the module is disabled', 'storage-mirror', true, false],
+    ])('is hidden when %s', async (_, module, flagOn, moduleEnabled) => {
+      flag = async () => json({ storageMirrorUi: flagOn });
+      enabled = moduleEnabled;
+      await openMirrors(module);
+      expect(await screen.findByText(/No overview is configured/)).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: 'Mirrors' })).not.toBeInTheDocument();
+      expect(selectedTab()).toBe('Overview');
+      // As for an unknown tab, the URL is left alone.
+      expect(screen.getByLabelText('search')).toHaveTextContent('?tab=mirrors');
+      expect(mirrorCalls()).toHaveLength(0);
+    });
+
+    it('closes when the module is disabled while the tab is open', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        await openMirrors();
+        expect(selectedTab()).toBe('Mirrors');
+        enabled = false;
+        await act(() => vi.advanceTimersByTimeAsync(15_000));
+        expect(selectedTab()).toBe('Overview');
+        expect(screen.queryByRole('tab', { name: 'Mirrors' })).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

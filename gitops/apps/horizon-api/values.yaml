@@ -72,5 +72,5 @@ artifactsGcsProjectId: ""
 # (storage-gcs-module config.allowedBuckets). Those buckets are not GCSBucket CRs.
 artifactsAllowedBuckets: ""
 
-
-
+# storage-mirror-module REST API (in-cluster HTTPS); /v1/storage-mirror/* returns 404 while the module is disabled.
+mirrorModuleUrl: ""

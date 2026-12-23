@@ -42,12 +42,30 @@ The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every 
 | `DELETE /v1/workflows/{workflowName}` | admin | Delete a finished run. Argo Workflows garbage-collects its artifacts in GCS. The call waits until the workflow's finalizers are gone. |
 | `GET /v1/artifacts/buckets` | viewer | The GCS buckets reachable through the API: the static `ARTIFACTS_ALLOWED_BUCKETS` allowlist plus `GCSBucket` resources, filtered by bucket-name rules and an optional project-id prefix. |
 | `GET /v1/artifacts/buckets/{bucket}/objects` | viewer | Objects in a bucket by name. Takes `prefix`, `pageToken` and `limit` (1–1000). Proxied in-cluster to the storage-gcs module. |
+| `GET /v1/storage-mirror/mirrors` | viewer | List managed mirrors and catalog-only entries. |
+| `POST /v1/storage-mirror/mirrors` | admin | Create a mirror. `gc` and `firstRunSyncTimeout` apply to its first run only. |
+| `GET /v1/storage-mirror/mirrors/{name}` | viewer | Get a mirror's configuration, status and catalog entry. |
+| `PATCH /v1/storage-mirror/mirrors/{name}` | admin | Update mutable fields. |
+| `DELETE /v1/storage-mirror/mirrors/{name}` | admin | Unregister a mirror. `purge=true&confirm=<name>` also deletes its data. `uid=<uid>` refuses a newer mirror with the same name (`409`). Without `purge`, `409` while a run deletes the data. |
+| `POST /v1/storage-mirror/mirrors/{name}/sync` | admin | Request a sync. Returns the `requestId` to follow, plus the `runId` when it joined an active run. Optional body: `gc` and `syncTimeout` for this run only; `detail` names those that a joined run was not given. |
+| `POST /v1/storage-mirror/mirrors/{name}/sync/cancel` | admin | Stop the active sync. |
+| `GET /v1/storage-mirror/mirrors/{name}/status` | viewer | Get live sync progress and the pending request id. |
+| `GET /v1/storage-mirror/mirrors/{name}/runs` | viewer | List runs for a mirror. |
+| `POST /v1/storage-mirror/syncs` | admin | Sync selected mirrors or all mirrors (`{"all":true}`, optionally with `kinds`), optionally with `gc` and `syncTimeout` for these runs. Returns a `batchId` and the `requestId` of each mirror. |
+| `GET /v1/storage-mirror/syncs/{batchId}` | viewer | State of such a batch: `running`, `succeeded` or `failed`, with counts and the result of each mirror. `404` when the batch is unknown or expired. |
+| `POST /v1/storage-mirror/import` | admin | Bring catalog-only mirrors under module management. Body `{"mirrors":["<directory>",...]}` or `{"all":true}`; both or neither gets `400`, and an empty list counts as not given. `409` with `conflicts` when several directories lead to the same mirror name. |
+| `GET /v1/storage-mirror/volume` | viewer | Get the shared volume's status, requested and actual capacity, usage and conditions. |
+| `DELETE /v1/storage-mirror/volume` | admin | Destroy the volume and all mirror data. Requires `mirror.volume.allowDestroy=true` in Git and `confirm=<instance>`. `409` while runs are active or requested; `force=true` stops them. `202` while it runs: follow the conditions `VolumeDestroying` and `VolumeDestroyFailed` of `GET /v1/storage-mirror/volume`. Calling it again resumes. Until the volume is recreated, create, sync, import and purge get `409`. |
+| `POST /v1/storage-mirror/volume/recreate` | admin | Create a new, empty volume after a destroy. Requires `confirm=<instance>`. `409` while the volume is not destroyed, while the old volume is still being destroyed, while its runs are still being stopped, or while mirrors exist. |
+| `GET /v1/storage-mirror/config` | viewer | Get the effective module configuration. |
 
-The minimum roles apply when role checks are on, which is the default. `sdv_enable_role_checks` in `terraform.tfvars` controls them, see [Role Checks](../deployment_guide.md#role-checks) in the deployment guide; Terraform passes it to GitOps as `config.roleChecks`. Setting it to `false` turns them off, and then every signed-in caller can make every call. That option is deprecated and is removed in the next major Horizon release. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
+The minimum client roles apply when role checks are on, which is the default. `sdv_enable_role_checks` in `terraform.tfvars` controls them, see [Role Checks](../deployment_guide.md#role-checks) in the deployment guide; Terraform passes it to GitOps as `config.roleChecks`. Setting it to `false` turns off client role checks. That option is deprecated and is removed in the next major Horizon release. A caller's role is the highest ranked `horizon-api` client role in the token, `developer` or `admin`, and a signed-in caller with neither is a `viewer`. Each role includes the roles below it.
+
+Horizon API proxies `/v1/storage-mirror/*` to the Storage Mirror module and returns `404` when the module is disabled. Reads need `viewer`. Writes (create, update, delete, sync, cancel, import, volume destroy and volume recreate) need `admin`, the `mirrors.admin` capability, because they use the shared mirror volume and can delete mirror data for everyone. Like every other route, the check follows `config.roleChecks`, and each write is written to the audit log with the action `mirrors.<verb>`; see [Write audit logs](#write-audit-logs) for the targets.
 
 Submit has a further minimum, per template. `GET /v1/catalog` returns it as `requiredRole` (default `developer`) and as `requiredRoleReason` when the template sets one. The values come from the WorkflowTemplate annotations `horizon-sdv.io/required-role` and `horizon-sdv.io/required-role-reason`, read when the catalog is rebuilt. See [Who may submit an exposed template](05_creating-modules.md#2-who-may-submit-an-exposed-template). With role checks on, submit needs `developer` and then that role. A caller below it gets the 403 body below, with `requiredRole` set to the template's role and `reason` set to the annotation. A role that is not in the role order (`roles` on `GET /v1/me`) refuses every caller. With role checks off, the template role is not applied. The same catalog entry returns `submitWarning` when the template sets `horizon-sdv.io/submit-warning`; the Developer Portal shows that text above the submit form.
 
-A caller below the minimum role gets `403` with this body, which the portal and the CLI show as it is:
+A caller below the minimum client role gets `403` with this body, which the portal and the CLI show as it is:
 
 ```json
 {
@@ -66,7 +84,7 @@ Submissions record where they came from in the `horizon-sdv.io/submitted-from` l
 
 The submitter comes from the caller's verified access token, never from the request. Horizon API sets the `submittedBy` parameter to the token's `preferred_username`, and records the token subject (`sub`) as the workflow owner in the `horizon-sdv.io/submitted-by` annotation. Every sensor also stores the username in the `horizon-sdv.io/submitted-by-name` annotation; it is for display only and never decides access. A `submittedBy` parameter or `X-Horizon-Submitted-By` header sent by the client is ignored. The exception is a service account with the `horizon-api` client role `impersonate`: it may name a user in either of them, so a pipeline can attribute a run to a person, and the owner stays the service account. The running, history and detail responses return the owner as `owner`, and `startedBy` as the name to display: the `submitted-by-name` annotation, else the `submittedBy` parameter, else the owner.
 
-Horizon API hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets any pod in the Horizon API and Argo Events namespaces reach that webhook on port 12000, and it applies even when `config.enableNetworkPolicies` is false. The Argo Workflows server creates Workflows directly, without Horizon API's role checks or audit log, so only members of `administrators` can start, stop or delete runs there. Members of `developers` can sign in to it to view workflows, templates and logs.
+Horizon API hands each submit to the Argo Events webhook, which has no token or role check of its own. A NetworkPolicy lets pods in the Horizon API and Argo Events namespaces and the Storage Mirror controller in the Horizon namespace reach that webhook on port 12000. It applies even when `config.enableNetworkPolicies` is false. The Argo Workflows server creates Workflows directly, without Horizon API's role checks or audit log, so only members of `administrators` can start, stop or delete runs there. Members of `developers` can sign in to it to view workflows, templates and logs.
 
 ## Module Manager endpoints
 
@@ -86,6 +104,8 @@ Every call needs a Keycloak access token for the `horizon` realm with `horizon-a
 | `DELETE /modules/{idOrName}/target-revision` | admin | Reset the module to the platform branch. |
 | `GET /settings/workflows-visibility` | viewer | The **Workflows visibility** setting (`allowedSubmittedFrom`). |
 | `PUT /settings/workflows-visibility` | admin | Change the **Workflows visibility** setting. |
+| `GET /settings/storage-mirror-ui` | viewer | Whether the portal shows the **Mirrors** pages: `{"storageMirrorUi": <bool>}`. `false` when nothing is stored. |
+| `PUT /settings/storage-mirror-ui` | admin | Change that setting. Same body; `400` without a boolean `storageMirrorUi`. |
 
 The minimum roles apply when role checks are on, with the same `config.roleChecks` switch and role ranking as Horizon API; with them off, every signed-in caller can make every call. A caller below the minimum gets the same `403` body as from Horizon API, with a reason for the action: disabling, for example, says that it deletes the module's cloud resources for everyone. `GET /v1/me` lists these rules as the `platform.modules` and `platform.settings` capabilities.
 
@@ -102,11 +122,16 @@ Every write call to Horizon API and Module Manager emits one single-line JSON au
 | `horizon-api` | `workflows.submit` | `<module>/<template>` |
 | `horizon-api` | `workflows.abort` | `<workflowName>` |
 | `horizon-api` | `workflows.delete` | `<workflowName>` |
+| `horizon-api` | `mirrors.create` | `mirrors` |
+| `horizon-api` | `mirrors.update`, `mirrors.delete`, `mirrors.sync`, `mirrors.cancel` | `<name>` |
+| `horizon-api` | `mirrors.sync` (batch) | `syncs` |
+| `horizon-api` | `mirrors.import` | `import` |
+| `horizon-api` | `mirrors.volume.destroy`, `mirrors.volume.recreate` | `volume` |
 | `module-manager` | `modules.enable` | `<idOrName>` |
 | `module-manager` | `modules.disable` | `<idOrName>` |
 | `module-manager` | `modules.setTargetRevision` | `<idOrName>` |
 | `module-manager` | `modules.resetTargetRevision` | `<idOrName>` |
-| `module-manager` | `settings.update` | `workflows-visibility` |
+| `module-manager` | `settings.update` | `workflows-visibility` or `storage-mirror-ui` |
 
 Each entry contains:
 
