@@ -230,20 +230,6 @@ func newMMProxy(upstream *url.URL, verifier *oidc.IDTokenVerifier) http.Handler 
 	})
 }
 
-// horizonDocsPaths are reachable without a bearer: the embedded Swagger UI iframe cannot send an
-// Authorization header, and the spec it fetches is public developer documentation.
-var horizonDocsPaths = []string{"/api/horizon/swagger", "/api/horizon/openapi.json"}
-
-func isHorizonDocsPath(path string) bool {
-	p := strings.TrimSuffix(path, "/")
-	for _, d := range horizonDocsPaths {
-		if p == d {
-			return true
-		}
-	}
-	return false
-}
-
 // maxHorizonBody caps request bodies forwarded to Horizon API, which decodes them without a limit.
 const maxHorizonBody = 4 << 20
 
@@ -273,13 +259,6 @@ func newHorizonProxy(upstream *url.URL, verifier *horizonauth.Verifier) http.Han
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxHorizonBody)
-		if isHorizonDocsPath(r.URL.Path) {
-			// Sent without credentials, so no unchecked token reaches Horizon API.
-			r = r.Clone(r.Context())
-			r.Header.Del("Authorization")
-			rp.ServeHTTP(w, r)
-			return
-		}
 		raw, err := bearerToken(r)
 		if err != nil {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

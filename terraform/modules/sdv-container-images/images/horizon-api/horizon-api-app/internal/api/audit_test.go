@@ -246,7 +246,6 @@ func TestReadCallsEmitNoAuditEntries(t *testing.T) {
 	reads := []string{
 		"/healthz",
 		"/openapi.json",
-		"/swagger",
 		"/v1/me",
 		"/v1/catalog",
 		"/v1/workflows/running",

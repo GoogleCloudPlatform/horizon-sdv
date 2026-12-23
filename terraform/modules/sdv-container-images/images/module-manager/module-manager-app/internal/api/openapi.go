@@ -20,7 +20,7 @@ func OpenAPISpec() []byte {
   "openapi": "3.0.3",
   "info": {
     "title": "Horizon SDV Module Manager API",
-    "description": "REST API for enabling and disabling Horizon SDV modules. Used by the Developer Portal, whose proxy is the only client allowed to reach it. Discoverable via GET /openapi.json; interactive docs at GET /swagger.\n\nEvery endpoint, these two included, needs a Keycloak access token of realm horizon with horizon-api in aud, whether or not role checks are on. With role checks on, reads need any signed-in user and every change needs admin. With them off, every signed-in user may call every endpoint.",
+    "description": "REST API for enabling and disabling Horizon SDV modules. Used by the Developer Portal, whose proxy is the only client allowed to reach it. Discoverable via GET /openapi.json.\n\nEvery endpoint, /openapi.json included, needs a Keycloak access token of realm horizon with horizon-api in aud, whether or not role checks are on. With role checks on, reads need any signed-in user and every change needs admin. With them off, every signed-in user may call every endpoint.",
     "version": "0.5.0"
   },
   "paths": {

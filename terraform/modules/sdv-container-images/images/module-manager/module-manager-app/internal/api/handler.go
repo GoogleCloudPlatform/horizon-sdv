@@ -199,7 +199,6 @@ func (h *Handler) Routes(auth *Auth) *http.ServeMux {
 		mux.HandleFunc(pattern, auth.audit.Wrap(action, target, auth.require(a, next)))
 	}
 	authed("GET /openapi.json", accessRead, h.serveOpenAPI)
-	authed("GET /swagger", accessRead, h.serveSwaggerUI)
 	authed("GET /settings/workflows-visibility", accessRead, h.getWorkflowsVisibility)
 	audited("PUT /settings/workflows-visibility", accessSettings, "settings.update", staticAuditTarget("workflows-visibility"), h.putWorkflowsVisibility)
 	authed("GET /modules", accessRead, h.listModules)
@@ -228,40 +227,6 @@ func (h *Handler) serveOpenAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(OpenAPISpec())
-}
-
-func (h *Handler) serveSwaggerUI(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	// Serve a minimal HTML page that loads Swagger UI and points to /openapi.json
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	const swaggerHTML = `<!DOCTYPE html>
-<html>
-<head>
-  <title>Module Manager API - Swagger UI</title>
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui.css" />
-</head>
-<body>
-  <div id="swagger-ui"></div>
-  <script src="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui-bundle.js" crossorigin></script>
-  <script>
-    window.onload = () => {
-      window.ui = SwaggerUIBundle({
-        url: "./openapi.json",
-        dom_id: "#swagger-ui",
-        presets: [
-          SwaggerUIBundle.presets.apis,
-          SwaggerUIBundle.SwaggerUIStandalonePreset
-        ]
-      });
-    };
-  </script>
-</body>
-</html>
-`
-	w.Write([]byte(swaggerHTML))
 }
 
 func (h *Handler) getWorkflowsVisibility(w http.ResponseWriter, r *http.Request) {

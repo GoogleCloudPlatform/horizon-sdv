@@ -86,7 +86,7 @@ Horizon API, Module Manager and the Developer Portal proxy now reject tokens tha
 
 - **Developer Portal:** sign out and sign in again once.
 - **Horizon CLI:** run `horizon auth login --device` again. CI that signs in with client credentials (`KEYCLOAK_CLIENT_SECRET`) needs no action: it gets a token with the new audience once its cached token expires.
-- **Swagger UI (Try it out):** authorize again with a token from the CLI after it has signed in again.
+- **Swagger UI (Tools > Horizon API):** automatically uses your signed-in Developer Portal session token once you sign in again.
 
 ### Section #2b - Argo CD and Grafana are for administrators only
 
@@ -120,7 +120,7 @@ Two NetworkPolicies are now applied whether `sdv_enable_network_policies` is `tr
 - **Module Manager** (`allow-module-manager-ingress` in the `module-manager` namespace, `<env>-module-manager` on a sub-environment): port `8082` accepts only the environment's own Developer Portal pods. Kubelet health probes on port `8081` still reach it from the node subnets.
 - **Workflow webhook** (`allow-webhook-ingress` in the `argo-events` namespace): the webhook EventSource on port `12000` accepts only pods in the `argo-events` and `horizon-api` namespaces. Before, this policy was applied only with network policies on.
 
-Module Manager also requires a token on every endpoint, including `/openapi.json` and `/swagger`.
+Module Manager also requires a token on every endpoint, including `/openapi.json`.
 
 If a script, job or tool inside the cluster calls Module Manager or posts to the webhook directly, it stops working after the upgrade. Change it to go through the Developer Portal proxy (`/api/mm/`) or Horizon API (the `horizon` CLI, or `POST /v1/modules/{module}/workflowTemplates/{template}/submit`) with a token, so the role checks apply to it.
 

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/acn-horizon-sdv/horizon-api/internal/workflow"
 	"github.com/acn-horizon-sdv/horizonauth"
@@ -296,6 +297,7 @@ func TestPermissionMatrix(t *testing.T) {
 		status                   int
 		viewer, developer, admin string
 	}{
+		{"read the OpenAPI document", "GET", "/openapi.json", "", 200, allowed, allowed, allowed},
 		{"describe the caller", "GET", "/v1/me", "", 200, allowed, allowed, allowed},
 		{"read the catalog", "GET", "/v1/catalog", "", 200, allowed, allowed, allowed},
 		{"list running workflows", "GET", "/v1/workflows/running", "", 200, allowed, allowed, allowed},
@@ -363,9 +365,39 @@ func TestPermissionMatrix(t *testing.T) {
 
 	t.Run("public routes need no token", func(t *testing.T) {
 		e := newRoleEnv(t, auth, horizonauth.DefaultRoleOrder, true, workflows...)
-		for _, path := range []string{"/healthz", "/openapi.json", "/swagger"} {
-			if rec := e.call("GET", path, "", nil); rec.Code != http.StatusOK {
-				t.Errorf("GET %s = %d, want 200", path, rec.Code)
+		if rec := e.call("GET", "/healthz", "", nil); rec.Code != http.StatusOK {
+			t.Errorf("GET /healthz = %d, want 200", rec.Code)
+		}
+	})
+
+	t.Run("swagger route is removed", func(t *testing.T) {
+		e := newRoleEnv(t, auth, horizonauth.DefaultRoleOrder, true, workflows...)
+		for _, claims := range []map[string]any{nil, adminClaims} {
+			if rec := e.call("GET", "/swagger", "", claims); rec.Code != http.StatusNotFound {
+				t.Errorf("GET /swagger (authed=%t) = %d, want 404", claims != nil, rec.Code)
+			}
+		}
+	})
+
+	t.Run("openapi.json rejects invalid or expired tokens", func(t *testing.T) {
+		e := newRoleEnv(t, auth, horizonauth.DefaultRoleOrder, true, workflows...)
+		badHeaders := map[string]string{
+			"no header":                   "",
+			"not a JWT":                   "Bearer not-a-jwt",
+			"expired token":               "Bearer " + auth.iss.Token(t, auth.iss.Claims(map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})),
+			"wrong audience":              "Bearer " + auth.iss.Token(t, auth.iss.Claims(map[string]any{"azp": "grafana", "aud": []string{"grafana", "account"}})),
+			"ID token":                    "Bearer " + auth.iss.Token(t, auth.iss.Claims(map[string]any{"typ": "ID"})),
+			"token signed by another key": "Bearer " + authtest.Sign(t, authtest.NewKey(t), auth.iss.Claims(nil)),
+		}
+		for name, header := range badHeaders {
+			req := httptest.NewRequest("GET", "/openapi.json", nil)
+			if header != "" {
+				req.Header.Set("Authorization", header)
+			}
+			rec := httptest.NewRecorder()
+			e.srv.srv.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s: GET /openapi.json = %d, want 401", name, rec.Code)
 			}
 		}
 	})
@@ -857,9 +889,12 @@ func TestCheckRoleOrder(t *testing.T) {
 }
 
 func TestOpenAPIDocumentsEndpointRoles(t *testing.T) {
-	s := New(Options{Catalog: submitCatalog(t)})
+	auth := newAuthFixture(t)
+	s := New(Options{Catalog: submitCatalog(t), Verifier: auth.verifier})
+	req := httptest.NewRequest("GET", "/openapi.json", nil)
+	req.Header.Set("Authorization", "Bearer "+auth.iss.Token(t, auth.iss.Claims(viewerClaims)))
 	rec := httptest.NewRecorder()
-	s.srv.Handler.ServeHTTP(rec, httptest.NewRequest("GET", "/openapi.json", nil))
+	s.srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /openapi.json = %d", rec.Code)
 	}

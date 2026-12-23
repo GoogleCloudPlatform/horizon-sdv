@@ -26,7 +26,7 @@ This page is a reference for the interfaces between the module components: the H
 
 ## Horizon API endpoints
 
-The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every `/v1` call needs a Keycloak bearer token for the `horizon` realm. The Swagger page (`/swagger`) and the OpenAPI document (`/openapi.json`) don't.
+The Horizon API is served at `https://<your-horizon-domain>/horizon-api`. Every endpoint (including `/openapi.json`) except `/healthz` needs a Keycloak bearer token for the `horizon` realm with `horizon-api` in `aud`. Interactive Swagger UI is served only inside the Developer Portal (**Tools > Horizon API**).
 
 | Method and path | Minimum role | Purpose |
 |---|---|---|
@@ -72,7 +72,7 @@ Horizon API hands each submit to the Argo Events webhook, which has no token or 
 
 Module Manager is internal to the cluster. The Developer Portal reaches it through its proxy under `/developer-portal/api/mm/`, forwarding the signed-in user's token. A NetworkPolicy lets only the portal's pods reach the API; it applies even when `config.enableNetworkPolicies` is false.
 
-Every call needs a Keycloak access token for the `horizon` realm with `horizon-api` in `aud`, whether or not role checks are on. Unlike Horizon API, this includes the Swagger page (`/swagger`) and the OpenAPI document (`/openapi.json`). A missing or invalid token, an ID token, or a token for another client gets `401`.
+Every call needs a Keycloak access token for the `horizon` realm with `horizon-api` in `aud`, whether or not role checks are on, including the OpenAPI document (`/openapi.json`). A missing or invalid token, an ID token, or a token for another client gets `401`.
 
 | Method and path | Minimum role | Purpose |
 |---|---|---|
