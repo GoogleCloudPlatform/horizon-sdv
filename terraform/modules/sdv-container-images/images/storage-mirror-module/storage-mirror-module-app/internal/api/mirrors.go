@@ -654,7 +654,7 @@ func (s *Server) purgeActive(w http.ResponseWriter, r *http.Request, m *smv1.Sto
 	if err == nil && controller.VolumeRefusal(cfg) != "" {
 		return false
 	}
-	writeErr(w, http.StatusConflict, "the data of this mirror is being deleted; it cannot be kept any more")
+	writeErr(w, http.StatusConflict, "a run deletes the data of this mirror, so it cannot be kept; if the run hangs, cancel it first (sync/cancel)")
 	return true
 }
 

@@ -364,6 +364,15 @@ describe('mirror actions', () => {
       expect(button('Cancel the sync of aosp')).toHaveAttribute('aria-disabled', 'false');
     });
 
+    it('says when it is not known whether a request had an effect', async () => {
+      answers[PATCH] = json({ error: 'bad gateway' }, 502);
+      await renderTab([managedMirror('aosp')]);
+      await click('Suspend aosp');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /^Suspend aosp: .*bad gateway.*not known whether it had an effect/
+      );
+    });
+
     it('suspends and resumes with one request each', async () => {
       await renderTab([managedMirror('aosp')]);
       answers[LIST] = json(mirrorList(suspended('aosp')));

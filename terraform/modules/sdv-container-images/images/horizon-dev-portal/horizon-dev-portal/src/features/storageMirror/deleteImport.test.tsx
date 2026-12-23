@@ -151,7 +151,7 @@ describe('delete and import', () => {
       [
         'the data is being deleted',
         [aosp('uid-1', { status: { phase: 'Deleting' } })],
-        /is being deleted now/,
+        /with its data was requested/,
       ],
       ['the mirror was replaced', [aosp('uid-2')], /This mirror has changed/],
       ['the mirror is gone', [], /This mirror has changed/],
@@ -162,6 +162,18 @@ describe('delete and import', () => {
       await advance(15_000);
       expect(screen.getByRole('dialog')).toHaveTextContent(text);
       expect(button('Delete mirror')).toBeDisabled();
+    });
+
+    it('is not offered for a delete that has not failed', async () => {
+      await renderTab([
+        aosp('uid-1', {
+          status: {
+            phase: 'Deleting',
+            conditions: [{ type: 'Ready', status: 'False', reason: 'Deleting', message: '' }],
+          },
+        }),
+      ]);
+      expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
     });
 
     it('is the way out of a failed delete of the data', async () => {
@@ -229,9 +241,16 @@ describe('delete and import', () => {
       await renderTab([aosp()]);
       await click(PURGE);
       type('AOSP_main');
+      const loads = () =>
+        vi.mocked(apiHorizon).mock.calls.filter(([path]) => path === `${BASE}/mirrors`).length;
+      const before = loads();
       await click('Delete mirror and data');
+      expect(loads()).toBe(before + 1);
       expect(screen.getByRole('dialog')).toHaveTextContent('the volume is being destroyed');
       expect(screen.getByRole('dialog')).not.toHaveTextContent('not known');
+      onDelete = json({}, 200);
+      await click('Delete mirror and data');
+      expect(screen.getByRole('dialog')).toHaveTextContent('unexpected answer');
       onDelete = json({ error: 'bad gateway' }, 502);
       await click('Delete mirror and data');
       expect(screen.getByRole('dialog')).toHaveTextContent(

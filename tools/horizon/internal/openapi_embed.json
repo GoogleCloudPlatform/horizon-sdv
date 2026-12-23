@@ -291,7 +291,7 @@
     },
     "/v1/storage-mirror/mirrors/{name}": {
       "delete": {
-        "description": "Unregisters the mirror and keeps its data. The directory is then listed in `status.unregisteredDirectories` of the config: `mirror.adoptExisting` does not bring it back, an import does. `purge=true\u0026confirm=\u003cname\u003e` deletes the data too; 409 while the volume is being destroyed or is destroyed: delete without purge then.",
+        "description": "Unregisters the mirror and keeps its data. The directory is then listed in `status.unregisteredDirectories` of the config: `mirror.adoptExisting` does not bring it back, an import does. `purge=true\u0026confirm=\u003cname\u003e` deletes the data too; 409 while the volume is being destroyed or is destroyed: delete without purge then. Without purge, 409 while a run deletes the data.",
         "operationId": "deleteMirror",
         "parameters": [
           {

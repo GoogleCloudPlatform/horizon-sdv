@@ -30,7 +30,7 @@ import { deleteFailed } from './mirrorsLogic';
 const CHANGED =
   'This mirror has changed since the dialog was opened: it was deleted, or replaced by a new one with the same name. Close the dialog and check the table before you start again.';
 const PURGING =
-  'The data of this mirror is being deleted now, so it cannot be kept any more. Close the dialog.';
+  'A delete of this mirror with its data was requested since the dialog was opened. Close the dialog and check the table.';
 const NO_IDENTITY =
   'The API does not report the identity of this mirror, so it cannot be told from a new one with the same name. Its data cannot be deleted here.';
 

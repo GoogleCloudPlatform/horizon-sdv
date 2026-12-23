@@ -657,6 +657,9 @@ unknown time zone or has no next tick. The API applies it to the mirror `schedul
   run, so the API answers 409. The check reads the runs live, and the write has an optimistic lock, because the controller saves an attempt
   before it sends it. While the volume is being destroyed or is destroyed the mirror is released all the same.
 - `DeleteFailed` goes when the next delete run starts, which the controller does by itself once the failed Workflow is cleaned up.
+- Known limit: when the webhook accepts the event but no Workflow ever appears, the controller sends it again about every 2 minutes, and the
+  API refuses to keep the data all that time. Way out: check that no `storage-mirror-delete` Workflow of the mirror is active, then set
+  `spec.deletionPolicy` of the StorageMirror to `Retain` with kubectl.
 
 The REST API sets `deletionPolicy` and `delete-requested-by` before deleting: `Retain` without `purge`, `Delete` with
 `purge=true` and `confirm` equal to the name or directory (`CTL/internal/api/mirrors.go:572-659`).
