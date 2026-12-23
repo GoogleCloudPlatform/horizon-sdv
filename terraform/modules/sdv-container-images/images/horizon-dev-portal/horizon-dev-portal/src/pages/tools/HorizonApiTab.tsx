@@ -14,6 +14,7 @@
 //
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Card, CardContent, CircularProgress, Stack, Typography } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { apiHorizon } from '../../utils/api';
 import { authService } from '../../utils/auth';
 import { getAppOriginBase } from '../../utils/publicPath';
@@ -36,9 +37,18 @@ type SwaggerUIBundleFn = (config: {
 }) => unknown;
 
 function HorizonApiTab() {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark-mode', isDark);
+    return () => {
+      document.documentElement.classList.remove('dark-mode');
+    };
+  }, [isDark]);
 
   useEffect(() => {
     let cancelled = false;

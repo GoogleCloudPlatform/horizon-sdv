@@ -51,6 +51,7 @@ describe('HorizonApiTab', () => {
 
   afterEach(() => {
     delete (window as { APP_CONFIG?: unknown }).APP_CONFIG;
+    document.documentElement.classList.remove('dark-mode');
   });
 
   it('loads OpenAPI via apiHorizon, mounts bundled Swagger UI, and injects the signed-in token', async () => {
@@ -131,5 +132,23 @@ describe('HorizonApiTab', () => {
       await screen.findByText('Failed to load Horizon API specification (HTTP 401).')
     ).toBeInTheDocument();
     expect(swaggerBundleMock).not.toHaveBeenCalled();
+  });
+
+  it('syncs html.dark-mode with MUI theme mode and cleans up on unmount', async () => {
+    vi.mocked(apiHorizon).mockResolvedValue(
+      new Response(JSON.stringify({ openapi: '3.0.3', paths: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const { unmount } = renderThemed(<HorizonApiTab />, { mode: 'dark' });
+    expect(document.documentElement.classList.contains('dark-mode')).toBe(true);
+
+    unmount();
+    expect(document.documentElement.classList.contains('dark-mode')).toBe(false);
+
+    renderThemed(<HorizonApiTab />, { mode: 'light' });
+    expect(document.documentElement.classList.contains('dark-mode')).toBe(false);
   });
 });
