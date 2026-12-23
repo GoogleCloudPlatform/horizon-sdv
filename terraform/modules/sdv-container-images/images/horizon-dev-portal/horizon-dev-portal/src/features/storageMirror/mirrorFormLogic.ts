@@ -118,7 +118,8 @@ function urlError(url: string): string | undefined {
   return /^https:\/\/[^/@]*:[^/@]*@/.test(url) ? 'Do not put a password in the URL.' : undefined;
 }
 
-function timeoutError(timeout: string): string | undefined {
+/** Undefined for a timeout that the module accepts. */
+export function timeoutError(timeout: string): string | undefined {
   return DURATION.test(timeout) && /[1-9]/.test(timeout)
     ? undefined
     : 'Enter a duration greater than zero, for example 6h or 90m.';

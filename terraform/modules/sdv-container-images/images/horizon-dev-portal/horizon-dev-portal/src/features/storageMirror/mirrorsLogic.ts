@@ -90,6 +90,16 @@ export function lastSync(mirror: Mirror): LastSync | null {
   return time ? { time, result: 'Succeeded' } : null;
 }
 
+/** The module refuses a sync of any other mirror. */
+export function canSync(mirror: Mirror): boolean {
+  return mirror.managed && mirror.status?.phase !== 'Deleting' && !mirror.spec?.suspend;
+}
+
+/** Id of the active run that can be cancelled: a create or sync, not a delete. */
+export function cancellableRun(mirror: Mirror): string | undefined {
+  return mirror.status?.phase === 'Deleting' ? undefined : mirror.status?.currentRun?.workflowName;
+}
+
 /** Known values first, then others from the data. The selected value stays an option when no mirror has it any more. */
 export function filterOptions(
   known: string[],

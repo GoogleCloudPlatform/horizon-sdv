@@ -12,15 +12,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
+import PauseIcon from '@mui/icons-material/Pause';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import StopIcon from '@mui/icons-material/Stop';
+import SyncIcon from '@mui/icons-material/Sync';
 import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
   CircularProgress,
+  IconButton,
   MenuItem,
   Paper,
   Stack,
@@ -31,14 +38,19 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { formatLocaleDateTime, runningPhaseChipColor } from '../../pages/modulePageLogic';
 import { usePortalAccess } from '../../rbac/AccessProvider';
 import { CAP, hasGrant } from '../../utils/portalAccess';
-import type { Mirror } from './api';
+import { cancelMirrorSync, updateMirror, type Mirror, type SyncResult } from './api';
+import { BatchStrip } from './BatchStrip';
+import { CancelSyncDialog } from './CancelSyncDialog';
 import { MirrorFormDialog } from './MirrorFormDialog';
 import {
+  cancellableRun,
+  canSync,
   FILTER_ALL,
   filterMirrors,
   filterOptions,
@@ -50,6 +62,8 @@ import {
   scheduleLabel,
 } from './mirrorsLogic';
 import { PendingRequestWatch } from './PendingRequestWatch';
+import { SyncDialog, type SyncTarget } from './SyncDialog';
+import { useMirrorActions } from './useMirrorActions';
 import { useMirrorsData } from './useMirrorsData';
 import { VolumePanel } from './VolumePanel';
 
@@ -68,7 +82,16 @@ export function MirrorsTab() {
   /** The open form: a mirror to edit, or null for a new one. */
   const [form, setForm] = useState<{ mirror: Mirror | null } | null>(null);
   const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [sync, setSync] = useState<SyncTarget | null>(null);
+  const [cancel, setCancel] = useState<{ name: string; run: string } | null>(null);
+  /** Runs that were told to stop. They stay the current run until they have ended. */
+  const [stopping, setStopping] = useState<string[]>([]);
+  const [batches, setBatches] = useState<{ id: string; results: SyncResult[] }[]>([]);
   const items = mirrors.data?.items ?? [];
+  const shown = filterMirrors(items, kind, phase);
+  // A mirror that the filters hide, or that cannot be synced any more, is not synced with the others.
+  const selected = shown.filter((m) => canSync(m) && selection.includes(m.name)).map((m) => m.name);
   // The button follows the list only: a volume call that hangs must not block it.
   const { refreshing } = mirrors;
 
@@ -80,6 +103,8 @@ export function MirrorsTab() {
   };
 
   const { refresh: refreshMirrors } = mirrors;
+  const { busy, notice, setNotice, run } = useMirrorActions(refreshMirrors);
+  const onBatchEnd = useCallback(() => void refreshMirrors(), [refreshMirrors]);
   const endPending = useCallback(
     (requestId: string) => {
       setPending((all) => all.filter((p) => p.requestId !== requestId));
@@ -114,14 +139,26 @@ export function MirrorsTab() {
           onChange={setPhase}
         />
         {canManage && (
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => setForm({ mirror: null })}
-            sx={{ ml: 'auto' }}
-          >
-            Add mirror
-          </Button>
+          <>
+            <Button
+              variant="outlined"
+              disabled={selected.length === 0}
+              onClick={() => setSync({ mode: 'selected', names: selected })}
+              sx={{ ml: 'auto' }}
+            >
+              Sync selected{selected.length > 0 ? ` (${selected.length})` : ''}
+            </Button>
+            <Button variant="outlined" onClick={() => setSync({ mode: 'all' })}>
+              Sync all
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => setForm({ mirror: null })}
+            >
+              Add mirror
+            </Button>
+          </>
         )}
         <Button
           variant="outlined"
@@ -137,6 +174,24 @@ export function MirrorsTab() {
           {refreshing ? 'Refreshing…' : 'Refresh'}
         </Button>
       </Stack>
+      {batches.map(({ id, results }) => (
+        <BatchStrip
+          key={id}
+          batchId={id}
+          results={results}
+          onEnd={onBatchEnd}
+          onClose={() => setBatches((all) => all.filter((b) => b.id !== id))}
+        />
+      ))}
+      {notice && (
+        <Alert
+          severity={notice.severity}
+          onClose={() => setNotice(null)}
+          sx={{ overflowWrap: 'anywhere' }}
+        >
+          {notice.text}
+        </Alert>
+      )}
       {mirrors.error && (
         <Alert severity="error">
           Could not load the mirrors: {mirrors.error}
@@ -145,9 +200,29 @@ export function MirrorsTab() {
       )}
       {mirrors.data ? (
         <MirrorsTable
-          mirrors={filterMirrors(items, kind, phase)}
+          mirrors={shown}
           pending={pending.map((p) => p.mirror)}
-          onEdit={canManage ? (mirror) => setForm({ mirror }) : undefined}
+          actions={
+            canManage
+              ? {
+                  busy,
+                  stopping,
+                  selected,
+                  onSelect: (names, on) =>
+                    setSelection((all) => [
+                      ...all.filter((n) => !names.includes(n)),
+                      ...(on ? names : []),
+                    ]),
+                  onSync: (name) => setSync({ mode: 'one', name }),
+                  onCancel: (name, workflow) => setCancel({ name, run: workflow }),
+                  onSuspend: (name, suspend) =>
+                    void run(name, `${suspend ? 'Suspend' : 'Resume'} ${name}`, () =>
+                      updateMirror(name, { suspend })
+                    ),
+                  onEdit: (mirror) => setForm({ mirror }),
+                }
+              : undefined
+          }
           emptyText={
             items.length === 0 ? 'There are no mirrors yet.' : 'No mirrors match the filters.'
           }
@@ -160,6 +235,52 @@ export function MirrorsTab() {
       {pending.map((p) => (
         <PendingRequestWatch key={p.requestId} {...p} onEnd={endPending} />
       ))}
+      {sync && (
+        <SyncDialog
+          target={sync}
+          mirrors={items}
+          onSynced={({ mirror, requestId, runId, detail }) => {
+            setSync(null);
+            setNotice(detail ? { severity: 'info', text: `${mirror}: ${detail}` } : null);
+            if (requestId && !runId) {
+              setPending((all) => [
+                ...all.filter((p) => p.requestId !== requestId),
+                { mirror, requestId },
+              ]);
+            }
+            void refreshMirrors();
+          }}
+          onBatch={({ batchId, results }) => {
+            setSync(null);
+            setSelection([]);
+            if (batchId) {
+              setNotice(null);
+              setBatches((all) => [...all, { id: batchId, results }]);
+            } else {
+              const causes = results.map((r) => `${r.mirror}: ${r.detail ?? 'not recorded'}`);
+              setNotice({
+                severity: 'warning',
+                text: `The progress of this sync cannot be shown. ${causes.join('; ')}`,
+              });
+            }
+            void refreshMirrors();
+          }}
+          onClose={() => setSync(null)}
+        />
+      )}
+      {cancel && (
+        <CancelSyncDialog
+          name={cancel.name}
+          onConfirm={() => {
+            setCancel(null);
+            void run(cancel.name, `Cancel the sync of ${cancel.name}`, async () => {
+              await cancelMirrorSync(cancel.name);
+              setStopping((all) => [...all, cancel.run]);
+            });
+          }}
+          onClose={() => setCancel(null)}
+        />
+      )}
       {form && (
         <MirrorFormDialog
           mirror={form.mirror}
@@ -211,19 +332,34 @@ function FilterSelect({
   );
 }
 
+/** What a user with mirrors.admin can do in the table. */
+interface TableActions {
+  /** Mirrors with a request of a row button. */
+  busy: string[];
+  stopping: string[];
+  selected: string[];
+  onSelect: (names: string[], on: boolean) => void;
+  onSync: (name: string) => void;
+  onCancel: (name: string, workflow: string) => void;
+  onSuspend: (name: string, suspend: boolean) => void;
+  onEdit: (mirror: Mirror) => void;
+}
+
 function MirrorsTable({
   mirrors,
   pending,
   emptyText,
-  onEdit,
+  actions,
 }: {
   mirrors: Mirror[];
   /** Names of the mirrors whose request is followed; the list can be older than the request. */
   pending: string[];
   emptyText: string;
   /** Missing when the user cannot change mirrors. */
-  onEdit?: (mirror: Mirror) => void;
+  actions?: TableActions;
 }) {
+  const selectable = mirrors.filter(canSync).map((m) => m.name);
+  const selected = actions?.selected.length ?? 0;
   if (mirrors.length === 0) {
     return <Typography color="text.secondary">{emptyText}</Typography>;
   }
@@ -232,6 +368,18 @@ function MirrorsTable({
       <Table size="small" aria-label="Mirrors">
         <TableHead>
           <TableRow>
+            {actions && (
+              <TableCell padding="checkbox">
+                <Checkbox
+                  size="small"
+                  disabled={selectable.length === 0}
+                  checked={selected > 0 && selected === selectable.length}
+                  indeterminate={selected > 0 && selected < selectable.length}
+                  onChange={(e) => actions.onSelect(selectable, e.target.checked)}
+                  slotProps={{ input: { 'aria-label': 'Select all shown mirrors' } }}
+                />
+              </TableCell>
+            )}
             <TableCell>Name</TableCell>
             <TableCell>Kind</TableCell>
             <TableCell>Managed</TableCell>
@@ -239,7 +387,7 @@ function MirrorsTable({
             <TableCell>Last sync</TableCell>
             <TableCell>Schedule</TableCell>
             <TableCell>Suspended</TableCell>
-            {onEdit && <TableCell>Actions</TableCell>}
+            {actions && <TableCell>Actions</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -249,7 +397,7 @@ function MirrorsTable({
               key={`${m.managed ? 'mirror' : 'directory'}/${m.name}`}
               mirror={m}
               pending={m.managed && pending.includes(m.name)}
-              onEdit={onEdit}
+              actions={actions}
             />
           ))}
         </TableBody>
@@ -261,11 +409,11 @@ function MirrorsTable({
 function MirrorRow({
   mirror,
   pending,
-  onEdit,
+  actions,
 }: {
   mirror: Mirror;
   pending: boolean;
-  onEdit?: (mirror: Mirror) => void;
+  actions?: TableActions;
 }) {
   const { managed, status } = mirror;
   const sync = lastSync(mirror);
@@ -273,6 +421,17 @@ function MirrorRow({
   const phase = managed ? status?.phase : mirror.catalog?.status;
   return (
     <TableRow hover>
+      {actions && (
+        <TableCell padding="checkbox">
+          <Checkbox
+            size="small"
+            disabled={!canSync(mirror)}
+            checked={managed && actions.selected.includes(mirror.name)}
+            onChange={(e) => actions.onSelect([mirror.name], e.target.checked)}
+            slotProps={{ input: { 'aria-label': `Select ${mirror.name}` } }}
+          />
+        </TableCell>
+      )}
       <TableCell sx={{ minWidth: 200 }}>
         <Typography fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>
           {mirror.name}
@@ -315,15 +474,76 @@ function MirrorRow({
       </TableCell>
       <TableCell>{scheduleLabel(mirror)}</TableCell>
       <TableCell>{!managed ? '—' : mirror.spec?.suspend ? 'Yes' : 'No'}</TableCell>
-      {onEdit && (
+      {actions && (
         <TableCell>
-          {managed && phase !== 'Deleting' && (
-            <Button size="small" aria-label={`Edit ${mirror.name}`} onClick={() => onEdit(mirror)}>
-              Edit
-            </Button>
-          )}
+          {managed && phase !== 'Deleting' && <RowActions mirror={mirror} actions={actions} />}
         </TableCell>
       )}
     </TableRow>
+  );
+}
+
+function RowActions({ mirror, actions }: { mirror: Mirror; actions: TableActions }) {
+  const { name } = mirror;
+  const workflow = cancellableRun(mirror);
+  const suspended = mirror.spec?.suspend === true;
+  const busy = actions.busy.includes(name);
+  return (
+    <Stack direction="row">
+      {workflow ? (
+        <RowButton
+          label={`Cancel the sync of ${name}`}
+          icon={<StopIcon fontSize="small" />}
+          disabled={busy || actions.stopping.includes(workflow)}
+          onClick={() => actions.onCancel(name, workflow)}
+        />
+      ) : canSync(mirror) ? (
+        <RowButton
+          label={`Sync ${name}`}
+          icon={<SyncIcon fontSize="small" />}
+          disabled={busy}
+          onClick={() => actions.onSync(name)}
+        />
+      ) : null}
+      <RowButton
+        label={`${suspended ? 'Resume' : 'Suspend'} ${name}`}
+        icon={suspended ? <PlayArrowIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+        disabled={busy}
+        onClick={() => actions.onSuspend(name, !suspended)}
+      />
+      <RowButton
+        label={`Edit ${name}`}
+        icon={<EditIcon fontSize="small" />}
+        disabled={false}
+        onClick={() => actions.onEdit(mirror)}
+      />
+    </Stack>
+  );
+}
+
+function RowButton({
+  label,
+  icon,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  icon: ReactNode;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip title={label}>
+      <IconButton
+        size="small"
+        aria-label={label}
+        // Not `disabled`: that would take the keyboard focus and the tooltip away.
+        aria-disabled={disabled}
+        onClick={disabled ? undefined : onClick}
+        sx={{ '&[aria-disabled="true"]': { opacity: 0.4, cursor: 'default' } }}
+      >
+        {icon}
+      </IconButton>
+    </Tooltip>
   );
 }

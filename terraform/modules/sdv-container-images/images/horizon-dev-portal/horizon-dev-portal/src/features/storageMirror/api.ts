@@ -101,6 +101,53 @@ export interface MirrorPatch {
   lfs?: string;
   schedule?: string;
   syncTimeout?: string;
+  suspend?: boolean;
+}
+
+/** Options of one sync. What is left out comes from the mirror or the module. */
+export interface SyncOptions {
+  syncTimeout?: string;
+  gc?: string;
+}
+
+/** Outcome of a sync request for one mirror. */
+export interface SyncResult {
+  mirror: string;
+  /** Missing when the mirror could not be synced; `detail` then has the cause. */
+  requestId?: string;
+  /** Only when a run is active already, which the request has joined. */
+  runId?: string;
+  /** Also says which run was joined and which options it was not given. */
+  detail?: string;
+}
+
+/** Answer to a sync of several mirrors. */
+export interface BatchAnswer {
+  /** Missing when no mirror could record the batch. */
+  batchId?: string;
+  results: SyncResult[];
+}
+
+export interface BatchView {
+  batchId: string;
+  aggregate: {
+    /** running, succeeded or failed. */
+    state: string;
+    total: number;
+    running: number;
+    succeeded: number;
+    failed: number;
+    /** The part of `failed` that has no entry in `mirrors`. */
+    missing: number;
+  };
+  mirrors: {
+    name: string;
+    /** Pending, Running, Succeeded, Failed, Error, Refused or NotRun. */
+    phase: string;
+    /** succeeded or failed; missing while it is open. */
+    result?: string;
+    message?: string;
+  }[];
 }
 
 export interface MirrorList {
@@ -258,6 +305,43 @@ export async function createMirror(
 export async function updateMirror(name: string, patch: MirrorPatch): Promise<void> {
   const body = await sendJson('PATCH', `/mirrors/${encodeURIComponent(name)}`, patch);
   if (!isObject(body) || typeof body.name !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+}
+
+/** POST /v1/storage-mirror/mirrors/{name}/sync: requests a sync, or joins the one that is requested or active. */
+export async function syncMirror(name: string, options: SyncOptions): Promise<SyncResult> {
+  const body = await sendJson('POST', `/mirrors/${encodeURIComponent(name)}/sync`, options);
+  if (!isObject(body) || typeof body.mirror !== 'string') {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  return body as unknown as SyncResult;
+}
+
+/** POST /v1/storage-mirror/syncs: syncs the named mirrors, or all that are not suspended. `kinds` is only for `all`. */
+export async function syncMirrors(
+  selection: ({ mirrors: string[] } | { all: true; kinds?: string[] }) & SyncOptions
+): Promise<BatchAnswer> {
+  const body = await sendJson('POST', '/syncs', selection);
+  if (!isObject(body) || !Array.isArray(body.results)) {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  return body as unknown as BatchAnswer;
+}
+
+/** GET /v1/storage-mirror/syncs/{batchId}; 404 when it is unknown or expired. */
+export async function getBatch(batchId: string, signal?: AbortSignal): Promise<BatchView> {
+  const body = await mirrorRequest(`/syncs/${encodeURIComponent(batchId)}`, { signal });
+  if (!isObject(body) || !isObject(body.aggregate) || !Array.isArray(body.mirrors)) {
+    throw new Error(UNEXPECTED_ANSWER);
+  }
+  return body as unknown as BatchView;
+}
+
+/** POST /v1/storage-mirror/mirrors/{name}/sync/cancel: stops the active run, which then needs some time to end. */
+export async function cancelMirrorSync(name: string): Promise<void> {
+  const body = await sendJson('POST', `/mirrors/${encodeURIComponent(name)}/sync/cancel`, {});
+  if (!isObject(body) || typeof body.mirror !== 'string') {
     throw new Error(UNEXPECTED_ANSWER);
   }
 }
