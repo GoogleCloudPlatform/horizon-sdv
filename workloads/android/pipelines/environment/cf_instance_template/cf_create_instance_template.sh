@@ -971,6 +971,8 @@ $(if [ -n "${nic_type}" ]; then echo "      nicType: \"${nic_type}\""; fi)
   metadata:
     - key: enable-oslogin
       value: "false"
+    - key: block-project-ssh-keys
+      value: "true"
     - key: jenkins-user
       value: "${DEFAULT_USER}"
     - key: jenkins-authorized-key
