@@ -1,0 +1,132 @@
+# Copyright (c) 2026 The Qt Company Ltd., All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Workstation VM service account and its IAM bindings.
+# All IAMPolicyMembers are opt-in, because Horizon's cluster-mode Config Connector service account
+# (gke-config-connector-sa, roles/editor) holds no *.setIamPolicy permission; an unconditional binding would fail
+# with 403 and block the later sync waves (WorkstationCluster, WorkstationConfig). When disabled, an administrator
+# pre-provisions the bindings (see README "Prerequisites"):
+# - squish.kcc.resourceIamBindings.enabled: VM bindings scoped to the license secret and the image repository
+#   (needs secretmanager.secrets.setIamPolicy / artifactregistry.repositories.setIamPolicy on those resources).
+# - squish.kcc.projectIamBindings.enabled: roles/logging.logWriter for the VM and the squish.creators self-service
+#   roles (needs resourcemanager.projects.setIamPolicy).
+# The service account and the VM bindings follow squish.deletionPolicy so that abandoned WorkstationConfigs and
+# user workstations keep working. Creator bindings never carry it: removing a creator must revoke access.
+# IAMPolicyMember spec is immutable: names include a hash of member and role so that changing
+# squish.creators creates new bindings and Argo CD prunes the old ones.
+apiVersion: iam.cnrm.cloud.google.com/v1beta1
+kind: IAMServiceAccount
+metadata:
+  name: {{ .Values.squish.serviceAccountId }}
+  namespace: {{ .Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    cnrm.cloud.google.com/project-id: "{{ .Values.gcpProjectId }}"
+    cnrm.cloud.google.com/deletion-policy: {{ .Values.squish.deletionPolicy | quote }}
+  labels:
+    {{- include "squish-workstation-app.labels" . | nindent 4 }}
+spec:
+  displayName: "Squish Cloud Workstation VM"
+  description: "Runs Squish Cloud Workstation VMs (Horizon SDV module {{ .Values.parentModuleName }})"
+{{- if ((.Values.squish.kcc | default dict).resourceIamBindings | default dict).enabled }}
+---
+# License key read at workstation start (squish-license.service, /usr/local/sbin/fetch-squish-license.sh).
+apiVersion: iam.cnrm.cloud.google.com/v1beta1
+kind: IAMPolicyMember
+metadata:
+  name: {{ .Values.parentModuleName }}-vm-license-secret-accessor
+  namespace: {{ .Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    cnrm.cloud.google.com/project-id: "{{ .Values.gcpProjectId }}"
+    cnrm.cloud.google.com/deletion-policy: {{ .Values.squish.deletionPolicy | quote }}
+  labels:
+    {{- include "squish-workstation-app.labels" . | nindent 4 }}
+spec:
+  memberFrom:
+    serviceAccountRef:
+      name: {{ .Values.squish.serviceAccountId }}
+  role: roles/secretmanager.secretAccessor
+  resourceRef:
+    apiVersion: secretmanager.cnrm.cloud.google.com/v1beta1
+    kind: SecretManagerSecret
+    external: projects/{{ .Values.gcpProjectId }}/secrets/{{ .Values.squish.licenseSecretName }}
+---
+# Pull the Squish image from Artifact Registry when a workstation starts.
+apiVersion: iam.cnrm.cloud.google.com/v1beta1
+kind: IAMPolicyMember
+metadata:
+  name: {{ .Values.parentModuleName }}-vm-artifactregistry-reader
+  namespace: {{ .Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    cnrm.cloud.google.com/project-id: "{{ .Values.gcpProjectId }}"
+    cnrm.cloud.google.com/deletion-policy: {{ .Values.squish.deletionPolicy | quote }}
+  labels:
+    {{- include "squish-workstation-app.labels" . | nindent 4 }}
+spec:
+  memberFrom:
+    serviceAccountRef:
+      name: {{ .Values.squish.serviceAccountId }}
+  role: roles/artifactregistry.reader
+  resourceRef:
+    apiVersion: artifactregistry.cnrm.cloud.google.com/v1beta1
+    kind: ArtifactRegistryRepository
+    name: {{ .Values.squish.artifactRepository }}
+{{- end }}
+{{- if ((.Values.squish.kcc | default dict).projectIamBindings | default dict).enabled }}
+---
+# Cloud Logging from the workstation VM (Horizon GNOME base: /google/scripts/cloud_logging_setup.sh).
+apiVersion: iam.cnrm.cloud.google.com/v1beta1
+kind: IAMPolicyMember
+metadata:
+  name: {{ .Values.parentModuleName }}-vm-log-writer
+  namespace: {{ .Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    cnrm.cloud.google.com/project-id: "{{ .Values.gcpProjectId }}"
+    cnrm.cloud.google.com/deletion-policy: {{ .Values.squish.deletionPolicy | quote }}
+  labels:
+    {{- include "squish-workstation-app.labels" . | nindent 4 }}
+spec:
+  memberFrom:
+    serviceAccountRef:
+      name: {{ .Values.squish.serviceAccountId }}
+  role: roles/logging.logWriter
+  resourceRef:
+    kind: Project
+    external: projects/{{ .Values.gcpProjectId }}
+{{- range $member := .Values.squish.creators }}
+{{- range $role := list "roles/workstations.workstationCreator" "roles/workstations.operationViewer" }}
+---
+# Self-service: {{ $member }} may create (and then use) their own workstations.
+apiVersion: iam.cnrm.cloud.google.com/v1beta1
+kind: IAMPolicyMember
+metadata:
+  name: {{ $.Values.parentModuleName }}-creator-{{ printf "%s|%s" $member $role | sha256sum | trunc 12 }}
+  namespace: {{ $.Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    cnrm.cloud.google.com/project-id: "{{ $.Values.gcpProjectId }}"
+  labels:
+    {{- include "squish-workstation-app.labels" $ | nindent 4 }}
+spec:
+  member: {{ $member | quote }}
+  role: {{ $role }}
+  resourceRef:
+    kind: Project
+    external: projects/{{ $.Values.gcpProjectId }}
+{{- end }}
+{{- end }}
+{{- end }}
