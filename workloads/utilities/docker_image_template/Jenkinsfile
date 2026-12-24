@@ -71,7 +71,8 @@ pipeline {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 // The release host and archive name are fixed. DOCKER_CREDENTIALS_VERSION
                 // supplies only the numeric version. checksums.txt must contain exactly one
-                // linux/amd64 line, and that line must be a SHA-256 fingerprint.
+                // linux/amd64 line, that line must be a SHA-256 fingerprint, and the
+                // downloaded archive hash must match it.
                 sh '''
                   set -eu
                   case "${DOCKER_CREDENTIALS_VERSION}" in
@@ -122,6 +123,11 @@ pipeline {
                   if [ "${#expected}" -ne 64 ]; then
                     rm -f "${archive}" "${checksums}"
                     echo "checksums.txt line for ${archive_name} is not a SHA-256 fingerprint"
+                    exit 1
+                  fi
+                  if ! printf '%s  %s\n' "${expected}" "${archive}" | sha256sum -c -; then
+                    rm -f "${archive}" "${checksums}"
+                    echo "archive hash does not match the SHA-256 fingerprint in checksums.txt"
                     exit 1
                   fi
                   rm -f "${checksums}"
