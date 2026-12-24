@@ -87,20 +87,140 @@ pipeline {
             container(name: 'buildkit') {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 sh '''
-                  cd "${WORKSPACE}/workloads/common/docker_infra_image_template/";
+                  set -eu
+                  linux_ok() {
+                    case "$1" in
+                      ""|*[!A-Za-z0-9._:/-]*) return 1 ;;
+                    esac
+                    rest=$1
+                    colons=0
+                    while [ "${rest#*:}" != "$rest" ]; do
+                      colons=$((colons + 1))
+                      rest=${rest#*:}
+                    done
+                    image_name=${1%%:*}
+                    image_tag=${1#*:}
+                    if [ "$colons" -ne 1 ]; then
+                      return 1
+                    fi
+                    case "$image_name" in
+                      ""|.*|/*|*/|*[!A-Za-z0-9._/-]*|[!A-Za-z0-9]*) return 1 ;;
+                    esac
+                    case "$image_tag" in
+                      ""|.*|-*|*[!A-Za-z0-9._-]*) return 1 ;;
+                    esac
+                    return 0
+                  }
+                  apt_ok() {
+                    ver=$1
+                    case "$ver" in
+                      latest) return 0 ;;
+                      *-*-*) return 1 ;;
+                      *-*)
+                        rev=${ver#*-}
+                        ver=${ver%%-*}
+                        case "$rev" in
+                          ""|*[!0-9]*) return 1 ;;
+                        esac
+                        ;;
+                    esac
+                    case "$ver" in
+                      ""|*[!0-9.]*|.*|*.|*..*) return 1 ;;
+                      *) return 0 ;;
+                    esac
+                  }
+                  kubectl_ok() {
+                    ver=$1
+                    case "$ver" in
+                      latest) return 0 ;;
+                      *:*:*) return 1 ;;
+                      *:*)
+                        epoch=${ver%%:*}
+                        ver=${ver#*:}
+                        case "$epoch" in
+                          ""|*[!0-9]*) return 1 ;;
+                        esac
+                        ;;
+                    esac
+                    apt_ok "$ver"
+                  }
+                  node_ok() {
+                    ver=$1
+                    case "$ver" in
+                      latest|lts|stable) return 0 ;;
+                      v*) ver=${ver#v} ;;
+                    esac
+                    case "$ver" in
+                      latest|lts|stable) return 0 ;;
+                      ""|*[!0-9.]*|.*|*.|*..*) return 1 ;;
+                      *) return 0 ;;
+                    esac
+                  }
+                  semver_ok() {
+                    case "$1" in
+                      latest)
+                        case "$2" in
+                          latest) return 0 ;;
+                          *) return 1 ;;
+                        esac
+                        ;;
+                      ""|*[!0-9A-Za-z.-]*|.*|*.|-*|*-|*..*|[!0-9]*) return 1 ;;
+                      *) return 0 ;;
+                    esac
+                  }
+                  tag_ok() {
+                    case "$1" in
+                      ""|*[!A-Za-z0-9_.-]*|[!A-Za-z0-9_]*) return 1 ;;
+                    esac
+                    if [ "${#1}" -gt 128 ]; then
+                      return 1
+                    fi
+                    return 0
+                  }
+                  if ! linux_ok "${LINUX_DISTRIBUTION}"; then
+                    echo "refusing LINUX_DISTRIBUTION: use an image reference such as debian:12"
+                    exit 1
+                  fi
+                  check() {
+                    kind=$1
+                    value=$2
+                    name=$3
+                    hint=$4
+                    valid=no
+                    case "$kind" in
+                      node) node_ok "$value" && valid=yes ;;
+                      apt) apt_ok "$value" && valid=yes ;;
+                      kubectl) kubectl_ok "$value" && valid=yes ;;
+                      semver) semver_ok "$value" latest && valid=yes ;;
+                      package) semver_ok "$value" no && valid=yes ;;
+                      tag) tag_ok "$value" && valid=yes ;;
+                    esac
+                    if [ "$valid" != yes ]; then
+                      echo "refusing ${name}: use ${hint}"
+                      exit 1
+                    fi
+                  }
+                  check node "$NODEJS_VERSION" NODEJS_VERSION "a version such as 25.2.1, or latest, lts, or stable"
+                  check apt "$GCLOUD_CLI_VERSION" GCLOUD_CLI_VERSION "a version such as 591.0.0-0, or latest"
+                  check kubectl "$KUBECTL_VERSION" KUBECTL_VERSION "a version such as 1:591.0.0-0, or latest"
+                  check semver "$GEMINI_CLI_VERSION" GEMINI_CLI_VERSION "a version such as 0.1.0, or latest"
+                  check package "$ANTIGRAVITY_SDK_VERSION" ANTIGRAVITY_SDK_VERSION "a version such as 0.1.16"
+                  check tag "$BUILDKIT_RELEASE_TAG" BUILDKIT_RELEASE_TAG "a tag such as v0.24.0"
+                  check tag "$IMAGE_TAG" IMAGE_TAG "a tag such as latest"
+                  cd "${WORKSPACE}/workloads/common/docker_infra_image_template/"
                   buildctl build \
                    --frontend=dockerfile.v0 \
                    --local=dockerfile=. \
                    --local context=. \
-                   --opt build-arg:GCLOUD_CLI_VERSION="${GCLOUD_CLI_VERSION}" \
-                   --opt build-arg:KUBECTL_VERSION="${KUBECTL_VERSION}" \
-                   --opt build-arg:LINUX_DISTRIBUTION=${LINUX_DISTRIBUTION} \
-                   --opt build-arg:ENABLE_GEMINI_AI_ASSISTANT="${ENABLE_GEMINI_AI_ASSISTANT}" \
-                   --opt build-arg:GEMINI_CLI_VERSION="${GEMINI_CLI_VERSION}" \
-                   --opt build-arg:ANTIGRAVITY_SDK_VERSION="${ANTIGRAVITY_SDK_VERSION}" \
-                   --opt build-arg:NODEJS_VERSION=${NODEJS_VERSION} \
-                   --registry-auth-tlscontext host=${REGISTRY},insecure=true \
-                   --output=type=image,name=${DESTINATION}:${IMAGE_TAG},push=${PUSH}
+                   --opt "build-arg:GCLOUD_CLI_VERSION=${GCLOUD_CLI_VERSION}" \
+                   --opt "build-arg:KUBECTL_VERSION=${KUBECTL_VERSION}" \
+                   --opt "build-arg:LINUX_DISTRIBUTION=${LINUX_DISTRIBUTION}" \
+                   --opt "build-arg:ENABLE_GEMINI_AI_ASSISTANT=${ENABLE_GEMINI_AI_ASSISTANT}" \
+                   --opt "build-arg:GEMINI_CLI_VERSION=${GEMINI_CLI_VERSION}" \
+                   --opt "build-arg:ANTIGRAVITY_SDK_VERSION=${ANTIGRAVITY_SDK_VERSION}" \
+                   --opt "build-arg:NODEJS_VERSION=${NODEJS_VERSION}" \
+                   --registry-auth-tlscontext "host=${REGISTRY},insecure=true" \
+                   --output="type=image,name=${DESTINATION}:${IMAGE_TAG},push=${PUSH}"
                 '''
               }
             }

@@ -42,9 +42,11 @@ This depends only on [`buildkit`](https://hub.docker.com/r/moby/buildkit) which 
 This is the tag that will be applied when the container image is pushed to the registry. For the current release we
 simply use `latest` because all pipelines that depend on this container image are using `latest`.
 
+The tag may contain letters, digits, `.`, `_`, and `-`. A space or shell character is refused before the build starts.
+
 ### `LINUX_DISTRIBUTION`
 
-Define the Linux Distribution to create the Docker image from. Values must be supported by the Dockerfile `FROM` instruction.
+Define the Linux Distribution to create the Docker image from. Values must be supported by the Dockerfile `FROM` instruction, for example `debian:12`, `ubuntu:22.04`, or `ubuntu:jammy-20251203`. The value must be one image name, a colon, and a tag. A space or shell character is refused before the build starts.
 
 ### `NO_PUSH`
 
@@ -52,7 +54,7 @@ Build the container image but don't push to the registry.
 
 ### `BUILDKIT_RELEASE_TAG`
 
-The version of Buildkit to use to build the container image.
+The version of Buildkit to use to build the container image, for example `v0.24.0`. Letters, digits, `.`, `_`, and `-` only.
 
 ### `DOCKER_CREDENTIALS_URL`
 
@@ -60,18 +62,18 @@ URL of Google docker credentials helper, required to allow access to the project
 
 ### `GCLOUD_CLI_VERSION`
 
-Version of [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/release-notes) to install.
-Define `latest` if wishing to use the latest available version.
+Version of [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/release-notes) to install, for example `591.0.0-0`.
+Define `latest` if wishing to use the latest available version. A space or shell character is refused before the build starts.
 
 ### `KUBECTL_VERSION`
 
-Version of `kubectl` to install. The version is typically `1:${GCLOUD_CLI_VERSION}`.
-Define `latest` if wishing to use the latest available version.
+Version of `kubectl` to install, for example `1:591.0.0-0`. The version is typically `1:${GCLOUD_CLI_VERSION}`.
+Define `latest` if wishing to use the latest available version. A space or shell character is refused before the build starts.
 
 ### `ANTIGRAVITY_SDK_VERSION`
 
-The version of antigravity SDK to be installed.
-Run `pip index versions google-antigravity` for a full list of valid versions.
+The version of antigravity SDK to be installed, for example `0.1.16`.
+Run `pip index versions google-antigravity` for a full list of valid versions. A space or shell character is refused before the build starts.
 
 ## SYSTEM VARIABLES <a name="system-variables"></a>
 
