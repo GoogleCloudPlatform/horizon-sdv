@@ -54,9 +54,13 @@ Build the container image but don't push to the registry.
 
 The version of Buildkit to use to build the container image.
 
-### `DOCKER_CREDENTIALS_URL`
+### `DOCKER_CREDENTIALS_VERSION`
 
-URL of Google docker credentials helper, required to allow access to the project artifact registry.
+Numeric `docker-credential-gcr` release, for example `2.1.29`. The default is `2.1.29`.
+
+The package is downloaded from `https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/vVERSION/docker-credential-gcr_linux_amd64-VERSION.tar.gz`. For the default version this is `https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v2.1.29/docker-credential-gcr_linux_amd64-2.1.29.tar.gz`.
+
+The pipeline builds the official GitHub release URL from this version. A value that is not a three-part numeric version, such as `2.1.29`, is refused before download. `checksums.txt` from that release must contain exactly one linux/amd64 line, and that line must be a 64-character SHA-256 fingerprint. The downloaded archive hash must match that fingerprint. The archive must contain `docker-credential-gcr`.
 
 ### `GCLOUD_CLI_VERSION`
 
