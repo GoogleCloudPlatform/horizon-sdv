@@ -94,6 +94,7 @@ pipeline {
                   archive_name="docker-credential-gcr_linux_amd64-${DOCKER_CREDENTIALS_VERSION}.tar.gz"
                   archive="/tmp/${archive_name}"
                   checksums="/tmp/docker-credential-gcr-checksums.txt"
+                  echo "downloading ${release_base}/${archive_name}"
                   wget -nv -O "${archive}" "${release_base}/${archive_name}"
                   wget -nv -O "${checksums}" "${release_base}/checksums.txt"
                   expected=""
