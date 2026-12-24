@@ -67,11 +67,13 @@ resource "terraform_data" "to_openssh" {
     # 3. Use -P "" to ensure it never waits on input (hang)
     # 4. Append the POSIX newline manually because ssh-keygen might strip it
     # 5. Ensure errors are caught.
+    # Path comes from the environment so var.dir / var.name never enter the script text.
+    environment = { PRIVATE_PATH = local.private_path }
     command     = <<EOT
       set -euo pipefail
-      if ! grep -q "BEGIN OPENSSH PRIVATE KEY" "${local.private_path}"; then
-        ssh-keygen -p -P "" -f "${local.private_path}" -N "" -o
-        printf "\n" >> "${local.private_path}"
+      if ! grep -q "BEGIN OPENSSH PRIVATE KEY" "$PRIVATE_PATH"; then
+        ssh-keygen -p -P "" -f "$PRIVATE_PATH" -N "" -o
+        printf "\n" >> "$PRIVATE_PATH"
       fi
     EOT
     interpreter = ["bash", "-c"]

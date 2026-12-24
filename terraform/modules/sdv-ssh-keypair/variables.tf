@@ -15,6 +15,11 @@
 variable "name" {
   description = "Base file name for the key pair (no extension)"
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*$", var.name))
+    error_message = "name must contain only letters, digits, dots, underscores, and hyphens, and must not include shell metacharacters."
+  }
 }
 
 variable "dir" {
