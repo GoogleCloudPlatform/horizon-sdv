@@ -20,6 +20,11 @@ variable "name" {
 variable "dir" {
   description = "Directory where keys will be stored"
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_./-]+$", var.dir)) && !strcontains(var.dir, "..")
+    error_message = "dir must be a path using only letters, digits, underscore, dot, slash, and hyphen, with no parent-directory segments or shell metacharacters."
+  }
 }
 
 variable "algorithm" {

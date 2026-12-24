@@ -24,7 +24,9 @@ resource "null_resource" "mkdir" {
   triggers = { dir = var.dir }
 
   provisioner "local-exec" {
-    command     = "mkdir -p ${var.dir}"
+    # Pass the path via the environment so it is never interpolated into the shell script.
+    environment = { DIR = var.dir }
+    command     = "mkdir -p -- \"$DIR\""
     interpreter = ["bash", "-c"]
   }
 }
