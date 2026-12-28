@@ -556,11 +556,11 @@ sync_mirror() {
   local monitor_mode_was_on=0
   local state
 
-  # Ensure parallel sync jobs are a plain integer, at least 1, and not more than nproc.
-  # Reject non-digits before any (( )) so a crafted value cannot be evaluated as code.
+  # Decimal integer with no leading zeros, at least 1, and not more than nproc.
+  # Reject any other form before (( )) so it cannot be evaluated as code or octal.
   local jobs=$repo_sync_jobs
-  if [[ ! "$jobs" =~ ^[0-9]+$ ]]; then
-    log_error "repo_sync_jobs must be a positive integer (digits only). Got: '${jobs}'."
+  if [[ ! "$jobs" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    log_error "repo_sync_jobs must be a decimal integer with no leading zeros. Got: '${jobs}'."
   fi
   local max_jobs
   max_jobs=$(nproc)
@@ -659,10 +659,10 @@ sync_mirror_with_retries() {
   local repo_sync_timeout=${9:-"20h"}
   check_missing_func_args mirror_path manifest_url manifest_ref manifest_file repo_sync_jobs operation_type metadata_file_path metadata_root_key repo_sync_timeout
 
-  # Reject non-digits before metadata updates or retries. sync_mirror also checks, but it
-  # runs in a pipeline, so its exit does not stop this retry loop.
-  if [[ ! "$repo_sync_jobs" =~ ^[0-9]+$ ]]; then
-    log_error "repo_sync_jobs must be a positive integer (digits only). Got: '${repo_sync_jobs}'."
+  # Reject anything other than a decimal integer before metadata updates or retries.
+  # sync_mirror also checks, but it runs in a pipeline, so its exit does not stop this loop.
+  if [[ ! "$repo_sync_jobs" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    log_error "repo_sync_jobs must be a decimal integer with no leading zeros. Got: '${repo_sync_jobs}'."
   fi
 
   local mirror_dir_name
