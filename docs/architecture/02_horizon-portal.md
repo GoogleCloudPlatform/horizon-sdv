@@ -57,6 +57,7 @@ Each module is a separate Argo CD Application (app-of-apps). Module Manager crea
 - abfs-client-ubuntu
 - cloud-workstations (experimental, main environment only; requires workloads-common)
 - openbsw (main environment only; requires workloads-common)
+- vm-manager (experimental)
 
 ### Sign in
 
