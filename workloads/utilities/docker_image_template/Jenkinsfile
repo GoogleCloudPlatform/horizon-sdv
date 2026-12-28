@@ -56,6 +56,28 @@ pipeline {
   }
 
   stages {
+    stage ('Validate BuildKit tag') {
+      agent any
+      steps {
+        sh '''
+          set -eu
+          tag_ok() {
+            case "$1" in
+              ""|*[!A-Za-z0-9_.-]*|[!A-Za-z0-9_]*) return 1 ;;
+            esac
+            if [ "${#1}" -gt 128 ]; then
+              return 1
+            fi
+            return 0
+          }
+          if ! tag_ok "${BUILDKIT_RELEASE_TAG}"; then
+            echo "refusing BUILDKIT_RELEASE_TAG: use a tag such as v0.24.0"
+            exit 1
+          fi
+        '''
+      }
+    }
+
     stage ('Start instance'){
       agent { kubernetes {
         yamlMergeStrategy merge()
