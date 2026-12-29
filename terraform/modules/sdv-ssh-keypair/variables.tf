@@ -15,11 +15,21 @@
 variable "name" {
   description = "Base file name for the key pair (no extension)"
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*$", var.name))
+    error_message = "name must contain only letters, digits, dots, underscores, and hyphens, and must not include shell metacharacters."
+  }
 }
 
 variable "dir" {
   description = "Directory where keys will be stored"
   type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_./-]+$", var.dir)) && !strcontains(var.dir, "..")
+    error_message = "dir must be a path using only letters, digits, underscore, dot, slash, and hyphen, with no parent-directory segments or shell metacharacters."
+  }
 }
 
 variable "algorithm" {
