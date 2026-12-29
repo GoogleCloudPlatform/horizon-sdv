@@ -14,6 +14,8 @@
 
 # Baseline security perimeter for the <prefix>vm-manager namespace: nothing in or out except DNS.
 # Applied at Sync Wave 0 alongside the namespace resource.
+# Main environment only (gated by isSubEnvironment == false).
+{{- if not (default false .Values.config.isSubEnvironment) }}
 {{- if .Values.config.enableNetworkPolicies }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -59,4 +61,5 @@ spec:
       port: 53
     - protocol: TCP
       port: 53
+{{- end }}
 {{- end }}

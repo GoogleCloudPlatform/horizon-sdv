@@ -36,6 +36,8 @@ This version registers the module and prepares its namespace. It does not create
 
 None. The module has no dependencies on other modules and needs no extra Google Cloud permissions.
 
+The module runs on the main environment only. On a sub-environment (`config.isSubEnvironment` is `true`) the chart renders no resources, so enabling the module there deploys nothing and the overview page is not available.
+
 ## Catalog
 
 | Setting | Value |
@@ -69,7 +71,7 @@ Module Manager sets these values when the module is enabled. Do not set them in 
 | `moduleName` | `vm-manager`, from the catalog |
 | `overviewNamespace` | `overviewServiceNamespace` from the catalog |
 | `repo.url`, `repo.revision` | Git source of the module |
-| `config` | Platform configuration. The chart reads `namespacePrefix`, `enableNetworkPolicies`, `nginx.image` and `nginx.tag` |
+| `config` | Platform configuration. The chart reads `namespacePrefix`, `isSubEnvironment`, `enableNetworkPolicies`, `nginx.image` and `nginx.tag` |
 
 ## Enable and disable
 
@@ -84,6 +86,14 @@ kubectl get deployment,service -n vm-manager-overview
 Disabling the module deletes `mod-vm-manager`, and Argo CD then deletes both namespaces and everything in them.
 
 ## Check the chart locally
+
+```bash
+python3 gitops/modules/vm-manager-module/tests/smoke_test.py
+```
+
+The smoke test needs `helm` and PyYAML, but no cluster. It lints the chart, checks the resources rendered for the main environment, checks that a sub-environment renders none, and compares the overview Service with the catalog entry. It is not part of CI.
+
+To see the rendered manifests:
 
 ```bash
 helm lint gitops/modules/vm-manager-module \

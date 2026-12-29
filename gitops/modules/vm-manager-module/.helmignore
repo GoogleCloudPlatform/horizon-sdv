@@ -14,3 +14,5 @@
 
 # Container image sources of this module. Terraform builds them; they are not part of the chart.
 /images/
+# Smoke test, run from a repository checkout.
+/tests/

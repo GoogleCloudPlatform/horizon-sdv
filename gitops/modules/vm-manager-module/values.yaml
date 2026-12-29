@@ -32,6 +32,6 @@ overviewNamespace: vm-manager-overview
 
 softFeaturesEnabled: {}
 
-# From MODULE_CONFIG: namespacePrefix, enableNetworkPolicies, nginx, etc. Module Manager replaces
-# this whole map; it does not merge.
+# From MODULE_CONFIG: namespacePrefix, isSubEnvironment, enableNetworkPolicies, nginx, etc.
+# Module Manager replaces this whole map; it does not merge.
 config: {}
