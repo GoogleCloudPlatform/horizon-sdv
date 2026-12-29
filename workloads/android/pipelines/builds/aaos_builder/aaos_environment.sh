@@ -111,6 +111,16 @@ UPLOADER_MANIFEST_SERVER=${UPLOADER_MANIFEST_SERVER:-android.googlesource.com}
 # Google Repo Sync parallel jobs value
 REPO_SYNC_JOBS=${REPO_SYNC_JOBS:-3}
 MAX_REPO_SYNC_JOBS=${MAX_REPO_SYNC_JOBS:-14}
+# Decimal integer with no leading zeros. $(( )) treats a leading zero as octal
+# and evaluates any other value as an expression.
+if [[ ! "${REPO_SYNC_JOBS}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo -e "\033[1;31mError: REPO_SYNC_JOBS must be a decimal integer with no leading zeros. Got: '${REPO_SYNC_JOBS}'\033[0m"
+    exit 1
+fi
+if [[ ! "${MAX_REPO_SYNC_JOBS}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo -e "\033[1;31mError: MAX_REPO_SYNC_JOBS must be a decimal integer with no leading zeros. Got: '${MAX_REPO_SYNC_JOBS}'\033[0m"
+    exit 1
+fi
 # Set up the parallel sync job argument based on value.
 # Min 1, Max 14.
 REPO_SYNC_JOBS_ARG="-j$(( REPO_SYNC_JOBS < 1 ? 1 : REPO_SYNC_JOBS > MAX_REPO_SYNC_JOBS ? MAX_REPO_SYNC_JOBS : REPO_SYNC_JOBS ))"
