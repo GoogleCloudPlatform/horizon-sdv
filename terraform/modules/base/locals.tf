@@ -63,6 +63,11 @@ locals {
       build_version  = "0.3.9"
       deploy_version = "0.3.9"
     }
+    "vm-manager-module-app" = {
+      directory      = "vm-manager-module"
+      build_version  = local.versions.images["vm-manager-module-app"]
+      deploy_version = local.versions.images["vm-manager-module-app"]
+    }
     "gerrit-mcp-server-app" = {
       directory      = "gerrit-mcp-server"
       build_version  = local.versions.images["gerrit-mcp-server-app"]

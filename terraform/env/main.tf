@@ -608,6 +608,87 @@ module "base" {
         sa_roles          = toset([])
         conditional_roles = []
       }
+    },
+    # VM Manager module, main environment only. The custom roles horizonVmManager*, the actAs grants and the
+    # Artifact Registry access are in terraform/modules/base. None of these accounts has a basic role or
+    # project-wide roles/iam.serviceAccountUser.
+    {
+      sa17 = {
+        account_id   = "gke-vm-manager-module-sa"
+        display_name = "VM Manager Module Controller"
+        description  = "vm-manager/vm-manager-controller: read VMs and images and delete orphans via Workload Identity"
+
+        gke_sas = [
+          {
+            gke_ns = "vm-manager"
+            gke_sa = "vm-manager-controller"
+          }
+        ]
+        roles = toset([])
+      }
+      sa18 = {
+        account_id   = "gke-vm-manager-build-sa"
+        display_name = "VM Manager Module Image Builder"
+        description  = "vm-manager/vm-manager-builder: build Compute Engine images with Packer via Workload Identity"
+
+        gke_sas = [
+          {
+            gke_ns = "vm-manager"
+            gke_sa = "vm-manager-builder"
+          }
+        ]
+        roles = toset([
+          "roles/iap.tunnelResourceAccessor"
+        ])
+        # osAdminLogin: Ansible needs root on the builder VM. Conditioned on hz-bld-* instances so
+        # compute.instances.osAdminLogin / get stay scoped to builder VMs while compute.projects.get passes.
+        conditional_roles = [
+          {
+            role        = "roles/compute.osAdminLogin"
+            title       = "horizon_vm_manager_builder_vms"
+            description = "OS Admin Login only on builder VMs whose name starts with hz-bld-"
+            expression  = "resource.type != 'compute.googleapis.com/Instance' || resource.name.extract('/instances/{name}').startsWith('hz-bld-')"
+          }
+        ]
+      }
+      sa19 = {
+        account_id   = "gke-vm-manager-exec-sa"
+        display_name = "VM Manager Module Command Runner"
+        description  = "vm-manager/vm-manager-exec: run commands on managed VMs over IAP SSH via Workload Identity"
+
+        gke_sas = [
+          {
+            gke_ns = "vm-manager"
+            gke_sa = "vm-manager-exec"
+          }
+        ]
+        roles = toset([
+          "roles/iap.tunnelResourceAccessor"
+        ])
+        # osLogin, not osAdminLogin: commands from workflows run without sudo. Conditioned on hz-vm-*
+        # instances so both compute.instances.osLogin and compute.instances.get stay scoped to managed VMs
+        # while compute.projects.get passes.
+        conditional_roles = [
+          {
+            role        = "roles/compute.osLogin"
+            title       = "horizon_vm_manager_vms"
+            description = "OS Login and instance get only on VMs whose name starts with hz-vm-"
+            expression  = "resource.type != 'compute.googleapis.com/Instance' || resource.name.extract('/instances/{name}').startsWith('hz-vm-')"
+          }
+        ]
+      }
+      sa20 = {
+        account_id   = "gke-vm-manager-vm-sa"
+        display_name = "VM Manager Module VM"
+        description  = "Service account attached to the VMs and image builder VMs of the VM Manager module"
+
+        # This identity is attached to VMs. No Kubernetes workload impersonates it.
+        gke_sas = []
+        roles = toset([
+          "roles/logging.logWriter",
+          "roles/monitoring.metricWriter"
+        ])
+      }
     }
   )
 
