@@ -93,7 +93,7 @@ RUN if [ "$ENABLE_GEMINI_AI_ASSISTANT" = "true" ]; then \
       sudo npm install -g n && \
       sudo n "${NODEJS_VERSION}" && \
       sudo ln -sf /usr/local/bin/node /usr/local/bin/nodejs || true && \
-      sudo npm install -g @google/gemini-cli@${GEMINI_CLI_VERSION} && \
+      sudo npm install -g "@google/gemini-cli@${GEMINI_CLI_VERSION}" && \
       sudo rm -f /usr/lib/python3*/EXTERNALLY-MANAGED && \
       echo "\033[1;32mInstalling google-antigravity@${ANTIGRAVITY_SDK_VERSION}\033[0m" && \
       sudo pip3 install "google-antigravity==${ANTIGRAVITY_SDK_VERSION}" && \
