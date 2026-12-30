@@ -87,17 +87,27 @@ func (r *VMManagerConfigReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	return ctrl.Result{}, nil
 }
 
+const (
+	minMaxLifetime    = 5 * time.Minute
+	maxMaxLifetime    = 72 * time.Hour
+	minMaxRunDuration = 5 * time.Minute
+	maxMaxRunDuration = 24 * time.Hour
+)
+
 // validateConfig repeats the duration rules of the CRD, so that an object stored under an older CRD is reported
 // as Degraded and never used. It returns every violation, not only the first.
 func validateConfig(spec *vmv1alpha1.VMManagerConfigSpec) error {
 	var errs []error
+	parsed := make(map[string]time.Duration, 6)
 	for _, f := range []struct {
 		field     string
 		value     vmv1alpha1.Duration
 		allowZero bool
+		min       time.Duration
+		max       time.Duration
 	}{
-		{field: "defaults.maxLifetime", value: spec.Defaults.MaxLifetime},
-		{field: "defaults.maxRunDuration", value: spec.Defaults.MaxRunDuration},
+		{field: "defaults.maxLifetime", value: spec.Defaults.MaxLifetime, min: minMaxLifetime, max: maxMaxLifetime},
+		{field: "defaults.maxRunDuration", value: spec.Defaults.MaxRunDuration, min: minMaxRunDuration, max: maxMaxRunDuration},
 		{field: "defaults.idleTimeout", value: spec.Defaults.IdleTimeout, allowZero: true},
 		{field: "defaults.commandTimeout", value: spec.Defaults.CommandTimeout},
 		{field: "garbageCollection.interval", value: spec.GarbageCollection.Interval},
@@ -109,6 +119,15 @@ func validateConfig(spec *vmv1alpha1.VMManagerConfigSpec) error {
 			errs = append(errs, fmt.Errorf("spec.%s: %q is not a duration", f.field, f.value))
 		case d < 0, d == 0 && !f.allowZero:
 			errs = append(errs, fmt.Errorf("spec.%s: %q must be longer than 0s", f.field, f.value))
+		case f.min > 0 && (d < f.min || d > f.max):
+			errs = append(errs, fmt.Errorf("spec.%s: %q must be from %s to %s", f.field, f.value, f.min, f.max))
+		default:
+			parsed[f.field] = d
+		}
+	}
+	if maxLife, okLife := parsed["defaults.maxLifetime"]; okLife {
+		if maxRun, okRun := parsed["defaults.maxRunDuration"]; okRun && maxRun > maxLife {
+			errs = append(errs, fmt.Errorf("spec.defaults.maxRunDuration (%s) must not exceed spec.defaults.maxLifetime (%s)", maxRun, maxLife))
 		}
 	}
 	return errors.Join(errs...)

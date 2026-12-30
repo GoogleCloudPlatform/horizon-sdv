@@ -201,7 +201,7 @@ locals {
       condition = {
         title       = "horizon_vm_manager_resources"
         description = "Only VMs, disks and images whose name starts with hz-"
-        expression  = "resource.name.extract('/instances/{name}').startsWith('hz-') || resource.name.extract('/disks/{name}').startsWith('hz-') || resource.name.extract('/images/{name}').startsWith('hz-')"
+        expression  = "(resource.type == 'compute.googleapis.com/Instance' && resource.name.extract('/instances/{name}').startsWith('hz-')) || (resource.type == 'compute.googleapis.com/Disk' && resource.name.extract('/disks/{name}').startsWith('hz-')) || (resource.type == 'compute.googleapis.com/Image' && resource.name.extract('/images/{name}').startsWith('hz-'))"
       }
     }
     # IAM conditions on a resource name do not work for list calls and Compute operations.
@@ -253,19 +253,8 @@ locals {
       ]
       condition = null
     }
-    exec = {
-      role_id     = "horizonVmManagerExec"
-      title       = "Horizon VM Manager command runner"
-      description = "Read the VM a command runs on. Bound with a condition on the hz-vm- name prefix"
-      member      = "exec"
-      permissions = ["compute.instances.get"]
-      condition = {
-        title       = "horizon_vm_manager_vms"
-        description = "Only VMs whose name starts with hz-vm-"
-        expression  = "resource.name.extract('/instances/{name}').startsWith('hz-vm-')"
-      }
-    }
-    # Zones do not give IAM conditions a resource name.
+    # Zones do not give IAM conditions a resource name, and roles/compute.osLogin does not grant
+    # compute.zones.get. Instance get/osLogin on hz-vm-* come from conditional roles/compute.osLogin on sa19.
     exec_unconditioned = {
       role_id     = "horizonVmManagerExecUnconditioned"
       title       = "Horizon VM Manager command runner (zones)"
@@ -746,9 +735,11 @@ resource "google_compute_firewall" "allow_tcp_22" {
 # SSH to VM Manager VMs, from IAP only. Commands and image builds connect through an IAP tunnel, so no node
 # or pod range is needed.
 resource "google_compute_firewall" "vm_manager_allow_iap_ssh" {
-  name     = "vm-manager-allow-iap-ssh"
-  network  = var.sdv_network
-  priority = 900 # Higher priority than deny rule (950)
+  name        = "vm-manager-allow-iap-ssh"
+  network     = var.sdv_network
+  direction   = "INGRESS"
+  priority    = 900 # Higher priority than deny rule (950)
+  description = "Allow SSH (TCP/22) from Google IAP to VM Manager VMs only"
 
   allow {
     protocol = "tcp"

@@ -18,12 +18,3 @@ moduleName: ""
 # MODULE_CONFIG from Module Manager. The chart reads projectID, namespacePrefix, isSubEnvironment,
 # enableNetworkPolicies, probeSourceCIDRs and modules.vm-manager.containerImage (a full image reference).
 config: {}
-
-# Limits of the ValidatingAdmissionPolicy.
-admission:
-  maxLifetime:
-    min: 5m
-    max: 72h
-  maxRunDuration:
-    min: 5m
-    max: 24h

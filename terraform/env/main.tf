@@ -637,11 +637,19 @@ module "base" {
             gke_sa = "vm-manager-builder"
           }
         ]
-        # osAdminLogin: Ansible needs root on the builder VM.
         roles = toset([
-          "roles/compute.osAdminLogin",
           "roles/iap.tunnelResourceAccessor"
         ])
+        # osAdminLogin: Ansible needs root on the builder VM. Conditioned on hz-bld-* instances so
+        # compute.instances.osAdminLogin / get stay scoped to builder VMs while compute.projects.get passes.
+        conditional_roles = [
+          {
+            role        = "roles/compute.osAdminLogin"
+            title       = "horizon_vm_manager_builder_vms"
+            description = "OS Admin Login only on builder VMs whose name starts with hz-bld-"
+            expression  = "resource.type != 'compute.googleapis.com/Instance' || resource.name.extract('/instances/{name}').startsWith('hz-bld-')"
+          }
+        ]
       }
       sa19 = {
         account_id   = "gke-vm-manager-exec-sa"
@@ -654,11 +662,20 @@ module "base" {
             gke_sa = "vm-manager-exec"
           }
         ]
-        # osLogin, not osAdminLogin: commands from workflows run without sudo.
         roles = toset([
-          "roles/compute.osLogin",
           "roles/iap.tunnelResourceAccessor"
         ])
+        # osLogin, not osAdminLogin: commands from workflows run without sudo. Conditioned on hz-vm-*
+        # instances so both compute.instances.osLogin and compute.instances.get stay scoped to managed VMs
+        # while compute.projects.get passes.
+        conditional_roles = [
+          {
+            role        = "roles/compute.osLogin"
+            title       = "horizon_vm_manager_vms"
+            description = "OS Login and instance get only on VMs whose name starts with hz-vm-"
+            expression  = "resource.type != 'compute.googleapis.com/Instance' || resource.name.extract('/instances/{name}').startsWith('hz-vm-')"
+          }
+        ]
       }
       sa20 = {
         account_id   = "gke-vm-manager-vm-sa"

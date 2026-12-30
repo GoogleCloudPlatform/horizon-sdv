@@ -26,7 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
-//go:generate go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.20.1 object:headerFile=../../hack/boilerplate.go.txt crd:headerFile=../../hack/boilerplate.yaml.txt paths=. output:crd:dir=../../../../operator/files/crds
+//go:generate go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.20.1 object:headerFile=../../hack/boilerplate.go.txt crd:headerFile=../../hack/boilerplate.yaml.txt paths=. output:crd:dir=../../../../../../../../gitops/modules/vm-manager-module/operator/files/crds
 
 var (
 	// GroupVersion is the group version of the VM Manager API.

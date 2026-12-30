@@ -43,7 +43,7 @@ const (
 )
 
 // ConfigPhase summarizes the state of the module for people. Programs read the conditions.
-// +kubebuilder:validation:Enum=Configuring;Ready;Degraded;Draining
+// +kubebuilder:validation:Enum=Ready;Degraded
 type ConfigPhase string
 
 const (
@@ -67,16 +67,18 @@ type Limits struct {
 }
 
 // Defaults apply when a VMInstance or VMCommand leaves the field out.
+// +kubebuilder:validation:XValidation:rule="duration(self.maxRunDuration) <= duration(self.maxLifetime)",message="maxRunDuration must not exceed maxLifetime"
 type Defaults struct {
-	// MaxLifetime is the time after which a VM is deleted. It cannot be 0s: every VM has a limit.
-	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="must be longer than 0s"
+	// MaxLifetime is the time after which a VM is deleted. From 5m to 72h.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('5m') && duration(self) <= duration('72h')",message="must be from 5m to 72h"
 	MaxLifetime Duration `json:"maxLifetime"`
 
-	// MaxRunDuration is the time after which a running VM is stopped. It cannot be 0s.
-	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="must be longer than 0s"
+	// MaxRunDuration is the time after which a running VM is stopped. From 5m to 24h.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('5m') && duration(self) <= duration('24h')",message="must be from 5m to 24h"
 	MaxRunDuration Duration `json:"maxRunDuration"`
 
 	// IdleTimeout is the time without a command or heartbeat after which IdleAction applies. 0s turns the rule off.
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('0s')",message="must be 0s or longer"
 	IdleTimeout Duration `json:"idleTimeout"`
 
 	// IdleAction is what happens to an idle VM.
@@ -131,7 +133,7 @@ type VMManagerConfigStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Namespaced
 // +kubebuilder:metadata:annotations="argocd.argoproj.io/sync-wave=-2"
-// +kubebuilder:metadata:annotations="argocd.argoproj.io/sync-options=Prune=false,Delete=false"
+// +kubebuilder:metadata:annotations="argocd.argoproj.io/sync-options=Prune=false,Delete=false,ServerSideApply=true"
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Max VMs",type=integer,JSONPath=`.spec.limits.maxVMs`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

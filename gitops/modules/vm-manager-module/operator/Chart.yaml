@@ -14,7 +14,7 @@
 
 apiVersion: v2
 name: vm-manager-operator
-description: VM Manager module controller (CRDs, controller, identities, RBAC, network and admission policies)
+description: VM Manager module controller (CRDs, controller, identities, RBAC and network policies)
 version: 0.1.0
 type: application
 appVersion: "0.1.0"

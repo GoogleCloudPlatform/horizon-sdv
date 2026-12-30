@@ -16,7 +16,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false,ServerSideApply=true
     argocd.argoproj.io/sync-wave: "-2"
     controller-gen.kubebuilder.io/version: v0.20.1
   name: vmmanagerconfigs.vmmanager.horizon-sdv.io
@@ -93,24 +93,29 @@ spec:
                     maxLength: 32
                     pattern: ^([0-9]+(h|m|s))+$
                     type: string
+                    x-kubernetes-validations:
+                    - message: must be 0s or longer
+                      rule: duration(self) >= duration('0s')
                   maxLifetime:
-                    description: 'MaxLifetime is the time after which a VM is deleted.
-                      It cannot be 0s: every VM has a limit.'
+                    description: MaxLifetime is the time after which a VM is deleted.
+                      From 5m to 72h.
                     maxLength: 32
                     pattern: ^([0-9]+(h|m|s))+$
                     type: string
                     x-kubernetes-validations:
-                    - message: must be longer than 0s
-                      rule: duration(self) > duration('0s')
+                    - message: must be from 5m to 72h
+                      rule: duration(self) >= duration('5m') && duration(self) <=
+                        duration('72h')
                   maxRunDuration:
                     description: MaxRunDuration is the time after which a running
-                      VM is stopped. It cannot be 0s.
+                      VM is stopped. From 5m to 24h.
                     maxLength: 32
                     pattern: ^([0-9]+(h|m|s))+$
                     type: string
                     x-kubernetes-validations:
-                    - message: must be longer than 0s
-                      rule: duration(self) > duration('0s')
+                    - message: must be from 5m to 24h
+                      rule: duration(self) >= duration('5m') && duration(self) <=
+                        duration('24h')
                 required:
                 - commandTimeout
                 - idleAction
@@ -118,6 +123,9 @@ spec:
                 - maxLifetime
                 - maxRunDuration
                 type: object
+                x-kubernetes-validations:
+                - message: maxRunDuration must not exceed maxLifetime
+                  rule: duration(self.maxRunDuration) <= duration(self.maxLifetime)
               garbageCollection:
                 description: GarbageCollection controls the search for VMs and disks
                   that no VMInstance owns.
@@ -245,10 +253,8 @@ spec:
               phase:
                 description: Phase summarizes the state of the module.
                 enum:
-                - Configuring
                 - Ready
                 - Degraded
-                - Draining
                 type: string
             type: object
         required:

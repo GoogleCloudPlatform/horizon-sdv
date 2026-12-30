@@ -61,8 +61,6 @@ OPERATOR_RESOURCES = {
     ("Deployment", "vm-manager", "vm-manager-module"),
     ("NetworkPolicy", "vm-manager", "allow-vm-manager-module-egress"),
     ("NetworkPolicy", "vm-manager", "allow-vm-manager-module-ingress"),
-    ("ValidatingAdmissionPolicy", None, "vm-manager-config"),
-    ("ValidatingAdmissionPolicyBinding", None, "vm-manager-config"),
 }
 CONFIG_RESOURCES = {("VMManagerConfig", "vm-manager", "default")}
 
@@ -190,13 +188,37 @@ def check_operator():
     if (
         sec.get("allowPrivilegeEscalation") is not False
         or sec.get("readOnlyRootFilesystem") is not True
+        or sec.get("runAsNonRoot") is not True
         or sec.get("capabilities", {}).get("drop") != ["ALL"]
     ):
         fail(f"controller container must harden securityContext, got {sec}")
+    if manager["livenessProbe"]["httpGet"]["path"] != "/healthz":
+        fail(f"unexpected livenessProbe path: {manager['livenessProbe']}")
+    if manager["readinessProbe"]["httpGet"]["path"] != "/readyz":
+        fail(f"unexpected readinessProbe path: {manager['readinessProbe']}")
 
     crd = next(doc for doc in rendered if doc["kind"] == "CustomResourceDefinition")
-    if crd["metadata"]["annotations"].get("argocd.argoproj.io/sync-options") != "Prune=false,Delete=false":
-        fail("Argo CD must not prune or delete the CRD")
+    crd_opts = set(
+        crd["metadata"]["annotations"].get("argocd.argoproj.io/sync-options", "").split(",")
+    )
+    if not {"Prune=false", "Delete=false", "ServerSideApply=true"}.issubset(crd_opts):
+        fail(f"unexpected CRD sync-options: {sorted(crd_opts)}")
+
+    # A non-empty namespacePrefix on the main environment must fail fast because Workload Identity
+    # in terraform/env/main.tf is bound to the unprefixed vm-manager namespace.
+    bad = subprocess.run(
+        [
+            "helm", "template", "mod-vm-manager-operator", str(CHART / "operator"),
+            "-f", str(LINT_VALUES),
+            "--set", f"moduleName={MODULE}",
+            "--set", f"config.modules.{MODULE}.containerImage={IMAGE}",
+            "--set", "config.isSubEnvironment=false",
+            "--set", "config.namespacePrefix=pref-",
+        ],
+        cwd=ROOT, text=True, capture_output=True,
+    )
+    if bad.returncode == 0:
+        fail("operator chart must reject a non-empty config.namespacePrefix on the main environment")
     print("operator chart: ok")
 
 

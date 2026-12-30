@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Child Application: the VM Manager controller with its CRDs, identities, RBAC, network and admission policies.
+# Child Application: the VM Manager controller with its CRDs, identities, RBAC and network policies.
 # Main environment only (gated by isSubEnvironment == false).
 {{- if not (default false .Values.config.isSubEnvironment) }}
 {{- if and .Values.repo.url .Values.repo.revision }}
@@ -41,14 +41,28 @@ spec:
         moduleName: {{ .Values.moduleName | quote }}
         config:
 {{ .Values.config | toYaml | nindent 10 }}
-        admission:
-{{ .Values.admission | toYaml | nindent 10 }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .Values.config.namespacePrefix }}vm-manager
   syncPolicy:
+    syncOptions:
+      # A drift on a CRD must not reapply the controller Deployment.
+      - ApplyOutOfSyncOnly=true
+      # An admission controller can stamp the pod template; respect ignoreDifferences below.
+      - RespectIgnoreDifferences=true
     automated:
       prune: true
       selfHeal: true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: vm-manager-module
+      jqPathExpressions:
+        - .spec.template.metadata.annotations
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+      jqPathExpressions:
+        - .status
+        - .spec.preserveUnknownFields
 {{- end }}
 {{- end }}

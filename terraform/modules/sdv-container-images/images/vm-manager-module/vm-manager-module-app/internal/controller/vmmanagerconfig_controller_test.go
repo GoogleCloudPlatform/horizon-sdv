@@ -146,9 +146,14 @@ func TestValidateConfigDurations(t *testing.T) {
 		valid  bool
 	}{
 		"idleTimeout 0s turns the rule off": {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.IdleTimeout = "0s" }, true},
-		"compound duration":                 {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxLifetime = "1h30m" }, true},
+		"compound duration":                 {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxLifetime = "12h30m" }, true},
 		"negative idleTimeout":              {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.IdleTimeout = "-1m" }, false},
+		"idleTimeout overflows":             {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.IdleTimeout = "99999999999h" }, false},
+		"maxLifetime below min":             {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxLifetime = "4m"; s.Defaults.MaxRunDuration = "5m" }, false},
+		"maxLifetime above max":             {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxLifetime = "73h" }, false},
 		"maxRunDuration 0s":                 {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxRunDuration = "0s" }, false},
+		"maxRunDuration above max":          {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxRunDuration = "25h" }, false},
+		"maxRunDuration exceeds lifetime":   {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.MaxLifetime = "6h"; s.Defaults.MaxRunDuration = "12h" }, false},
 		"commandTimeout missing":            {func(s *vmv1alpha1.VMManagerConfigSpec) { s.Defaults.CommandTimeout = "" }, false},
 		"orphanGrace overflows":             {func(s *vmv1alpha1.VMManagerConfigSpec) { s.GarbageCollection.OrphanGrace = "99999999999h" }, false},
 	} {

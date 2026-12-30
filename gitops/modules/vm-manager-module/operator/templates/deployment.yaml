@@ -50,11 +50,14 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
             capabilities:
               drop:
                 - ALL
           ports:
-            - name: health
+            - name: healthz
               containerPort: 8080
           env:
             - name: POD_NAMESPACE
@@ -69,15 +72,15 @@ spec:
               memory: 256Mi
           livenessProbe:
             httpGet:
-              path: /health
-              port: health
+              path: /healthz
+              port: healthz
             initialDelaySeconds: 5
             periodSeconds: 30
             timeoutSeconds: 5
           readinessProbe:
             httpGet:
-              path: /health
-              port: health
+              path: /readyz
+              port: healthz
             initialDelaySeconds: 3
             periodSeconds: 10
             timeoutSeconds: 5

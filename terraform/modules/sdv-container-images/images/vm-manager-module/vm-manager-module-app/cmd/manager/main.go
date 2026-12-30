@@ -58,7 +58,6 @@ func main() {
 		Cache:                   cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}},
 		Metrics:                 metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress:  ":8080",
-		LivenessEndpointName:    "/health",
 		LeaderElection:          true,
 		LeaderElectionID:        "vm-manager-module.vmmanager.horizon-sdv.io",
 		LeaderElectionNamespace: namespace,
@@ -72,8 +71,11 @@ func main() {
 	if err := (&controller.VMManagerConfigReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		fatal("VMManagerConfig controller", err)
 	}
-	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
-		fatal("health check", err)
+	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+		fatal("healthz check", err)
+	}
+	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+		fatal("readyz check", err)
 	}
 
 	setupLog.Info("starting", "namespace", namespace)

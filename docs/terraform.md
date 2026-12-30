@@ -183,7 +183,7 @@ Creates Google Artifact Registry repository for docker repository for Horizon SD
 - Certificate Map Entry- A google_certificate_manager_certificate_map_entry is created per domain. Entries match by hostname. One entry is created for the apex, plus `*.<domain>` when DNS authorization is used, or `mcp.<domain>` when load-balancer authorization is used.
 
 ## Module - sdv-container-images
-Builds and pushes the required container images to Google Artifact Registry. Detects changes in container build files within `images/`, or within the `context_path` of an image that sets one, rebuilds and pushes images to Google Artifact Registry.
+Builds and pushes the required container images to Google Artifact Registry. Detects changes in container build files within `images/`, rebuilds and pushes images to Google Artifact Registry.
 
 `sdv_container_image_no_cache` defaults to `false`: Docker reuses unchanged layers. Set the environment variable `TF_VAR_sdv_container_image_no_cache=true` before the script to rerun every Dockerfile instruction for that apply, including `apk` and `apt` upgrades. Set it back to `false` before the next run to reuse the cache again.
 

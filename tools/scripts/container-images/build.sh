@@ -250,12 +250,10 @@ load_registry_id() {
 # Populates globals:
 #   IMAGE_NAMES       - ordered array of image names
 #   IMAGE_DIRS[]      - associative: image name -> build directory
-#   IMAGE_CONTEXTS[]  - associative: image name -> build context, only for images that set context_path
 #   IMAGE_VERSIONS[]  - associative: image name -> version tag
 #   IMAGE_BUILD_ARGS[] - associative: image name -> comma-separated KEY=VAL pairs
 # ---------------------------------------------------------------------------
 declare -A IMAGE_DIRS=()
-declare -A IMAGE_CONTEXTS=()
 declare -A IMAGE_VERSIONS=()
 declare -A IMAGE_BUILD_ARGS=()
 IMAGE_NAMES=()
@@ -674,11 +672,6 @@ parse_image_catalog() {
       cur_dir="${BASH_REMATCH[1]}"
     fi
 
-    # Parse context_path = abspath("${path.module}/<path relative to locals.tf>")
-    if [[ "$line" =~ context_path[[:space:]]*=[[:space:]]*abspath\(\"\$\{path\.module\}/([^\"]+)\"\) ]]; then
-      IMAGE_CONTEXTS["$cur_image"]="$(realpath -m "$(dirname "$LOCALS_FILE")/${BASH_REMATCH[1]}")"
-    fi
-
     # Parse build_version
     if [[ "$line" =~ build_version[[:space:]]*=[[:space:]]*\"([^\"]*)\" ]]; then
       cur_ver="${BASH_REMATCH[1]}"
@@ -818,7 +811,7 @@ build_image() {
     build_args_raw+="HORIZON_CLI_VERSION=${HORIZON_CORE_VERSION}"
   fi
   local full_image="${registry_host}/${GCP_PROJECT}/${REGISTRY_ID}/${name}:${version}"
-  local context_dir="${IMAGE_CONTEXTS[$name]:-${IMAGES_DIR}/${directory}/${name}}"
+  local context_dir="${IMAGES_DIR}/${directory}/${name}"
   local dockerfile_path=""
   local platform_flag=""
 

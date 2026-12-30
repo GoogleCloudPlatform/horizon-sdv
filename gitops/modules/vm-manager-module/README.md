@@ -70,12 +70,11 @@ A workload added to `<prefix>vm-manager` needs its own NetworkPolicy for any tra
 
 | Resource | Purpose |
 |----------|---------|
-| CRD `vmmanagerconfigs.vmmanager.horizon-sdv.io` (cluster-wide) | API of the module settings. Argo CD never deletes it |
-| Deployment `vm-manager-module` | The controller: one replica with leader election, non-root, read-only root filesystem, `/health` on port 8080 |
+| CRD `vmmanagerconfigs.vmmanager.horizon-sdv.io` (cluster-wide) | API of the module settings, with OpenAPI and CEL validation rules. Argo CD applies it server-side and never deletes it |
+| Deployment `vm-manager-module` | The controller: one replica with leader election, non-root, read-only root filesystem, `/healthz` and `/readyz` on port 8080 |
 | ServiceAccounts `vm-manager-controller`, `vm-manager-builder`, `vm-manager-exec` | Identities of the controller, image build Jobs and command Jobs. This version has no Jobs yet |
 | Role and RoleBinding `vm-manager-controller` | The controller's permissions, in this namespace only. No ClusterRole and no access to Secrets |
 | NetworkPolicies `allow-vm-manager-module-egress`, `allow-vm-manager-module-ingress` | HTTPS and Workload Identity out, kubelet probes in |
-| ValidatingAdmissionPolicy and binding `<prefix>vm-manager-config` (cluster-wide) | Rejects settings outside the limits in `admission` |
 
 `mod-vm-manager-config` deploys the `VMManagerConfig` named `default`. Argo CD can sync it before the CRD exists. That sync fails and is retried until the operator Application has installed the CRD.
 
@@ -96,7 +95,7 @@ The `VMManagerConfig` named `default` holds the settings. The controller ignores
 | `garbageCollection.interval` | `15m` | Time between two searches for orphaned VMs and disks |
 | `garbageCollection.orphanGrace` | `30m` | Age an orphan must reach before it is deleted |
 
-The ranges of `maxLifetime` and `maxRunDuration` come from `admission` in `values.yaml`.
+The ranges of `maxLifetime` and `maxRunDuration` (and `maxRunDuration <= maxLifetime`) are enforced by the CRD's CEL validation rules and re-checked by the controller.
 
 **This version only checks the settings.** No limit is enforced yet, because there are no VMs, images or commands to apply it to.
 
@@ -113,8 +112,8 @@ Terraform creates these service accounts (`terraform/env/main.tf`) and their rol
 | Google service account | Used by | Roles |
 |------------------------|---------|-------|
 | `gke-vm-manager-module-sa` | ServiceAccount `vm-manager-controller` | `horizonVmManagerController`, only on VMs, disks and images named `hz-*`; `horizonVmManagerControllerUnconditioned` for lists and operations |
-| `gke-vm-manager-build-sa` | ServiceAccount `vm-manager-builder` | `horizonVmManagerBuilder`, `roles/iap.tunnelResourceAccessor`, `roles/compute.osAdminLogin` |
-| `gke-vm-manager-exec-sa` | ServiceAccount `vm-manager-exec` | `horizonVmManagerExec`, only on VMs named `hz-vm-*`; `horizonVmManagerExecUnconditioned` for zones; `roles/iap.tunnelResourceAccessor`, `roles/compute.osLogin` |
+| `gke-vm-manager-build-sa` | ServiceAccount `vm-manager-builder` | `horizonVmManagerBuilder`, `roles/iap.tunnelResourceAccessor`, and `roles/compute.osAdminLogin` conditioned on `hz-bld-*` VMs |
+| `gke-vm-manager-exec-sa` | ServiceAccount `vm-manager-exec` | `horizonVmManagerExecUnconditioned` for zones, `roles/iap.tunnelResourceAccessor`, and `roles/compute.osLogin` conditioned on `hz-vm-*` VMs |
 | `gke-vm-manager-vm-sa` | Attached to VMs | `roles/logging.logWriter`, `roles/monitoring.metricWriter`, and `roles/artifactregistry.reader` on the platform repository |
 
 - Commands run without `sudo`, because `gke-vm-manager-exec-sa` has `roles/compute.osLogin` and not `roles/compute.osAdminLogin`.
@@ -151,11 +150,11 @@ kubectl delete crd vmmanagerconfigs.vmmanager.horizon-sdv.io
 
 ## Controller development
 
-The Go sources are in `images/vm-manager-module-app`. Terraform builds the image through `context_path` in `terraform/modules/base/locals.tf`. Its tag is `images.vm-manager-module-app` in `versions.yaml`: raise it for each change that must roll out.
+The Go sources are in `terraform/modules/sdv-container-images/images/vm-manager-module/vm-manager-module-app`. Terraform builds the image from the standard `sdv-container-images` directory. Its tag is `images.vm-manager-module-app` in `versions.yaml`: raise it for each change that must roll out.
 
 ```bash
-cd gitops/modules/vm-manager-module/images/vm-manager-module-app
-go generate ./...   # after a change in api/v1alpha1: updates the CRD in operator/files/crds
+cd terraform/modules/sdv-container-images/images/vm-manager-module/vm-manager-module-app
+go generate ./...   # after a change in api/v1alpha1: updates the CRD in gitops/modules/vm-manager-module/operator/files/crds
 go test ./...
 ```
 

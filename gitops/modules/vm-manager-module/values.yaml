@@ -47,16 +47,6 @@ settings:
     interval: 15m
     orphanGrace: 30m
 
-# Shortest and longest value the admission policy accepts for a time limit (operator/). It rejects a
-# VMManagerConfig whose defaults are outside this range.
-admission:
-  maxLifetime:
-    min: 5m
-    max: 72h
-  maxRunDuration:
-    min: 5m
-    max: 24h
-
 softFeaturesEnabled: {}
 
 # From MODULE_CONFIG: namespacePrefix, isSubEnvironment, enableNetworkPolicies, nginx,

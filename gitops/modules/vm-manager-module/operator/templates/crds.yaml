@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# CRDs of the module, generated from the Go types (images/vm-manager-module-app/api/v1alpha1, "go generate ./...").
+# CRDs of the module, generated from the Go types
+# (terraform/modules/sdv-container-images/images/vm-manager-module/vm-manager-module-app/api/v1alpha1, "go generate ./...").
 # They are cluster-wide. Argo CD never prunes or deletes them (sync-options annotation in the generated files),
 # because deleting a CRD deletes all its objects.
 {{- if not (default false .Values.config.isSubEnvironment) }}
