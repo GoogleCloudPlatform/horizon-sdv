@@ -30,8 +30,36 @@ repo:
 overviewServiceName: mod-vm-manager-overview
 overviewNamespace: vm-manager-overview
 
+# spec of the VMManagerConfig "default" (config/). Change the settings here: Argo CD reverts edits in the cluster.
+settings:
+  limits:
+    maxVMs: 20
+    maxConcurrentImageBuilds: 1
+    maxConcurrentCommands: 10
+  defaults:
+    maxLifetime: 24h
+    maxRunDuration: 12h
+    # 0s turns the idle rule off.
+    idleTimeout: 0s
+    idleAction: Stop
+    commandTimeout: 10m
+  garbageCollection:
+    interval: 15m
+    orphanGrace: 30m
+
+# Shortest and longest value the admission policy accepts for a time limit (operator/). It rejects a
+# VMManagerConfig whose defaults are outside this range.
+admission:
+  maxLifetime:
+    min: 5m
+    max: 72h
+  maxRunDuration:
+    min: 5m
+    max: 24h
+
 softFeaturesEnabled: {}
 
-# From MODULE_CONFIG: namespacePrefix, isSubEnvironment, enableNetworkPolicies, nginx, etc.
+# From MODULE_CONFIG: namespacePrefix, isSubEnvironment, enableNetworkPolicies, nginx,
+# modules.vm-manager.containerImage, etc.
 # Module Manager replaces this whole map; it does not merge.
 config: {}

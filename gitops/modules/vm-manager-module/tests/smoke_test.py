@@ -15,10 +15,11 @@
 
 """Smoke checks for vm-manager-module.
 
-Runs helm lint and helm template. Checks that the main environment renders the
-namespaces, the default-deny NetworkPolicies and the overview, that the overview
-matches the vm-manager ModuleCatalog entry, and that a sub-environment renders
-no resources. Needs helm and PyYAML, but no cluster.
+Runs helm lint and helm template on the parent chart and its operator and config
+charts. Checks the resources of the main environment, the hardening and the
+permissions of the controller, that the overview matches the vm-manager
+ModuleCatalog entry, and that a sub-environment renders no resources. Needs helm
+and PyYAML, but no cluster.
 """
 
 import subprocess
@@ -35,6 +36,7 @@ LINT_VALUES = (
     / ".agents/plugins/horizon-dev/skills/horizon-create-module/scripts/lint-values.yaml"
 )
 MODULE = "vm-manager"
+IMAGE = "example/vm-manager-module-app:0.1.0"
 # Every resource of the main environment as (kind, namespace, name).
 MAIN_RESOURCES = {
     ("Namespace", None, "vm-manager"),
@@ -46,7 +48,23 @@ MAIN_RESOURCES = {
     ("ConfigMap", "vm-manager-overview", "mod-vm-manager-overview-html"),
     ("Deployment", "vm-manager-overview", "mod-vm-manager-overview"),
     ("Service", "vm-manager-overview", "mod-vm-manager-overview"),
+    ("Application", "argocd", "mod-vm-manager-operator"),
+    ("Application", "argocd", "mod-vm-manager-config"),
 }
+OPERATOR_RESOURCES = {
+    ("CustomResourceDefinition", None, "vmmanagerconfigs.vmmanager.horizon-sdv.io"),
+    ("ServiceAccount", "vm-manager", "vm-manager-controller"),
+    ("ServiceAccount", "vm-manager", "vm-manager-builder"),
+    ("ServiceAccount", "vm-manager", "vm-manager-exec"),
+    ("Role", "vm-manager", "vm-manager-controller"),
+    ("RoleBinding", "vm-manager", "vm-manager-controller"),
+    ("Deployment", "vm-manager", "vm-manager-module"),
+    ("NetworkPolicy", "vm-manager", "allow-vm-manager-module-egress"),
+    ("NetworkPolicy", "vm-manager", "allow-vm-manager-module-ingress"),
+    ("ValidatingAdmissionPolicy", None, "vm-manager-config"),
+    ("ValidatingAdmissionPolicyBinding", None, "vm-manager-config"),
+}
+CONFIG_RESOURCES = {("VMManagerConfig", "vm-manager", "default")}
 
 
 def fail(message):
@@ -65,9 +83,10 @@ def docs(text):
     return [doc for doc in yaml.safe_load_all(text) if doc]
 
 
-def render(*overrides):
-    cmd = ["helm", "template", "mod-vm-manager", str(CHART), "-f", str(LINT_VALUES)]
-    for override in (f"moduleName={MODULE}", *overrides):
+def render(*overrides, chart=CHART):
+    cmd = ["helm", "template", "mod-vm-manager", str(chart), "-f", str(LINT_VALUES)]
+    image = f"config.modules.{MODULE}.containerImage={IMAGE}"
+    for override in (f"moduleName={MODULE}", image, *overrides):
         cmd += ["--set", override]
     return docs(run(cmd))
 
@@ -80,7 +99,9 @@ def resource_ids(rendered):
 
 
 def lint():
-    run(["helm", "lint", str(CHART), "-f", str(LINT_VALUES)])
+    image = f"config.modules.{MODULE}.containerImage={IMAGE}"
+    for chart in (CHART, CHART / "operator", CHART / "config"):
+        run(["helm", "lint", str(chart), "-f", str(LINT_VALUES), "--set", image])
     print("helm lint: ok")
 
 
@@ -103,6 +124,11 @@ def check_main_environment():
         if deny["spec"] != {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}:
             fail(f"default-deny-all in {ns} must block all ingress and egress, got {deny['spec']}")
 
+    for app in (doc for doc in rendered if doc["kind"] == "Application"):
+        labels = app["metadata"]["labels"]
+        if labels.get("horizon-sdv.io/module") != MODULE or labels.get("horizon-sdv.io/app-role") != "child":
+            fail(f"{app['metadata']['name']} is not labelled as a child of {MODULE}: {labels}")
+
     deploy = next(doc for doc in rendered if doc["kind"] == "Deployment")
     pod_spec = deploy["spec"]["template"]["spec"]
     if pod_spec.get("automountServiceAccountToken") is not False:
@@ -122,18 +148,83 @@ def check_main_environment():
     print("main environment render: ok")
 
 
+def render_child(name):
+    """Renders a child chart with the values its Application passes."""
+    app = next(
+        doc for doc in render()
+        if doc["kind"] == "Application" and doc["metadata"]["name"] == f"mod-{MODULE}-{name}"
+    )
+    source = app["spec"]["source"]
+    values = source["helm"]["values"]
+    result = subprocess.run(
+        ["helm", "template", app["metadata"]["name"], str(ROOT / source["path"]), "-f", "-"],
+        cwd=ROOT, text=True, capture_output=True, input=values,
+    )
+    if result.returncode != 0:
+        fail(f"{name} chart does not render: {result.stderr}")
+    return docs(result.stdout)
+
+
+def check_operator():
+    rendered = render_child("operator")
+    if resource_ids(rendered) != OPERATOR_RESOURCES:
+        fail(
+            "operator resources differ from OPERATOR_RESOURCES: "
+            f"{sorted(resource_ids(rendered) ^ OPERATOR_RESOURCES, key=str)}"
+        )
+
+    for role in (doc for doc in rendered if doc["kind"] == "Role"):
+        for rule in role["rules"]:
+            if "secrets" in rule["resources"] or "*" in rule["resources"] + rule["verbs"] + rule["apiGroups"]:
+                fail(f"the controller must not have access to Secrets or wildcards, got {rule}")
+
+    pod_spec = next(doc for doc in rendered if doc["kind"] == "Deployment")["spec"]["template"]["spec"]
+    if pod_spec["serviceAccountName"] != "vm-manager-controller":
+        fail(f"controller runs as {pod_spec['serviceAccountName']}")
+    if pod_spec["securityContext"].get("runAsNonRoot") is not True:
+        fail("controller pod must set securityContext.runAsNonRoot: true")
+    manager = pod_spec["containers"][0]
+    if manager["image"] != IMAGE:
+        fail(f"controller image is {manager['image']!r}, not config.modules.{MODULE}.containerImage")
+    sec = manager["securityContext"]
+    if (
+        sec.get("allowPrivilegeEscalation") is not False
+        or sec.get("readOnlyRootFilesystem") is not True
+        or sec.get("capabilities", {}).get("drop") != ["ALL"]
+    ):
+        fail(f"controller container must harden securityContext, got {sec}")
+
+    crd = next(doc for doc in rendered if doc["kind"] == "CustomResourceDefinition")
+    if crd["metadata"]["annotations"].get("argocd.argoproj.io/sync-options") != "Prune=false,Delete=false":
+        fail("Argo CD must not prune or delete the CRD")
+    print("operator chart: ok")
+
+
+def check_config():
+    rendered = render_child("config")
+    if resource_ids(rendered) != CONFIG_RESOURCES:
+        fail(f"config chart renders {sorted(resource_ids(rendered), key=str)}")
+    # The CRD can be missing when Argo CD syncs this chart, so the dry run has to be skipped.
+    options = rendered[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-options")
+    if options != "SkipDryRunOnMissingResource=true":
+        fail(f"VMManagerConfig sync-options are {options!r}")
+    print("config chart: ok")
+
+
 def check_sub_environment():
     # A sub-environment also has a prefix, and its catalog entry sets a prefixed overviewNamespace.
-    rendered = render(
-        "config.isSubEnvironment=true",
-        "config.namespacePrefix=dev1-",
-        "overviewNamespace=dev1-vm-manager-overview",
-    )
-    if rendered:
-        fail(
-            "a sub-environment must render no resources, got "
-            f"{sorted(resource_ids(rendered), key=str)}"
+    for chart in (CHART, CHART / "operator", CHART / "config"):
+        rendered = render(
+            "config.isSubEnvironment=true",
+            "config.namespacePrefix=dev1-",
+            "overviewNamespace=dev1-vm-manager-overview",
+            chart=chart,
         )
+        if rendered:
+            fail(
+                f"a sub-environment must render no resources from {chart.name}, got "
+                f"{sorted(resource_ids(rendered), key=str)}"
+            )
     print("sub-environment render: ok (no resources)")
 
 
@@ -167,6 +258,8 @@ def check_catalog():
 def main():
     lint()
     check_main_environment()
+    check_operator()
+    check_config()
     check_sub_environment()
     check_catalog()
     print("vm-manager-module smoke: ok")
