@@ -151,6 +151,6 @@ These are as follows:
 -   `BUILDKIT_RELEASE_TAG` (Seed job parameter, not a CasC system variable)
     - The version of Buildkit to use to build the container image.
 
--   `DOCKER_CREDENTIALS_URL` (Seed job parameter, not a CasC system variable)
-    - URL of Google docker credentials helper, required to allow access to the project artifact registry.
+-   Docker credentials helper
+    - Not a job parameter. `defaults.dockerCredentialsUrl` and `defaults.dockerCredentialsSha256` in `workloads/common/common_docker_image/helm/values.yaml` pin the `docker-credential-gcr` archive. The Jenkinsfile reads `defaults.dockerCredentialsUrl` from that file and installs the archive. `common-docker-image-build` checks the archive against `defaults.dockerCredentialsSha256`.
     

@@ -55,8 +55,8 @@ Specifies which workload(s) to seed
 ### `BUILDKIT_RELEASE_TAG`
 The version of Buildkit to use to build the container image.
 
-### `DOCKER_CREDENTIALS_URL`
-URL of Google docker credentials helper, required to allow access to the project artifact registry.
+### Docker credentials helper
+Not a job parameter. `defaults.dockerCredentialsUrl` and `defaults.dockerCredentialsSha256` in `workloads/common/common_docker_image/helm/values.yaml` pin the `docker-credential-gcr` archive. The Jenkinsfile reads `defaults.dockerCredentialsUrl` from that file and installs the archive. `common-docker-image-build` checks the archive against `defaults.dockerCredentialsSha256`. Change the URL and the hash together.
 
 ### `GCLOUD_CLI_VERSION`
 Version of [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/release-notes) to install.

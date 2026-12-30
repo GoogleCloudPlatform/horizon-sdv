@@ -53,12 +53,6 @@ pipelineJob('Cloud-Workstations/Workstation-Images/Horizon Code OSS') {
       trim(true)
     }
     stringParam {
-      name('DOCKER_CREDENTIALS_URL')
-      defaultValue("${DOCKER_CREDENTIALS_URL}")
-      description('''<p>Docker credentials helper URL, e.g. <a target="_blank" href=https://cloud.google.com/artifact-registry/docs/docker/authentication#standalone-helper>credentials helper</a>.</p>''')
-      trim(true)
-    }
-    stringParam {
       name('ANTIGRAVITY_CLI_VERSION')
       defaultValue('1.1.0')
       description('''<p>Pinned Antigravity CLI (agy) version. See <a href="https://github.com/google-antigravity/antigravity-cli/releases/tag/1.1.0">1.1.0</a>.</p>

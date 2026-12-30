@@ -86,7 +86,7 @@ prefixes them with `localRepoMountPath`.
 - `localRepoMountPath`: Mount path for local repo
 - `spec.dockerCredentialsUrl`: official `docker-credential-gcr` linux/amd64 GitHub release archive, `file://`, or an absolute path. Empty uses `defaults.dockerCredentialsUrl`. This is not a workflow parameter, and the webhook sensor does not accept it. When you change the URL, also set `spec.dockerCredentialsSha256` to the SHA-256 of that archive.
 - `spec.dockerCredentialsSha256`: lowercase SHA-256 of that archive when the URL is remote. Empty uses `defaults.dockerCredentialsSha256`. The build fails when the downloaded archive does not match.
-- `defaults.dockerCredentialsUrl` / `defaults.dockerCredentialsSha256`: pinned release used when the spec values are empty. Change the digest together with the URL.
+- `defaults.dockerCredentialsUrl` / `defaults.dockerCredentialsSha256`: pinned release used when the spec values are empty. Jenkins docker-image jobs read the URL and install that archive. The chart checks the archive against the SHA-256. Change the digest together with the URL. These are not Jenkins job parameters.
 
 GCP project, region, image path, and git clone are **not** configured here; callers (e.g. aaos-builder-runtime-image) pass parameters and supply **`/workspace`**.
 

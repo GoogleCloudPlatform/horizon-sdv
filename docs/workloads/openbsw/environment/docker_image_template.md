@@ -110,9 +110,9 @@ Version pin for `cargo install cbindgen --locked`; bump when OpenBSW upstream re
 
 The version of Buildkit to use to build the container image.
 
-### `DOCKER_CREDENTIALS_URL`
+### Docker credentials helper
 
-URL of Google docker credentials helper, required to allow access to the project artifact registry.
+Not a job parameter. `defaults.dockerCredentialsUrl` and `defaults.dockerCredentialsSha256` in `workloads/common/common_docker_image/helm/values.yaml` pin the `docker-credential-gcr` archive. The Jenkinsfile reads `defaults.dockerCredentialsUrl` from that file and installs the archive. `common-docker-image-build` checks the archive against `defaults.dockerCredentialsSha256`. Change the URL and the hash together.
 
 ### `GCLOUD_CLI_VERSION`
 

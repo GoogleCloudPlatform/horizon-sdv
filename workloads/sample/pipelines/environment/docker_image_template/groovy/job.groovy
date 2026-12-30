@@ -51,12 +51,6 @@ pipelineJob('Sample/Environment/Docker Image Template') {
       description('<p>BuildKit image tag (<a target="_blank" href="https://hub.docker.com/r/moby/buildkit">releases</a>).</p>')
       trim(true)
     }
-    stringParam {
-      name('DOCKER_CREDENTIALS_URL')
-      defaultValue("${DOCKER_CREDENTIALS_URL}")
-      description('<p>docker-credential-gcr tarball URL.</p>')
-      trim(true)
-    }
   }
 
   logRotator {
