@@ -175,6 +175,164 @@ resource "google_service_account_iam_member" "cws_host_sa_user" {
   depends_on = [module.sdv_wi]
 }
 
+# VM Manager module. The service accounts are sa17 to sa20 in terraform/env/main.tf.
+locals {
+  vm_manager_sa = {
+    for name in ["module", "build", "exec", "vm"] :
+    name => "gke-vm-manager-${name}-sa@${data.google_project.project.project_id}.iam.gserviceaccount.com"
+  }
+
+  # A Compute Engine resource name has the zone before the instance or disk name, so startsWith on the full
+  # name cannot match across zones. extract() takes the last segment, and is empty for other resource types.
+  vm_manager_roles = {
+    controller = {
+      role_id     = "horizonVmManagerController"
+      title       = "Horizon VM Manager controller"
+      description = "Read and delete VMs, disks and images. Bound with a condition on the hz- name prefix"
+      member      = "module"
+      permissions = [
+        "compute.disks.delete",
+        "compute.disks.get",
+        "compute.images.delete",
+        "compute.images.get",
+        "compute.instances.delete",
+        "compute.instances.get",
+      ]
+      condition = {
+        title       = "horizon_vm_manager_resources"
+        description = "Only VMs, disks and images whose name starts with hz-"
+        expression  = "resource.name.extract('/instances/{name}').startsWith('hz-') || resource.name.extract('/disks/{name}').startsWith('hz-') || resource.name.extract('/images/{name}').startsWith('hz-')"
+      }
+    }
+    # IAM conditions on a resource name do not work for list calls and Compute operations.
+    controller_unconditioned = {
+      role_id     = "horizonVmManagerControllerUnconditioned"
+      title       = "Horizon VM Manager controller (lists and operations)"
+      description = "List VMs, disks, images and zones, and poll Compute operations"
+      member      = "module"
+      permissions = [
+        "compute.disks.list",
+        "compute.globalOperations.get",
+        "compute.images.list",
+        "compute.instances.list",
+        "compute.zoneOperations.get",
+        "compute.zones.list",
+      ]
+      condition = null
+    }
+    # Not conditioned: create cannot be limited by name.
+    builder = {
+      role_id     = "horizonVmManagerBuilder"
+      title       = "Horizon VM Manager image builder"
+      description = "Create and delete the builder VM, its disk and the image with Packer"
+      member      = "build"
+      permissions = [
+        "compute.disks.create",
+        "compute.disks.delete",
+        "compute.disks.get",
+        "compute.disks.use",
+        "compute.disks.useReadOnly",
+        "compute.globalOperations.get",
+        "compute.images.create",
+        "compute.images.delete",
+        "compute.images.get",
+        "compute.images.getFromFamily",
+        "compute.images.useReadOnly",
+        "compute.instances.create",
+        "compute.instances.delete",
+        "compute.instances.get",
+        "compute.instances.getSerialPortOutput",
+        "compute.instances.setLabels",
+        "compute.instances.setMetadata",
+        "compute.instances.setServiceAccount",
+        "compute.instances.setTags",
+        "compute.machineTypes.get",
+        "compute.subnetworks.use",
+        "compute.zoneOperations.get",
+        "compute.zones.get",
+      ]
+      condition = null
+    }
+    exec = {
+      role_id     = "horizonVmManagerExec"
+      title       = "Horizon VM Manager command runner"
+      description = "Read the VM a command runs on. Bound with a condition on the hz-vm- name prefix"
+      member      = "exec"
+      permissions = ["compute.instances.get"]
+      condition = {
+        title       = "horizon_vm_manager_vms"
+        description = "Only VMs whose name starts with hz-vm-"
+        expression  = "resource.name.extract('/instances/{name}').startsWith('hz-vm-')"
+      }
+    }
+    # Zones do not give IAM conditions a resource name.
+    exec_unconditioned = {
+      role_id     = "horizonVmManagerExecUnconditioned"
+      title       = "Horizon VM Manager command runner (zones)"
+      description = "Read Compute Engine zones"
+      member      = "exec"
+      permissions = ["compute.zones.get"]
+      condition   = null
+    }
+  }
+}
+
+resource "google_project_iam_custom_role" "vm_manager" {
+  for_each = local.vm_manager_roles
+
+  project     = data.google_project.project.project_id
+  role_id     = each.value.role_id
+  title       = each.value.title
+  description = each.value.description
+  permissions = each.value.permissions
+}
+
+resource "google_project_iam_member" "vm_manager" {
+  for_each = local.vm_manager_roles
+
+  project = data.google_project.project.project_id
+  role    = google_project_iam_custom_role.vm_manager[each.key].id
+  member  = "serviceAccount:${local.vm_manager_sa[each.value.member]}"
+
+  dynamic "condition" {
+    for_each = each.value.condition == null ? [] : [each.value.condition]
+    content {
+      title       = condition.value.title
+      description = condition.value.description
+      expression  = condition.value.expression
+    }
+  }
+
+  depends_on = [module.sdv_wi]
+}
+
+# actAs on the VM account only. Config Connector attaches it to a VM and Packer to the builder VM. OS Login
+# requires it from the builder and the command runner to log in to a VM that runs as this account.
+resource "google_service_account_iam_member" "vm_manager_vm_sa_user" {
+  for_each = {
+    config_connector = "gke-config-connector-sa@${data.google_project.project.project_id}.iam.gserviceaccount.com"
+    builder          = local.vm_manager_sa["build"]
+    exec             = local.vm_manager_sa["exec"]
+  }
+
+  service_account_id = "projects/${data.google_project.project.project_id}/serviceAccounts/${local.vm_manager_sa["vm"]}"
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${each.value}"
+
+  depends_on = [module.sdv_wi]
+}
+
+# Managed VMs pull images from the platform repository only.
+resource "google_artifact_registry_repository_iam_member" "vm_manager_vm_reader" {
+  project    = data.google_project.project.project_id
+  location   = var.sdv_location
+  repository = var.sdv_artifact_registry_repository_id
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${local.vm_manager_sa["vm"]}"
+
+  depends_on = [module.sdv_artifact_registry, module.sdv_wi]
+}
+
 module "sdv_network" {
   source = "../sdv-network"
 
@@ -585,12 +743,34 @@ resource "google_compute_firewall" "allow_tcp_22" {
 
 }
 
+# SSH to VM Manager VMs, from IAP only. Commands and image builds connect through an IAP tunnel, so no node
+# or pod range is needed.
+resource "google_compute_firewall" "vm_manager_allow_iap_ssh" {
+  name     = "vm-manager-allow-iap-ssh"
+  network  = var.sdv_network
+  priority = 900 # Higher priority than deny rule (950)
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+
+  source_ranges           = ["35.235.240.0/20"] # Google Identity-Aware Proxy (IAP)
+  target_service_accounts = [local.vm_manager_sa["vm"]]
+
+  depends_on = [
+    module.sdv_network,
+    module.sdv_wi
+  ]
+}
+
 # ============================================
 # Explicit Deny Rules
 # Block SSH and RDP to satisfy security scanner
 # 
 # Priority ordering (lower number = higher priority, evaluated first):
 # 900: allow_tcp_22 (Cuttlefish IAP SSH) - EVALUATED FIRST
+# 900: vm_manager_allow_iap_ssh (VM Manager IAP SSH)
 # 900: allow_google_health_checks_gateway (Google health checks)
 # 950: deny_ssh_rdp_security_compliance (Deny SSH/RDP) - EVALUATED LAST
 #

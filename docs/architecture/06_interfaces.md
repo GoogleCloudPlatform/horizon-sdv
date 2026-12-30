@@ -144,3 +144,4 @@ Module Manager passes the cluster `MODULE_CONFIG` to every module chart as `conf
 | Key | Set by | Purpose |
 |---|---|---|
 | `config.modules.mtk-connect.containerImage` | Terraform, from the `mtk-connect-module-app` image | Full image reference of the MTK Connect controller. The `mtk-connect` module's operator chart requires it. |
+| `config.modules.vm-manager.containerImage` | Terraform, from the `vm-manager-module-app` image | Full image reference of the VM Manager controller. The `vm-manager` module's operator chart requires it. |

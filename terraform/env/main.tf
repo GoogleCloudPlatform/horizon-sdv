@@ -608,6 +608,70 @@ module "base" {
         sa_roles          = toset([])
         conditional_roles = []
       }
+    },
+    # VM Manager module, main environment only. The custom roles horizonVmManager*, the actAs grants and the
+    # Artifact Registry access are in terraform/modules/base. None of these accounts has a basic role or
+    # project-wide roles/iam.serviceAccountUser.
+    {
+      sa17 = {
+        account_id   = "gke-vm-manager-module-sa"
+        display_name = "VM Manager Module Controller"
+        description  = "vm-manager/vm-manager-controller: read VMs and images and delete orphans via Workload Identity"
+
+        gke_sas = [
+          {
+            gke_ns = "vm-manager"
+            gke_sa = "vm-manager-controller"
+          }
+        ]
+        roles = toset([])
+      }
+      sa18 = {
+        account_id   = "gke-vm-manager-build-sa"
+        display_name = "VM Manager Module Image Builder"
+        description  = "vm-manager/vm-manager-builder: build Compute Engine images with Packer via Workload Identity"
+
+        gke_sas = [
+          {
+            gke_ns = "vm-manager"
+            gke_sa = "vm-manager-builder"
+          }
+        ]
+        # osAdminLogin: Ansible needs root on the builder VM.
+        roles = toset([
+          "roles/compute.osAdminLogin",
+          "roles/iap.tunnelResourceAccessor"
+        ])
+      }
+      sa19 = {
+        account_id   = "gke-vm-manager-exec-sa"
+        display_name = "VM Manager Module Command Runner"
+        description  = "vm-manager/vm-manager-exec: run commands on managed VMs over IAP SSH via Workload Identity"
+
+        gke_sas = [
+          {
+            gke_ns = "vm-manager"
+            gke_sa = "vm-manager-exec"
+          }
+        ]
+        # osLogin, not osAdminLogin: commands from workflows run without sudo.
+        roles = toset([
+          "roles/compute.osLogin",
+          "roles/iap.tunnelResourceAccessor"
+        ])
+      }
+      sa20 = {
+        account_id   = "gke-vm-manager-vm-sa"
+        display_name = "VM Manager Module VM"
+        description  = "Service account attached to the VMs and image builder VMs of the VM Manager module"
+
+        # This identity is attached to VMs. No Kubernetes workload impersonates it.
+        gke_sas = []
+        roles = toset([
+          "roles/logging.logWriter",
+          "roles/monitoring.metricWriter"
+        ])
+      }
     }
   )
 

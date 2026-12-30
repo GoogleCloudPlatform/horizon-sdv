@@ -164,10 +164,10 @@ Main configuration file for the "base" module. Configure and set data to for oth
 Module `base` is responsible to set and config following parts:
 
 - Modules - The configuration uses multiple modules eg ../sdv-apis, ../sdv-secrets, ../sdv-wi, ../sdv-gcs, ../sdv-network, etc. Each module is responsible for specific tasks such as managing APIs, secrets, parameters service accounts, GCS buckets (`{project_id}-aaos`, `{project_id}-openbsw`), network configurations, DNS Zone management, GKE cluster setup, artifact registry, Container images, certificate management, SSL policy, and IAM roles. Additional buckets (`{project_id}-sample-workloads-data` via `sample-data` after `storage-gcs`; `{project_id}-argo-workflows` via `gitops/templates/argo-workflows-bucket.yaml` in the root `horizon-sdv` app) are provisioned via Argo CD.
-- Service Accounts and IAM Roles - Sets up IAM roles for the service account ${var.sdv_gcp_compute_sa_email} including roles/storage.objectUser, roles/compute.instanceAdmin.v1, roles/compute.networkAdmin, roles/iap.tunnelResourceAccessor, and roles/iam.serviceAccountUser.
+- Service Accounts and IAM Roles - Sets up IAM roles for the service account ${var.sdv_gcp_compute_sa_email} including roles/storage.objectUser, roles/compute.instanceAdmin.v1, roles/compute.networkAdmin, roles/iap.tunnelResourceAccessor, and roles/iam.serviceAccountUser. Also defines the custom roles of the Cloud Workstations, Storage GCS and VM Manager modules; for VM Manager see [Google Cloud identities](../gitops/modules/vm-manager-module/README.md#google-cloud-identities).
 - GKE Cluster Configuration - It defines a GKE cluster with four node pools: main, Android build, OpenBSW build, and utility. The node pools set specific configurations for machine types, node counts, and locations.
 - Secrets Management - The configuration includes a module for managing secrets with a map of secrets and their access rules for different GKE namespaces and service accounts.
-- Network configuration - Sets up a network and subnetwork with a router for network egress. A custom VPN firewall rule is defined to allow TCP port 22 for the service account ${var.sdv_gcp_compute_sa_email}.
+- Network configuration - Sets up a network and subnetwork with a router for network egress. A custom VPN firewall rule is defined to allow TCP port 22 for the service account ${var.sdv_gcp_compute_sa_email}. A second rule allows TCP port 22 from Identity-Aware Proxy only for VM Manager VMs (`gke-vm-manager-vm-sa`).
 - Artifact Registry and Certificate Management - The configuration includes modules for setting up an artifact registry and managing SSL certificates with specific parameters like sdv_artifact_registry_repository_id, location, sdv_ssl_certificate_name or domain_name.
 
 ## Module - sdv-apis
@@ -183,7 +183,7 @@ Creates Google Artifact Registry repository for docker repository for Horizon SD
 - Certificate Map Entry- A google_certificate_manager_certificate_map_entry is created per domain. Entries match by hostname. One entry is created for the apex, plus `*.<domain>` when DNS authorization is used, or `mcp.<domain>` when load-balancer authorization is used.
 
 ## Module - sdv-container-images
-Builds and pushes the required container images to Google Artifact Registry. Detects changes in container build files within `images/`, rebuilds and pushes images to Google Artifact Registry.
+Builds and pushes the required container images to Google Artifact Registry. Detects changes in container build files within `images/`, or within the `context_path` of an image that sets one, rebuilds and pushes images to Google Artifact Registry.
 
 `sdv_container_image_no_cache` defaults to `false`: Docker reuses unchanged layers. Set the environment variable `TF_VAR_sdv_container_image_no_cache=true` before the script to rerun every Dockerfile instruction for that apply, including `apk` and `apt` upgrades. Set it back to `false` before the next run to reuse the cache again.
 
