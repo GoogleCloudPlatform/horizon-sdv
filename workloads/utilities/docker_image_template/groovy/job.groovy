@@ -58,13 +58,6 @@ pipelineJob('Utilities/Docker Image Template') {
     }
 
     stringParam {
-      name('DOCKER_CREDENTIALS_URL')
-      defaultValue("${DOCKER_CREDENTIALS_URL}")
-      description('''<p>Docker credentials helper URL, e.g. <a target="_blank" href=https://cloud.google.com/artifact-registry/docs/docker/authentication#standalone-helper>credentials helper</a>.</p>''')
-      trim(true)
-    }
-
-    stringParam {
       name('GCLOUD_CLI_VERSION')
       defaultValue("${GCLOUD_CLI_VERSION}")
       description('''<p>Version of <a target="_blank" https://docs.cloud.google.com/sdk/docs/release-notes>Google Cloud CLI</a>, for example <code>591.0.0-0</code>.<br/>Note: Define <code>latest</code> if wishing to use the latest available version. A space or shell character is refused before the build starts.</p>''')

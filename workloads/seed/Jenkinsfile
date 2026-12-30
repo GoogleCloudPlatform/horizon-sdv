@@ -68,11 +68,6 @@ pipeline {
            description: '''<p>BuildKit tag, see <a target="_blank"  href=https://hub.docker.com/r/moby/buildkit>buildkit releases</a>.</p>''',
            trim: true)
 
-    string(name: 'DOCKER_CREDENTIALS_URL',
-           defaultValue: 'https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v2.1.29/docker-credential-gcr_linux_amd64-2.1.29.tar.gz',
-           description: '''<p>Docker credentials helper URL, e.g. <a target="_blank" href=https://cloud.google.com/artifact-registry/docs/docker/authentication#standalone-helper>credentials helper</a>.</p>''',
-           trim: true)
-
     string(name: 'GCLOUD_CLI_VERSION',
            defaultValue: '591.0.0-0',
            description: '''<p>Version of <a target="_blank" https://docs.cloud.google.com/sdk/docs/release-notes>Google Cloud CLI</a>.<br/>Note: Define <code>latest</code> if wishing to use the latest available version.</p>''',
@@ -296,7 +291,6 @@ pipeline {
                   ['${ARM64_SUBNETWORK}', "${ARM64_SUBNETWORK}"],
                   ['${NODEJS_VERSION}', "${NODEJS_VERSION}"],
                   ['${BUILDKIT_RELEASE_TAG}', "${BUILDKIT_RELEASE_TAG}"],
-                  ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"],
                   ['${USE_LOCAL_AOSP_MIRROR}', "${USE_LOCAL_AOSP_MIRROR}"],
                   ['${AOSP_MIRROR_DIR_NAME}', "${AOSP_MIRROR_DIR_NAME}"],
                   ['${MIRROR_WORKLOADS_ENV_IMAGE_NAME}', "${MIRROR_WORKLOADS_ENV_IMAGE_NAME}"],
@@ -370,7 +364,6 @@ pipeline {
                   ['${OPENBSW_GIT_BRANCH}', "${OPENBSW_GIT_BRANCH}"],
                   ['${NODEJS_VERSION}', "${NODEJS_VERSION}"],
                   ['${BUILDKIT_RELEASE_TAG}', "${BUILDKIT_RELEASE_TAG}"],
-                  ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"],
                   ['${ENABLE_GEMINI_AI_ASSISTANT}', "${ENABLE_GEMINI_AI_ASSISTANT}"],
                   ['${GEMINI_CLI_VERSION}', "${GEMINI_CLI_VERSION}"],
                   ['${GEMINI_PREVIEW_FEATURES}', "${GEMINI_PREVIEW_FEATURES}"],
@@ -429,7 +422,6 @@ pipeline {
                   ['${SAMPLE_BUILD_DOCKER_ARTIFACT_PATH_NAME}', "${SAMPLE_BUILD_DOCKER_ARTIFACT_PATH_NAME}"],
                   ['${SAMPLE_IMAGE_TAG}', "${SAMPLE_IMAGE_TAG}"],
                   ['${BUILDKIT_RELEASE_TAG}', "${BUILDKIT_RELEASE_TAG}"],
-                  ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"],
                   ['${HEADER_STYLE}', "${HEADER_STYLE}"],
                   ['${SEPARATOR_STYLE}', "${SEPARATOR_STYLE}"],
                   ['${HORIZON_SCM_URL}', "${HORIZON_SCM_URL}"],
@@ -489,7 +481,6 @@ pipeline {
                   ['${BUILDKIT_RELEASE_TAG}', "${BUILDKIT_RELEASE_TAG}"],
                   ['${GCLOUD_CLI_VERSION}', "${GCLOUD_CLI_VERSION}"],
                   ['${KUBECTL_VERSION}', "${KUBECTL_VERSION}"],
-                  ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"],
                   ['${UTILITIES_DOCKER_ARTIFACT_PATH_NAME}', "${UTILITIES_DOCKER_ARTIFACT_PATH_NAME}"],
                   ['${NODEJS_VERSION}', "${NODEJS_VERSION}"],
                   ['${ENABLE_GEMINI_AI_ASSISTANT}', "${ENABLE_GEMINI_AI_ASSISTANT}"],
@@ -559,7 +550,6 @@ pipeline {
                   ['${CLOUD_WS_HORIZON_ASFP_IMAGE_NAME}', "${CLOUD_WS_HORIZON_ASFP_IMAGE_NAME}"],
                   ['${CLOUD_WS_HORIZON_ANDROID_STUDIO_IMAGE_NAME}', "${CLOUD_WS_HORIZON_ANDROID_STUDIO_IMAGE_NAME}"],
                   ['${BUILDKIT_RELEASE_TAG}', "${BUILDKIT_RELEASE_TAG}"],
-                  ['${DOCKER_CREDENTIALS_URL}', "${DOCKER_CREDENTIALS_URL}"]
                 ]
 
                 def files = sh(returnStdout: true, script: "find workloads/cloud-workstations -name '*.groovy'").trim().split('\n')

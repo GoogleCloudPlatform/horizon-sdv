@@ -139,12 +139,6 @@ pipelineJob('Cloud-Workstations/Workstation-Image-Chain/Horizon AOSP Build Image
       description('''<p>BuildKit tag (<a target="_blank" href=https://hub.docker.com/r/moby/buildkit>releases</a>). Passed to triggered jobs.</p>''')
       trim(true)
     }
-    stringParam {
-      name('DOCKER_CREDENTIALS_URL')
-      defaultValue("${DOCKER_CREDENTIALS_URL}")
-      description('<p>Docker credentials helper URL. Passed to triggered jobs.</p>')
-      trim(true)
-    }
   }
 
   // Block while Workstation Images builders are running.

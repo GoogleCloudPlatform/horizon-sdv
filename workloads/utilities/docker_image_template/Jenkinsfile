@@ -88,16 +88,21 @@ pipeline {
           steps {
             script {
               currentBuild.description = "NO_PUSH=${env.NO_PUSH}" + "<br>" + "$BUILD_USER"
+              def chartValues = readYaml(file: 'workloads/common/common_docker_image/helm/values.yaml')
+              env.DOCKER_CREDENTIALS_URL = chartValues.defaults.dockerCredentialsUrl
             }
             container(name: 'buildkit') {
               catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 sh '''
-                  wget -nv -O docker-credential-gcr.tgz ${DOCKER_CREDENTIALS_URL}
-                  tar -zxf docker-credential-gcr.tgz
-                  chmod +x docker-credential-gcr && mv docker-credential-gcr /usr/bin/
-                  rm -f docker-credential-gcr*.tar.gz
-                  docker-credential-gcr configure-docker --registries=${REGISTRY}
+                  set -eu
+                  wget -nv -O /tmp/docker-credential-gcr.tgz "${DOCKER_CREDENTIALS_URL}"
+                  tar -zxf /tmp/docker-credential-gcr.tgz -C /tmp docker-credential-gcr
+                  mv /tmp/docker-credential-gcr /usr/bin/docker-credential-gcr
+                  rm -f /tmp/docker-credential-gcr.tgz
+                  chmod +x /usr/bin/docker-credential-gcr
+                  docker-credential-gcr configure-docker --registries="${REGISTRY}"
                 '''
+
               }
             }
           }

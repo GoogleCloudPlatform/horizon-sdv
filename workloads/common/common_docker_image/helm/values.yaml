@@ -30,7 +30,8 @@ localRepoMountPath: /workspace-local
 
 defaults:
   # Official linux/amd64 release. The build refuses any other remote URL and refuses the
-  # archive when its SHA-256 does not match dockerCredentialsSha256. Not a workflow parameter.
+  # archive when its SHA-256 does not match dockerCredentialsSha256. Not a workflow parameter
+  # and not a Jenkins job parameter. Jenkins docker-image jobs read dockerCredentialsUrl only.
   # When you change this URL, also update dockerCredentialsSha256 below to the SHA-256 of the
   # new archive (sha256sum <archive>). Otherwise the build fails at the checksum step.
   dockerCredentialsUrl: https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v2.1.29/docker-credential-gcr_linux_amd64-2.1.29.tar.gz
