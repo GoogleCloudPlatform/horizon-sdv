@@ -26,17 +26,14 @@ pipelineJob('Utilities/Docker Image Template') {
     stringParam {
       name('IMAGE_TAG')
       defaultValue('latest')
-      description('''<p><b>Mandatory:</b> Image tag for the builder image.</p>''')
+      description('''<p><b>Mandatory:</b> Image tag for the builder image, for example <code>latest</code>. Letters, digits, <code>.</code>, <code>_</code>, and <code>-</code> only. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
     stringParam {
       name('LINUX_DISTRIBUTION')
       defaultValue('debian:12')
-      description('''<p>Define the Linux distribution to use, e.g.</p></br>
-        <ul><li>debian:12</li>
-            <li>ubuntu:22.04</li>
-            <li>ubuntu:jammy-20251203</li></ul>''')
+      description('''<p>Define the Linux distribution to use, for example <code>debian:12</code>, <code>ubuntu:22.04</code>, or <code>ubuntu:jammy-20251203</code>. One image name, a colon, and a tag. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
@@ -56,7 +53,7 @@ pipelineJob('Utilities/Docker Image Template') {
     stringParam {
       name('BUILDKIT_RELEASE_TAG')
       defaultValue("${BUILDKIT_RELEASE_TAG}")
-      description('''<p>BuildKit tag, see <a target="_blank"  href=https://hub.docker.com/r/moby/buildkit>buildkit releases</a>.</p>''')
+      description('''<p>BuildKit tag, for example <code>v0.24.0</code>. See <a target="_blank"  href=https://hub.docker.com/r/moby/buildkit>buildkit releases</a>. Letters, digits, <code>.</code>, <code>_</code>, and <code>-</code> only.</p>''')
       trim(true)
     }
 
@@ -70,14 +67,14 @@ pipelineJob('Utilities/Docker Image Template') {
     stringParam {
       name('GCLOUD_CLI_VERSION')
       defaultValue("${GCLOUD_CLI_VERSION}")
-      description('''<p>Version of <a target="_blank" https://docs.cloud.google.com/sdk/docs/release-notes>Google Cloud CLI</a>.<br/>Note: Define <code>latest</code> if wishing to use the latest available version.</p>''')
+      description('''<p>Version of <a target="_blank" https://docs.cloud.google.com/sdk/docs/release-notes>Google Cloud CLI</a>, for example <code>591.0.0-0</code>.<br/>Note: Define <code>latest</code> if wishing to use the latest available version. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
     stringParam {
       name('KUBECTL_VERSION')
       defaultValue("${KUBECTL_VERSION}")
-      description('''<p>Version of <code>kubectl</code>. Typically based on <a target="_blank" https://docs.cloud.google.com/sdk/docs/release-notes>Google Cloud CLI</a><br/>Note: Define <code>latest</code> if wishing to use the latest available version.</p>''')
+      description('''<p>Version of <code>kubectl</code>, for example <code>1:591.0.0-0</code>. Typically based on <a target="_blank" https://docs.cloud.google.com/sdk/docs/release-notes>Google Cloud CLI</a><br/>Note: Define <code>latest</code> if wishing to use the latest available version. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
@@ -97,26 +94,26 @@ pipelineJob('Utilities/Docker Image Template') {
     stringParam {
       name('GEMINI_CLI_VERSION')
       defaultValue("${GEMINI_CLI_VERSION}")
-      description('''<p>The version of gemini-cli to be installed.<br/>
+      description('''<p>The version of gemini-cli to be installed, for example <code>0.1.0</code> or <code>latest</code>.<br/>
         <b>Default</b>: Latest available version.<br/>
-        <b>Reference</b>: Run <code>npm view @google/gemini-cli versions</code> for a full list of valid versions.</p>''')
+        <b>Reference</b>: Run <code>npm view @google/gemini-cli versions</code> for a full list of valid versions. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
     stringParam {
       name('ANTIGRAVITY_SDK_VERSION')
       defaultValue("${ANTIGRAVITY_SDK_VERSION}")
-      description('''<p>The version of google-antigravity SDK to be installed.<br/>
+      description('''<p>The version of google-antigravity SDK to be installed, for example <code>0.1.16</code>.<br/>
         <b>Default</b>: 0.1.16.<br/>
-        <b>Reference</b>: Run <code>pip index versions google-antigravity</code> for a full list of valid versions.</p>''')
+        <b>Reference</b>: Run <code>pip index versions google-antigravity</code> for a full list of valid versions. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
     stringParam {
       name('NODEJS_VERSION')
       defaultValue("${NODEJS_VERSION}")
-      description('''<p>NodeJS version.<br/>
-        This is installed using <i>nvm</i> on the instance template to be compatible with other tooling.</p>''')
+      description('''<p>NodeJS version, for example <code>25.2.1</code>, <code>latest</code>, <code>lts</code>, or <code>stable</code>.<br/>
+        This is installed using <i>nvm</i> on the instance template to be compatible with other tooling. A space or shell character is refused before the build starts.</p>''')
       trim(true)
     }
 
