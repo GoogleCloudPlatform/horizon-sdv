@@ -41,6 +41,8 @@ MAIN_RESOURCES = {
     ("NetworkPolicy", "vm-manager", "default-deny-all"),
     ("NetworkPolicy", "vm-manager", "allow-dns"),
     ("Namespace", None, "vm-manager-overview"),
+    ("NetworkPolicy", "vm-manager-overview", "default-deny-all"),
+    ("NetworkPolicy", "vm-manager-overview", "allow-overview-from-module-manager"),
     ("ConfigMap", "vm-manager-overview", "mod-vm-manager-overview-html"),
     ("Deployment", "vm-manager-overview", "mod-vm-manager-overview"),
     ("Service", "vm-manager-overview", "mod-vm-manager-overview"),
@@ -90,9 +92,29 @@ def check_main_environment():
             f"{sorted(resource_ids(rendered) ^ MAIN_RESOURCES, key=str)}"
         )
 
-    deny = next(doc for doc in rendered if doc["metadata"]["name"] == "default-deny-all")
-    if deny["spec"] != {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}:
-        fail(f"default-deny-all must block all ingress and egress, got {deny['spec']}")
+    for ns in ("vm-manager", "vm-manager-overview"):
+        deny = next(
+            doc
+            for doc in rendered
+            if doc["kind"] == "NetworkPolicy"
+            and doc["metadata"].get("namespace") == ns
+            and doc["metadata"]["name"] == "default-deny-all"
+        )
+        if deny["spec"] != {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}:
+            fail(f"default-deny-all in {ns} must block all ingress and egress, got {deny['spec']}")
+
+    deploy = next(doc for doc in rendered if doc["kind"] == "Deployment")
+    pod_spec = deploy["spec"]["template"]["spec"]
+    if pod_spec.get("automountServiceAccountToken") is not False:
+        fail("overview pod must set automountServiceAccountToken: false")
+    if pod_spec.get("securityContext", {}).get("runAsNonRoot") is not True:
+        fail("overview pod must set securityContext.runAsNonRoot: true")
+    nginx = pod_spec["containers"][0]
+    sec = nginx.get("securityContext", {})
+    if sec.get("allowPrivilegeEscalation") is not False or sec.get("readOnlyRootFilesystem") is not True:
+        fail(f"overview nginx container must harden securityContext, got {sec}")
+    if sec.get("capabilities", {}).get("drop") != ["ALL"]:
+        fail(f"overview nginx container must drop ALL capabilities, got {sec}")
 
     # null removes the key: a missing isSubEnvironment means the main environment.
     if resource_ids(render("config.isSubEnvironment=null")) != MAIN_RESOURCES:

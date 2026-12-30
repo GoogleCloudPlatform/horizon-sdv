@@ -61,5 +61,58 @@ spec:
       port: 53
     - protocol: TCP
       port: 53
+---
+# Baseline security perimeter for the <prefix>vm-manager-overview namespace: static nginx needs no egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: {{ .Values.overviewNamespace }}
+  labels:
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+---
+# Module Manager fetches the overview page (Service port 80 -> containerPort 8080);
+# kubelet HTTP probes originate from the node IP (primary subnet).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-overview-from-module-manager
+  namespace: {{ .Values.overviewNamespace }}
+  labels:
+    horizon-sdv.io/module: {{ .Values.moduleName | quote }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: module-overview
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .Values.config.namespacePrefix }}{{ .Values.moduleManagerNamespace }}
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: module-manager
+    ports:
+    - protocol: TCP
+      port: 8080
+  {{- range (.Values.config.probeSourceCIDRs | default (list "10.1.0.0/24" "10.2.0.0/24")) }}
+  - from:
+    - ipBlock:
+        cidr: {{ . | quote }}
+    ports:
+    - protocol: TCP
+      port: 8080
+  {{- end }}
 {{- end }}
 {{- end }}

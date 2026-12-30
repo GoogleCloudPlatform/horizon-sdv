@@ -58,7 +58,8 @@ The catalog entry is in `gitops/apps/module-manager/templates/module-catalog.yam
 | Namespace `<prefix>vm-manager` | - | Module-owned namespace |
 | NetworkPolicies `default-deny-all`, `allow-dns` | `<prefix>vm-manager` | Block all traffic to and from pods except DNS lookups. Created when `config.enableNetworkPolicies` is true, which is the platform default |
 | Namespace `<prefix>vm-manager-overview` | - | Namespace of the overview page |
-| ConfigMap, Deployment and Service `mod-vm-manager-overview` | `<prefix>vm-manager-overview` | Serve `portal/overview.html` to the Developer Portal on port 80 |
+| NetworkPolicies `default-deny-all`, `allow-overview-from-module-manager` | `<prefix>vm-manager-overview` | Block all egress and restrict ingress to Module Manager and kubelet probes on port 8080 when `config.enableNetworkPolicies` is true |
+| ConfigMap, Deployment and Service `mod-vm-manager-overview` | `<prefix>vm-manager-overview` | Serve `portal/overview.html` to the Developer Portal on Service port 80 (`nginx` runs non-root with a read-only root filesystem on container port 8080) |
 
 A workload added to `<prefix>vm-manager` needs its own NetworkPolicy for any traffic other than DNS.
 
@@ -71,7 +72,7 @@ Module Manager sets these values when the module is enabled. Do not set them in 
 | `moduleName` | `vm-manager`, from the catalog |
 | `overviewNamespace` | `overviewServiceNamespace` from the catalog |
 | `repo.url`, `repo.revision` | Git source of the module |
-| `config` | Platform configuration. The chart reads `namespacePrefix`, `isSubEnvironment`, `enableNetworkPolicies`, `nginx.image` and `nginx.tag` |
+| `config` | Platform configuration. The chart reads `namespacePrefix`, `isSubEnvironment`, `enableNetworkPolicies`, `probeSourceCIDRs`, `nginx.image` and `nginx.tag` |
 
 ## Enable and disable
 

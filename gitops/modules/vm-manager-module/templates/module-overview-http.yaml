@@ -14,7 +14,8 @@
 
 # In-cluster static overview HTML for the Developer Portal (Module Manager GET /modules/{name}/overview).
 # Synced with the parent module Application; not a separate Argo Application.
-# It has its own namespace, so the default-deny policy of <prefix>vm-manager needs no exception for it.
+# Runs in its own namespace (<prefix>vm-manager-overview) with a default-deny NetworkPolicy that allows
+# ingress only from Module Manager and kubelet probes (templates/network-policies.yaml).
 # Main environment only (gated by isSubEnvironment == false).
 {{- if not (default false .Values.config.isSubEnvironment) }}
 ---
@@ -40,6 +41,23 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 data:
+  default.conf: |
+    server {
+      listen 8080;
+      server_tokens off;
+
+      location = / {
+        root /usr/share/nginx/html;
+        try_files /index.html =404;
+        limit_except GET HEAD {
+          deny all;
+        }
+      }
+
+      location / {
+        return 404;
+      }
+    }
   index.html: |-
 {{ .Files.Get "portal/overview.html" | nindent 4 }}
 ---
@@ -66,16 +84,36 @@ spec:
         horizon-sdv.io/module: {{ .Values.moduleName | quote }}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: nginx
           image: {{ .Values.config.nginx.image }}:{{ .Values.config.nginx.tag }}
+          command: ["nginx", "-g", "daemon off;"]
           ports:
-            - containerPort: 80
+            - containerPort: 8080
               name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             - name: html
               mountPath: /usr/share/nginx/html
               readOnly: true
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /var/run
           readinessProbe:
             httpGet:
               path: /
@@ -98,6 +136,19 @@ spec:
         - name: html
           configMap:
             name: {{ .Values.overviewServiceName }}-html
+            items:
+              - key: index.html
+                path: index.html
+        - name: nginx-conf
+          configMap:
+            name: {{ .Values.overviewServiceName }}-html
+            items:
+              - key: default.conf
+                path: default.conf
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
