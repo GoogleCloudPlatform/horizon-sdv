@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-def model = ('${GEMINI_MODEL}' && '${GEMINI_MODEL}' != 'null' && !'${GEMINI_MODEL}'.contains('${')) ? "--model ${'${GEMINI_MODEL}'} " : ""
-
 pipelineJob('Android/Tests/CTS Execution') {
   description("""
     <br/><h3 style="margin-bottom: 10px;">CTS on Cuttlefish Job</h3>
@@ -43,21 +41,18 @@ pipelineJob('Android/Tests/CTS Execution') {
       <li>When debugging errors or failures, consider the <i>CVD Launcher</i> job for more
           detailed analysis — its optional AI Review is tailored to Cuttlefish / virtual-device
           triage.</li>
-      <li>Set <code>GEMINI_ANALYSE_ON_SUCCESS=true</code> to run AI Review on <b>passing</b>
-          builds too — required if you want Gemini artifacts
-          (<code>gemini-assist/</code>, <code>step*_output.md</code>) archived alongside a
+      <li>Set <code>AI_REVIEW_ANALYSE_ON_SUCCESS=true</code> to run AI Review on <b>passing</b>
+          builds too — required if you want AI review artifacts
+          (<code>gemini-assist/</code>, <code>traces/</code>) archived alongside a
           successful run.</li>
     </ul>
-    <p><b>Utilities — Gemini AI Assistant:</b></p>
+    <p><b>Utilities — AI Review utility:</b></p>
     <ul>
-      <li>Same prompts, <code>skills.yaml</code>, and artifact layout as in-pipeline AI Review —
-          iterate on triage or proposed fixes <b>without</b> re-running a lengthy CTS or
-          Cuttlefish job.</li>
-      <li>Supply the workspace or archived <code>test-results/</code> as inputs.</li>
-      <li>For <b>CVD/Cuttlefish-focused</b> review (success <b>or</b> failure), upload the
-          <b>CVD Launcher</b> sequenced prompts and <code>skills.yaml</code> (<b>not</b> the CTS
-          set) — their Phase 0 boot preflight auto-routes between boot-failure and runtime-issue
-          lanes.</li>
+      <li>Ad-hoc Antigravity review of archived artifacts without re-running a lengthy CTS or
+          Cuttlefish job. Point <code>GEMINI_ARTIFACTS_COMMAND</code> at the archived
+          <code>test-results/</code> (or equivalent).</li>
+      <li>For <b>CVD/Cuttlefish-focused</b> review, prefer the CVD Launcher skill path
+          (Antigravity classifies from the staged logs).</li>
     </ul>
     <h4 style="margin-bottom: 10px;">Important Notes</h4>
     <ul>
@@ -296,38 +291,23 @@ pipelineJob('Android/Tests/CTS Execution') {
     }
 
     booleanParam {
-      name('ENABLE_GEMINI_AI_ASSISTANT')
-      defaultValue(${ENABLE_GEMINI_AI_ASSISTANT})
-      description('''<p>Enable Gemini AI to support in diagnosis of test failures.</p>''')
+      name('ENABLE_AI_REVIEW')
+      defaultValue(${ENABLE_AI_REVIEW})
+      description('''<p>Enable AI review to support in diagnosis of test failures.</p>''')
     }
 
     choiceParam {
-      name('AI_REVIEW_RUNTIME')
-      description('''<p>AI Review runtime: <code>agy</code> (Antigravity SDK, default) or <code>gemini-cli</code> (CLI).</p>''')
-      choices(['agy', 'gemini-cli'])
-    }
-
-    choiceParam {
-      name('GEMINI_AI_EXECUTION_TIMEOUT_MINUTES')
+      name('AI_EXECUTION_TIMEOUT_MINUTES')
       description('''
-        <p>Maximum duration in minutes allowed for the Gemini assistant to run before automatic termination.</p>
+        <p>Maximum duration in minutes allowed for AI review to run before automatic termination.</p>
         <p><i>Note: This safety limit prevents hung processes and optimizes resource usage.</i></p>''')
       choices(['60', '45', '30', '20', '10', '90', '120'])
     }
 
     booleanParam {
-      name('GEMINI_ANALYSE_ON_SUCCESS')
+      name('AI_REVIEW_ANALYSE_ON_SUCCESS')
       defaultValue(false)
       description('''<p>Optional: also run the AI Review stage when the job result is <b>SUCCESS</b> (default is failure-only).<br/> Use this to surface hidden issues in CTS/CVD logs on otherwise-green runs.</p>''')
-    }
-
-    stringParam {
-      name('GEMINI_COMMAND_LINE')
-      defaultValue("gemini ${model} --yolo --output-format json")
-      description('''<p>Interface for the headless <a href="https://geminicli.com/docs/cli/headless/" target="_blank">gemini-cli</a>.</p>
-        <p>Use this to specify settings such as the <a href="https://ai.google.dev/gemini-api/docs/models" target="_blank">Gemini model</a>.</p>
-        <p><b>Note:</b> Prompts are piped via <b>stdin</b> and output is redirected to a JSON file.</p>''')
-      trim(true)
     }
 
     separator {

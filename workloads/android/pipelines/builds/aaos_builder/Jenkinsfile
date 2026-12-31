@@ -283,7 +283,7 @@ pipeline {
           when {
             allOf {
               expression { env.AAOS_LUNCH_TARGET }
-              expression { env.ENABLE_GEMINI_AI_ASSISTANT == 'true' }
+              expression { env.ENABLE_AI_REVIEW == 'true' }
               expression { currentBuild.currentResult == 'FAILURE' }
             }
           }
@@ -293,30 +293,24 @@ pipeline {
                 sh '''
                   set +ex
                   export PIPELINE_REPO_ROOT="${WORKSPACE}"
-                  export AI_REVIEW_RUNTIME="${AI_REVIEW_RUNTIME:-agy}"
-                  export GEMINI_ANALYSIS_PATH="/aaos-cache/aaos_builds"
+                  # Isolate AGY from shared /aaos-cache/aaos_builds (foreign out_sdv-* trees).
+                  # Leave WRITE_ROOT unset so ai_review_environment.sh keeps outputs under
+                  # WORKSPACE for archiveArtifacts; aaos_storage.sh uploads them from there.
+                  # BUILD_TAG has the job name: BUILD_NUMBER repeats across jobs that reuse the disk.
+                  export GEMINI_ANALYSIS_PATH="/aaos-cache/aaos_builds/.ai-review/$(printf '%s' "${BUILD_TAG}" | tr -c 'A-Za-z0-9._-' '_')"
+                  export AAOS_BUILD_RECORDS_DIR="${WORKSPACE}"
                   export GEMINI_HOOK_PROFILE="aaos"
                   export GEMINI_HOOK_DIR="workloads/android/pipelines/builds/aaos_builder/hooks"
-                  export GEMINI_PROMPT_FILE="${WORKSPACE}/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/step1_triage.txt"
-                  export GEMINI_PROMPT_FILE_2="${WORKSPACE}/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/step2_rca.txt"
-                  export GEMINI_PROMPT_FILE_3="${WORKSPACE}/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/step3_fixes.txt"
-                  export GEMINI_STEP2_PRIOR_CONTEXT_BYTES="${GEMINI_STEP2_PRIOR_CONTEXT_BYTES:-131072}"
                   export GEMINI_PREVIEW_FEATURES="${GEMINI_PREVIEW_FEATURES}"
                   [ "$GEMINI_LOCATION_GLOBAL" = "true" ] && export GOOGLE_CLOUD_LOCATION="global" || export GOOGLE_CLOUD_LOCATION="${CLOUD_REGION}"
                   export GOOGLE_CLOUD_PROJECT="${CLOUD_PROJECT}"
                   export GEMINI_MODEL="${GEMINI_MODEL:-}"
-                  export GEMINI_COMMAND_LINE="${GEMINI_COMMAND_LINE}"
-                  export GEMINI_AI_EXECUTION_TIMEOUT_MINUTES="${GEMINI_AI_EXECUTION_TIMEOUT_MINUTES:-60}"
-                  bash "${WORKSPACE}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+                  export AI_EXECUTION_TIMEOUT_MINUTES="${AI_EXECUTION_TIMEOUT_MINUTES:-60}"
+                  bash "${WORKSPACE}/workloads/common/agentic-ai/ai-review/run_ai_review.sh"
                   '''
               }
               archiveArtifacts artifacts: 'gemini-assist/*', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
               archiveArtifacts artifacts: 'traces/*.json', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
-              script {
-                if (params.AI_REVIEW_RUNTIME != 'agy') {
-                  archiveArtifacts artifacts: 'headless_output*.json', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: false
-                }
-              }
               script {
                 if (fileExists('gemini-client-error.zip')) {
                   archiveArtifacts artifacts: 'gemini-client-error.zip', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
@@ -333,7 +327,7 @@ pipeline {
               expression { env.AAOS_ARTIFACT_STORAGE_SOLUTION }
               anyOf {
                 expression { currentBuild.currentResult == 'SUCCESS' }
-                expression { env.ENABLE_GEMINI_AI_ASSISTANT == 'true' }
+                expression { env.ENABLE_AI_REVIEW == 'true' }
               }
             }
           }
@@ -356,7 +350,7 @@ pipeline {
                   AAOS_ARTIFACT_STORAGE_SOLUTION="${AAOS_ARTIFACT_STORAGE_SOLUTION}" \
                   STORAGE_BUCKET_DESTINATION="${STORAGE_BUCKET_DESTINATION}" \
                   STORAGE_LABELS="${STORAGE_LABELS}" \
-                  ENABLE_GEMINI_AI_ASSISTANT="${ENABLE_GEMINI_AI_ASSISTANT}" \
+                  ENABLE_AI_REVIEW="${ENABLE_AI_REVIEW}" \
                   AAOS_BUILD_STAGE_FAILED="${AAOS_BUILD_STAGE_FAILED}" \
                   ./workloads/android/pipelines/builds/aaos_builder/aaos_storage.sh
                 '''

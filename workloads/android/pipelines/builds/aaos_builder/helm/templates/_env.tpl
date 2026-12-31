@@ -55,8 +55,8 @@ envFrom:
   value: '{{ "{{" }}workflow.name{{ "}}" }}'
 - name: STORAGE_LABELS
   value: '{{ "{{" }}workflow.parameters.storageLabels{{ "}}" }}'
-- name: ENABLE_GEMINI_AI_ASSISTANT
-  value: '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}'
+- name: ENABLE_AI_REVIEW
+  value: '{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}'
 {{- if not .Values.cloudEnvConfigMapName }}
 - name: HORIZON_DOMAIN
   value: {{ .Values.spec.horizonDomain | quote }}

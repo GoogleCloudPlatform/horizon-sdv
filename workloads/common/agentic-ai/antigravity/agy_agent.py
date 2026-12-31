@@ -638,34 +638,72 @@ def build_agent_config(
     return LocalAgentConfig(**kwargs)
 
 
+def _step_type_name(entry: Any) -> str:
+    """Map an Antigravity conversation history entry to a short step label."""
+    step_type = getattr(entry, "type", None)
+    if step_type is not None:
+        name = getattr(step_type, "name", None) or getattr(step_type, "value", None)
+        if name:
+            return str(name).lower()
+        text = str(step_type)
+        if "." in text:
+            text = text.rsplit(".", 1)[-1]
+        if text and text != "UNKNOWN":
+            return text.lower()
+
+    tool_calls = getattr(entry, "tool_calls", None)
+    if tool_calls:
+        return "tool_call"
+
+    role = getattr(entry, "role", None)
+    if role == "function":
+        return "tool_response"
+    if role == "model":
+        return "model_turn"
+    return "thought"
+
+
 async def generate_agent_trace(agent) -> None:
     reporter = get_reporter()
-    # Clean compile across all internal history entries
-    for idx, entry in enumerate(agent.conversation.history):
-
-        if hasattr(entry, 'tool_calls') and entry.tool_calls:
-            step_type = "tool_call"
-        elif hasattr(entry, 'role') and entry.role == "function":
-            step_type = "tool_response"
-        elif hasattr(entry, 'role') and entry.role == "model":
-            step_type = "model_turn"
-        else:
-            step_type = "thought"
-
+    # Clean compile across all internal history entries (SDK Step objects).
+    for entry in agent.conversation.history:
         content_text = ""
-        if hasattr(entry, 'content'):
+        if getattr(entry, "content", None):
             content_text = str(entry.content)
-        elif hasattr(entry, 'parts'):
-            # Extracts pure text out of Multi-part Gemini payloads if present
-            content_text = " ".join(p.text for p in entry.parts if getattr(p, "text", None))
+        elif getattr(entry, "thinking", None):
+            content_text = str(entry.thinking)
+        elif hasattr(entry, "parts"):
+            content_text = " ".join(
+                p.text for p in entry.parts if getattr(p, "text", None)
+            )
         else:
             content_text = str(entry)
 
         reporter.record_step(
-            step_type=step_type,
+            step_type=_step_type_name(entry),
             content=str(content_text.strip()),
             raw_payload=entry,
         )
+
+
+def _select_usage_metadata(response: Any, conversation: Any) -> Any:
+    """Prefer response snapshot after the stream completes; fall back to session total."""
+    fallback = None
+    for candidate in (
+        getattr(response, "usage_metadata", None),
+        getattr(conversation, "total_usage", None),
+        getattr(conversation, "last_turn_usage", None),
+    ):
+        if candidate is None:
+            continue
+        if fallback is None:
+            fallback = candidate
+        total = getattr(candidate, "total_token_count", None)
+        if total is None and isinstance(candidate, dict):
+            total = candidate.get("total_token_count")
+        if total:
+            return candidate
+    return fallback
 
 
 async def analyze_failure(
@@ -756,33 +794,13 @@ async def analyze_failure(
         async with Agent(config) as agent:
             response = await agent.chat(prompt)
 
-            usage = getattr(agent.conversation, "total_usage", None)
-            reporter.set_total_usage(usage)
-            LOG.info(
-                "Token usage prompt_token_count=%s",
-                getattr(usage, "prompt_token_count", None),
-            )
-            reporter.log(
-                "TOTAL_USAGE",
-                "Total tokens usage information",
-                details={
-                    "prompt_tokens": getattr(usage, "prompt_token_count", None),
-                    "cached_tokens": getattr(usage, "cached_content_token_count", None),
-                    "output_tokens": getattr(usage, "candidates_token_count", None),
-                    "thought_tokens": getattr(usage, "thoughts_token_count", None),
-                    "total_tokens": getattr(usage, "total_token_count", None),
-                },
-            )
-            total_turns = getattr(agent.conversation, "turn_count", None) or 0
-            total_steps = len(getattr(agent.conversation, "history", None) or [])
-            reporter.set_total_turns_and_steps(total_turns, total_steps)
-
-            await generate_agent_trace(agent)
-
             # Record the actual model selected by the runtime.
             runtime_model = _model_used(config, agent)
             reporter.set_model(runtime_model or reporter.model)
 
+            # ChatResponse is lazy: usage_metadata / history finalize when the
+            # stream is consumed. Reading total_usage before structured_output()
+            # or text() left token_usage and step counts at zero in traces.
             analysis: HorizonAnalysis | None = None
             data = None
             try:
@@ -807,6 +825,29 @@ async def analyze_failure(
                     len(response_text),
                 )
                 analysis = parse_incomplete_response(response_text, failure_context)
+
+            usage = _select_usage_metadata(response, agent.conversation)
+            reporter.set_total_usage(usage)
+            LOG.info(
+                "Token usage prompt_token_count=%s total_token_count=%s",
+                getattr(usage, "prompt_token_count", None) if usage is not None else None,
+                getattr(usage, "total_token_count", None) if usage is not None else None,
+            )
+            reporter.log(
+                "TOTAL_USAGE",
+                "Total tokens usage information",
+                details={
+                    "prompt_tokens": getattr(usage, "prompt_token_count", None) if usage is not None else None,
+                    "cached_tokens": getattr(usage, "cached_content_token_count", None) if usage is not None else None,
+                    "output_tokens": getattr(usage, "candidates_token_count", None) if usage is not None else None,
+                    "thought_tokens": getattr(usage, "thoughts_token_count", None) if usage is not None else None,
+                    "total_tokens": getattr(usage, "total_token_count", None) if usage is not None else None,
+                },
+            )
+            total_turns = getattr(agent.conversation, "turn_count", None) or 0
+            total_steps = len(getattr(agent.conversation, "history", None) or [])
+            reporter.set_total_turns_and_steps(total_turns, total_steps)
+            await generate_agent_trace(agent)
 
             analysis = _stamp_runtime_fields(analysis, reporter.model)
 

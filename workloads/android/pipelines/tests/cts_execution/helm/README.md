@@ -36,7 +36,7 @@ Shared with CVD Launcher:
 | **`mtkConnectEnable`** | When `true`, MTK before CTS (needs workflows MTK secret). |
 | **`mtkConnectPublic`** | Default **`true`** — MTK testbench user **`everyone`**. Jenkins defaults private unless **`MTK_CONNECT_PUBLIC`** is checked. |
 | **`submittedBy`** | Same as **`cvd-launcher`**: Horizon API sets it to the caller's Keycloak username from the access token → pod **`BUILD_USER_ID`**. Empty → **`jenkins`**. |
-| **`enableGeminiAiAssistant`**, **`geminiAnalyseOnSuccess`** | Gemini DAG (failure / optional success review). |
+| **`enableAiReview`**, **`aiReviewAnalyseOnSuccess`** | AI review DAG (failure / optional success review). |
 
 Deploy-time only (Helm **`spec.*`**, not submit UI): `pipelineRepoUrl`, `cloudProject`, `androidTestsWorkflowArtifactFolder`, Gemini model/resources — see **`values.yaml`**.
 
@@ -51,18 +51,18 @@ Same model as **`cvd-launcher`**: Horizon API sets **`horizon-sdv.io/submitted-b
 - **List-only CTS** (`CTS_TEST_LISTS_ONLY`) is **Jenkins only**; Argo/webhook workflows always run full CTS on ephemeral GCE.
 - **`mtkConnectEnable`**: when true, runs MTK Connect before CTS (and keep-alive + stop paths aligned with Jenkins `cvdPipeline` + `ctsCvdPipelineHooks`).
 
-## Gemini AI Review
+## AI Review
 
-Same DAG pattern as **`cvd-launcher`**: **`prepare-gemini-on-*`** → **`gemini-ai-review-on-*`** using inline **`gemini-review`** (**`run_ai_review.sh`**, no cluster **`ai-review`** WorkflowTemplateRef), with **`cts_execution/prompt/sequenced`**.
+Same DAG pattern as **`cvd-launcher`**: **`prepare-ai-review-on-*`** → **`ai-review-on-*`** using inline **`ai-review`** (**`run_ai_review.sh`**, no cluster **`ai-review`** WorkflowTemplateRef). Skills come from **`workloads/common/agentic-ai/antigravity/skills/cts_execution/`**.
 
 | DAG step | Template | Role |
 |----------|----------|------|
-| **`prepare-gemini-on-failure`** / **`prepare-gemini-on-success`** | **`prepare-gemini-cts`** | **`gemini_argo_prepare_staging.sh`** with **`GEMINI_PREPARE_MODE=cts`** (Phase 0 suite file mirror + CVD unzip). |
-| **`gemini-ai-review-on-*`** | **`gemini-review`** | **`run_ai_review.sh`**; post-hook **`cts_execution/hooks/review-post-cts.sh`**. |
+| **`prepare-ai-review-on-failure`** / **`prepare-ai-review-on-success`** | **`prepare-ai-review-cts`** | **`gemini_argo_prepare_staging.sh`** with **`GEMINI_PREPARE_MODE=cts`** (Phase 0 suite file mirror + CVD unzip). Failure-path sets **`allowEmptyStaging=true`** so AI review still runs when the guest left no CTS/CVD logs (wrong instance template, KCC apply failure) — Jenkins failure-path parity. Success-path still skips when staging is empty. |
+| **`ai-review-on-*`** | **`ai-review`** | **`run_ai_review.sh`**; post-hook **`cts_execution/hooks/review-post-cts.sh`**. |
 
-Success-path steps require **`geminiAnalyseOnSuccess`** (Helm default **`spec.geminiAnalyseOnSuccess`**; webhook **`body.geminiAnalyseOnSuccess`**). Shared script and GCE driver docs: [`../../README.md`](../../README.md), **`cvd-launcher` chart README** for PVC/MTK skip/resource knobs and **single GCS upload** when Gemini is on (**`spec.geminiStagingStorageSize`**, **`spec.geminiPodResources`**, **`spec.geminiAiExecutionTimeoutMinutes`**).
+Success-path steps require **`aiReviewAnalyseOnSuccess`** (Helm default **`spec.aiReviewAnalyseOnSuccess`**; webhook **`body.aiReviewAnalyseOnSuccess`**). Shared script and GCE driver docs: [`../../README.md`](../../README.md), **`cvd-launcher` chart README** for PVC/MTK skip/resource knobs and **single GCS upload** when AI review is on (**`spec.geminiStagingStorageSize`**, **`spec.geminiPodResources`**, **`spec.aiExecutionTimeoutMinutes`**).
 
-**Gemini uploads (Argo):** **`gemini-review`** **`storageBucketDestination`** = **`{{tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri}}/gemini-ai-review`** (same **`…-aaos/…/CTS_Execution_Workflows/<timestamp>_<workflow.name>/`** prefix as test staging). Jenkins **`cts_execution/groovy/job.groovy`** uses copyArtifacts paths under **`…-aaos/Android/Tests/CTS_Execution`** when not using this chart.
+**AI Review uploads (Argo):** **`ai-review`** **`storageBucketDestination`** = **`{{tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri}}/ai-review`** (same **`…-aaos/…/CTS_Execution_Workflows/<timestamp>_<workflow.name>/`** prefix as test staging). Jenkins **`cts_execution/groovy/job.groovy`** uses copyArtifacts paths under **`…-aaos/Android/Tests/CTS_Execution`** when not using this chart.
 
 ## GitOps & IAM
 
@@ -94,7 +94,7 @@ argo submit --from workflowtemplate/cts-execution-on-gce -n <prefix>workflows \
   -p cuttlefishDownloadUrl='gs://<bucket>/path/to/cvd-artifacts/' \
   -p androidVersion=17 \
   -p ctsTestplan=cts-virtual-device-stable \
-  -p enableGeminiAiAssistant=false
+  -p enableAiReview=false
 ```
 
 **Webhook:** Sensor **`webhook-cts-execution-on-gce`** — maps **`body.horizonSubmittedBy`** → annotation and **`body.submittedBy`** → **`submittedBy`** (same as CVD launcher).

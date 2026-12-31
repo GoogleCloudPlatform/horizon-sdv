@@ -20,26 +20,28 @@
 #   Earlier in the workflow, the ephemeral-GCE pod downloaded the guest tarball into
 #   /tmp/cvd-argo-artifacts/cvd-argo-out. This script copies that tree into
 #   /workspace/test-results on the gemini-test-results PVC, unpacks Cuttlefish zip
-#   logs, and (for CTS) mirrors a few report files to the paths Gemini prompts expect.
+#   logs, and (for CTS) mirrors a few report files to the paths AI review skills expect.
 #
 #   If MTK Connect failed on the guest, we skip Gemini and optionally upload artifacts
 #   to GCS instead (same path as when AI review is disabled).
 #
-#   Next step in the DAG: gemini-review runs run_ai_review.sh with GEMINI_SKIP_MOVE_ARTIFACTS=1.
+#   Next step in the DAG: ai-review runs run_ai_review.sh with GEMINI_SKIP_MOVE_ARTIFACTS=1.
 #
 # Environment:
 #   WORKSPACE                     Pipeline repo root (may be /horizon with sharedPipelineWorkspace).
-#   GEMINI_TEST_RESULTS_DIR       Must match gemini-review PVC mount (default /workspace/test-results).
+#   GEMINI_TEST_RESULTS_DIR       Must match ai-review PVC mount (default /workspace/test-results).
 #   TEST_RESULTS_STAGING_GCS_URI  Per-run GCS prefix; used for MTK skip upload and artifact fallback.
 #   BUILD_NUMBER                  Matches workflow.uid in Argo (cuttlefish_logs zip name).
 #   GEMINI_PREPARE_MODE           cvd | cts
+#   GEMINI_ALLOW_EMPTY_STAGING    When true (failure-path prepare), still run AI review
+#                                 even with no CVD/CTS logs — Jenkins parity. Default false.
 #   CLOUD_PROJECT                 Required for MTK-skip staging upload path.
 
 set -euo pipefail
 
 export WORKSPACE="${WORKSPACE:-/workspace}"
 
-readonly GEMINI_SKIP_FLAG=/tmp/gemini-skip.flag
+readonly GEMINI_SKIP_FLAG=/tmp/ai-review-skip.flag
 readonly CVD_ARGO_ARTIFACT_ROOT=/tmp/cvd-argo-artifacts
 readonly CVD_ARGO_BUNDLE_DIR="${CVD_ARGO_ARTIFACT_ROOT}/cvd-argo-out"
 readonly MTK_FAILED_META="${CVD_ARGO_ARTIFACT_ROOT}/.meta/mtk_connect_stage_failed"
@@ -49,7 +51,7 @@ readonly GEMINI_CVD_LOGS_DIR="${GEMINI_TEST_RESULTS_DIR}/cvd"
 readonly GEMINI_CTS_RESULTS_DIR="${GEMINI_TEST_RESULTS_DIR}/cts"
 
 # -----------------------------------------------------------------------------
-# MTK skip (no gemini-review)
+# MTK skip (no ai-review)
 # -----------------------------------------------------------------------------
 # Guest writes .meta/mtk_connect_stage_failed when MTK --start fails; do not call Gemini.
 
@@ -193,11 +195,39 @@ function _gemini_report_log_inventory() {
 }
 
 # -----------------------------------------------------------------------------
+# _gemini_seed_empty_staging_context
+# -----------------------------------------------------------------------------
+# Failure-path prepare (GEMINI_ALLOW_EMPTY_STAGING=true): keep skipAiReview=false so
+# ai-review still runs (Jenkins always reviews on FAILURE even with sparse artifacts).
+# Seed a short host log so Antigravity has triage context for infra failures
+# (wrong/missing instance template, KCC apply failure, empty guest bundle).
+
+function _gemini_seed_empty_staging_context() {
+  mkdir -p "${GEMINI_CVD_LOGS_DIR}"
+  local seed="${GEMINI_CVD_LOGS_DIR}/launcher.log"
+  {
+    echo "[gemini] No guest CVD/CTS artifacts were staged for this failed run."
+    echo "[gemini] Likely causes: wrong or missing instance template, VM never started,"
+    echo "  gather_artifacts failed, or empty Argo/GCS ephemeral-output bundle."
+    echo "[gemini] Check the ephemeral GCE step logs for instanceTemplate / KCC errors."
+    echo "[gemini] GEMINI_PREPARE_MODE=${GEMINI_PREPARE_MODE:-cvd}"
+    echo "[gemini] staging_dir=${GEMINI_TEST_RESULTS_DIR}"
+  } >"${seed}"
+  echo "[gemini] empty staging: seeded ${seed}; AI review will still run (failure-path)" >&2
+}
+
+# -----------------------------------------------------------------------------
 # _gemini_skip_review_no_logs
 # -----------------------------------------------------------------------------
-# Avoid gemini-review on an empty PVC (would only see prompt/json noise).
+# Avoid ai-review on an empty PVC on the success path (would only see prompt/json noise).
+# On failure (GEMINI_ALLOW_EMPTY_STAGING=true), seed context and continue — Jenkins parity.
 
 function _gemini_skip_review_no_logs() {
+  if [[ "${GEMINI_ALLOW_EMPTY_STAGING:-false}" == "true" ]]; then
+    _gemini_seed_empty_staging_context
+    echo -n "false" >"${GEMINI_SKIP_FLAG}"
+    return 0
+  fi
   if [[ "${GEMINI_PREPARE_MODE:-cvd}" == "cts" ]]; then
     echo "[gemini] skipping AI review: no CTS suite artifacts or CVD logs under ${GEMINI_TEST_RESULTS_DIR}" >&2
   else
@@ -234,7 +264,9 @@ function _gemini_mirror_cts_phase0_files() {
     mirrored=true
   fi
 
-  [[ "${mirrored}" == true ]] && echo "[gemini] CTS Phase 0 files mirrored to test-results root" >&2
+  if [[ "${mirrored}" == true ]]; then
+    echo "[gemini] CTS Phase 0 files mirrored to test-results root" >&2
+  fi
 }
 
 # -----------------------------------------------------------------------------

@@ -22,7 +22,7 @@
 namespacePrefix: ""
 namespace: ""
 # Set by GitOps (userpass | app | none). Remote + userpass|app: prepare-pipeline-git-creds (umbrella) before git artifacts;
-# then again after the build step (refresh-pipeline-git-creds-after-build) so storage / gemini-review clones use a fresh ~1h token.
+# then again after the build step (refresh-pipeline-git-creds-after-build) so storage / ai-review clones use a fresh ~1h token.
 git:
   authMethod: ""
 # aaos, or abfs for the ABFS builder (values-abfs.yaml sets it with the ABFS defaults).
@@ -46,7 +46,7 @@ podGcStrategy: OnWorkflowCompletion
 cloudEnvConfigMapName: "horizon-workflow-cloud-env"
 # When true (and not using localRepoHostPath/localRepoPvcName): clone the pipeline repo once into a
 # per-workflow PVC (pipeline-workspace) and reuse it for clean|init|build|storage (avoids per-pod git inits and
-# GitHub App token expiry on long runs for those steps). Inline gemini-review may use its own git artifact clone to /workspace
+# GitHub App token expiry on long runs for those steps). Inline ai-review may use its own git artifact clone to /workspace
 # (not this PVC) when not using a local repo mount.
 # See docs/guides/plan_aaos_builder_shared_pipeline_workspace.md
 # Set here or override from GitOps workloads-android (same level as namespacePrefix / git).
@@ -98,25 +98,13 @@ spec:
   # When true, pods use workflow-executor-elevated (Terraform sdv_wi_service_accounts argo_workflows_elevated → gke-argo-workflows-elevated-sa). When false, use serviceAccountName below (argo_workflows → gke-argo-workflows-sa).
   useElevatedWorkflowIam: true
   serviceAccountName: workflow-executor
-  enableGeminiAiAssistant: "true"
-  # AI review execution runtime: agy (chart default) or gemini-cli.
-  aiReviewRuntime: "agy"
-  # Sequenced prompts for gemini-cli only. Antigravity ignores these and uses antigravity/skills/.
-  geminiPromptFile: /workspace/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/step1_triage.txt
-  geminiPromptFile2: /workspace/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/step2_rca.txt
-  geminiPromptFile3: /workspace/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/step3_fixes.txt
-  # skills.yaml for gemini_initialise. Used only when aiReviewRuntime is gemini-cli.
-  geminiSkillsYaml: /workspace/workloads/android/pipelines/builds/aaos_builder/prompt/sequenced/skills.yaml
+  enableAiReview: "true"
+  # AI review (Antigravity). geminiModel is exported as GEMINI_MODEL (empty: SDK default).
   geminiPreviewFeatures: "true"
   geminiLocationGlobal: "true"
-  # Build step only: when non-empty, build pod GEMINI_COMMAND_LINE becomes
-  #   gemini --model <geminiModel> --yolo --output-format json
-  # geminiCommandLine is used only when aiReviewRuntime is gemini-cli.
-  # geminiModel is exported as GEMINI_MODEL for both runtimes. Timeout and Vertex flags apply to both.
   geminiModel: ""
-  geminiCommandLine: gemini --yolo --output-format json
-  geminiAiExecutionTimeoutMinutes: "60"
-  # Pod CPU/memory for init, clean, storage, and inline gemini-review (Gemini) templates (not build).
+  aiExecutionTimeoutMinutes: "60"
+  # Pod CPU/memory for init, clean, storage, and inline ai-review templates (not build).
   workflowStepResources:
     fetchPipeline:
       requests:
@@ -146,7 +134,7 @@ spec:
       limits:
         cpu: "16000m"
         memory: "32Gi"
-    geminiReview:
+    aiReview:
       requests:
         cpu: "16000m"
         memory: "48Gi"
@@ -163,7 +151,6 @@ spec:
     nodejsVersion: "25.2.1"
     gcloudCliVersion: "591.0.0-0"
     kubectlVersion: "1:591.0.0-0"
-    enableGeminiAiAssistant: "true"
-    geminiCliVersion: "latest"
+    enableAiReview: "true"
     antigravitySdkVersion: "0.1.16"
     dryRun: "false"

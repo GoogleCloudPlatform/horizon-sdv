@@ -129,7 +129,7 @@ Dependencies: orchestrates downstream templates; no inputs.
               value: '{{ "{{" }}tasks.compute-vars.outputs.parameters.sdkAndroidVersion{{ "}}" }}'
 {{- if and (eq $auth "app") $remotePipeline }}
       - name: refresh-pipeline-git-creds-after-build
-        # Re-mint installation token (~1h TTL) into the per-workflow pipeline-git-creds Secret before storage / gemini-review git inits.
+        # Re-mint installation token (~1h TTL) into the per-workflow pipeline-git-creds Secret before storage / ai-review git inits.
         templateRef:
           name: prepare-pipeline-git-creds
           template: prepare-pipeline-git-creds
@@ -147,11 +147,11 @@ Dependencies: orchestrates downstream templates; no inputs.
           build.Failed ||
           build.Errored
 {{- end }}
-      - name: gemini-review
-        template: gemini-review
-        # Run only when a build task fails and Gemini AI assistant is enabled.
+      - name: ai-review
+        template: ai-review
+        # Run only when a build task fails and AI review is enabled.
         # Remote git: optional git artifact clones into /workspace for this step.
-        # Local repo: mount only, no git artifact. Runs workloads/common/agentic-ai/gemini/run_ai_review.sh.
+        # Local repo: mount only, no git artifact. Runs workloads/common/agentic-ai/ai-review/run_ai_review.sh.
         # App+remote: wait for post-build token refresh before git artifact init (same Secret name).
         depends: >-
 {{- if and (eq $auth "app") $remotePipeline }}
@@ -160,9 +160,9 @@ Dependencies: orchestrates downstream templates; no inputs.
           (build.Failed ||
           build.Errored)
         when: >-
-          '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == "true"
+          '{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == "true"
         arguments:
-{{- if eq (include "aaos-builder.useGeminiReviewGitArtifact" .) "true" }}
+{{- if eq (include "aaos-builder.useAiReviewGitArtifact" .) "true" }}
           # Per-step git clone into /workspace (separate from fetch-pipeline / pipeline-workspace used by clean|init|build|storage).
           artifacts:
             - name: pipeline-repo
@@ -174,16 +174,16 @@ Dependencies: orchestrates downstream templates; no inputs.
 {{- end }}
       - name: storage
         template: storage
-        # Always run after gemini-review completes. runAvdSdk is true only when build succeeded (skip aaos_avd_sdk on build failure).
+        # Always run after ai-review completes. runAvdSdk is true only when build succeeded (skip aaos_avd_sdk on build failure).
         depends: >-
 {{- if and (eq $auth "app") $remotePipeline }}
           refresh-pipeline-git-creds-after-build.Succeeded &&
 {{- end }}
           (build.Succeeded ||
-          gemini-review.Succeeded ||
-          gemini-review.Failed ||
-          gemini-review.Errored ||
-          gemini-review.Skipped)
+          ai-review.Succeeded ||
+          ai-review.Failed ||
+          ai-review.Errored ||
+          ai-review.Skipped)
         arguments:
           parameters:
             - name: sdkAndroidVersion

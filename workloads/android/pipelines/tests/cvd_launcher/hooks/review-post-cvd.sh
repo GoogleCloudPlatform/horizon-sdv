@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 # Description:
-#   Post-hook entry for CVD Launcher Argo gemini-review (GEMINI_HOOK_PROFILE=cvd).
+#   Post-hook entry for CVD Launcher Argo ai-review (GEMINI_HOOK_PROFILE=cvd).
 
 # shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/../../hooks/review-post-argowf.sh"

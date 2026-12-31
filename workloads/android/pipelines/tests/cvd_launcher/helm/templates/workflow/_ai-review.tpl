@@ -14,14 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 Description:
-  Argo templates for CVD Launcher Gemini review (no cluster WorkflowTemplateRef).
-  prepare-gemini-cvd → gemini_argo_prepare_staging.sh on PVC; gemini-review → run_ai_review.sh.
+  Argo templates for CVD Launcher AI review (no cluster WorkflowTemplateRef).
+  prepare-ai-review-cvd → gemini_argo_prepare_staging.sh on PVC; ai-review → run_ai_review.sh.
 */ -}}
 
-{{- define "cvd-launcher.template.prepare-gemini-cvd" -}}
+{{- define "cvd-launcher.template.prepare-ai-review-cvd" -}}
 {{- $root := . }}
 {{- $mono := include "cvd-launcher.pipelineMonorepoPath" $root }}
-    - name: prepare-gemini-cvd
+    - name: prepare-ai-review-cvd
       podSpecPatch: |
 {{- if eq (include "cvd-launcher.useSharedPipelineWorkspaceVolume" $root) "true" }}
 {{ include "cvd-launcher.podAffinitySameWorkflow" $root | nindent 8 }}
@@ -33,6 +33,9 @@ Description:
         parameters:
           - name: buildNumber
           - name: testResultsStagingGcsUri
+          - name: allowEmptyStaging
+            default: "false"
+            description: "When true (failure-path), still run AI review with no guest logs (Jenkins parity)."
         artifacts:
 {{- if eq (include "cvd-launcher.usePerPodGitArtifact" $root) "true" }}
 {{ include "cvd-launcher.pipelineRepoGitArtifactItem" $root | nindent 10 }}
@@ -42,9 +45,9 @@ Description:
             optional: true
       outputs:
         parameters:
-          - name: skipGemini
+          - name: skipAiReview
             valueFrom:
-              path: /tmp/gemini-skip.flag
+              path: /tmp/ai-review-skip.flag
 {{- if or $root.Values.spec.runPodLabels $root.Values.spec.runPodAnnotations }}
       metadata:
 {{- if $root.Values.spec.runPodLabels }}
@@ -75,6 +78,8 @@ Description:
             value: '{{ "{{" }}inputs.parameters.testResultsStagingGcsUri{{ "}}" }}'
           - name: BUILD_NUMBER
             value: '{{ "{{" }}inputs.parameters.buildNumber{{ "}}" }}'
+          - name: GEMINI_ALLOW_EMPTY_STAGING
+            value: '{{ "{{" }}inputs.parameters.allowEmptyStaging{{ "}}" }}'
         volumeMounts:
 {{- include "cvd-launcher.pipelineWorkspaceVolumeMounts" $root }}
           - name: gemini-test-results
@@ -99,9 +104,9 @@ Description:
             bash "${WORKSPACE}/workloads/android/pipelines/tests/gemini_argo_prepare_staging.sh"
 {{- end }}
 
-{{- define "cvd-launcher.template.gemini-review" -}}
+{{- define "cvd-launcher.template.ai-review" -}}
 {{- $root := . }}
-    - name: gemini-review
+    - name: ai-review
       inputs:
         parameters:
           - name: storageBucketDestination
@@ -142,8 +147,6 @@ Description:
             value: "/workspace"
           - name: WORKSPACE
             value: "/workspace"
-          - name: AI_REVIEW_RUNTIME
-            value: '{{ "{{" }}workflow.parameters.aiReviewRuntime{{ "}}" }}'
           - name: JOB_NAME
             value: '{{ "{{" }}workflow.name{{ "}}" }}'
           - name: BUILD_NUMBER
@@ -154,24 +157,14 @@ Description:
             value: "/workspace/test-results"
           - name: GEMINI_SKIP_MOVE_ARTIFACTS
             value: "1"
-          - name: GEMINI_PROMPT_FILE
-            value: "/workspace/workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/step1_triage.txt"
-          - name: GEMINI_PROMPT_FILE_2
-            value: "/workspace/workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/step2_rca.txt"
-          - name: GEMINI_PROMPT_FILE_3
-            value: "/workspace/workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/step3_fixes.txt"
-          - name: GEMINI_SKILLS_YAML
-            value: "/workspace/workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced/skills.yaml"
           - name: GEMINI_LOCATION_GLOBAL
             value: {{ $root.Values.spec.geminiLocationGlobal | default "true" | quote }}
           - name: GEMINI_PREVIEW_FEATURES
             value: {{ $root.Values.spec.geminiPreviewFeatures | default "true" | quote }}
-          - name: GEMINI_COMMAND_LINE
-            value: {{ include "cvd-launcher.geminiCommandLineResolved" $root | quote }}
-          - name: GEMINI_AI_EXECUTION_TIMEOUT_MINUTES
-            value: {{ $root.Values.spec.geminiAiExecutionTimeoutMinutes | default "60" | quote }}
-          - name: GEMINI_STEP2_PRIOR_CONTEXT_BYTES
-            value: {{ $root.Values.spec.geminiStep2PriorContextBytes | default "131072" | quote }}
+          - name: GEMINI_MODEL
+            value: {{ $root.Values.spec.geminiModel | default "" | quote }}
+          - name: AI_EXECUTION_TIMEOUT_MINUTES
+            value: {{ $root.Values.spec.aiExecutionTimeoutMinutes | default "60" | quote }}
           - name: GEMINI_ADDITIONAL_ARTIFACTS
             value: "/workspace/test-results/"
           - name: GEMINI_HOOK_PROFILE
@@ -209,5 +202,5 @@ Description:
           - name: gemini-test-results
             mountPath: /workspace/test-results
         args:
-          - bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+          - bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/ai-review/run_ai_review.sh"
 {{- end }}

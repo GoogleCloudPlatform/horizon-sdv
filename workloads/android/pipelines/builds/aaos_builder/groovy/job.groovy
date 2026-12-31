@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-def model = ('${GEMINI_MODEL}' && '${GEMINI_MODEL}' != 'null' && !'${GEMINI_MODEL}'.contains('${')) ? "--model ${'${GEMINI_MODEL}'} " : ""
-
 pipelineJob('Android/Builds/AAOS Builder') {
   description("""
     <br/><h3 style="margin-bottom: 10px;">Android Automotive Virtual Devices and Platform Targets Builder</h3>
@@ -151,30 +149,15 @@ pipelineJob('Android/Builds/AAOS Builder') {
     }
 
     booleanParam {
-      name('ENABLE_GEMINI_AI_ASSISTANT')
+      name('ENABLE_AI_REVIEW')
       defaultValue(true)
-      description('''<p>Enable Gemini AI assistant to provide potential solutions to any build failures.</p>''')
+      description('''<p>Enable AI review to provide potential solutions to any build failures.</p>''')
     }
 
     choiceParam {
-      name('AI_REVIEW_RUNTIME')
-      description('''<p>AI Review runtime: <code>agy</code> (Antigravity SDK, default) or <code>gemini-cli</code> (CLI).</p>''')
-      choices(['agy', 'gemini-cli'])
-    }
-  
-    stringParam {
-      name('GEMINI_COMMAND_LINE')
-      defaultValue("gemini ${model} --yolo --output-format json")
-      description('''<p>The headless <a href="https://geminicli.com/docs/cli/headless/" target="_blank">gemini cli</a>.</p>
-        <p>Use this to define such things as <a href="https://ai.google.dev/gemini-api/docs/models" target="_blank">Gemini model</a> to use.</p>
-        <p><b>Note:</b> We use <b>stdin</b> to pipe the prompt to gemini-cli and redirect output to json file.</p>''')
-      trim(true)
-    }
-
-    choiceParam {
-      name('GEMINI_AI_EXECUTION_TIMEOUT_MINUTES')
+      name('AI_EXECUTION_TIMEOUT_MINUTES')
       description('''
-        <p>Maximum duration in minutes allowed for the Gemini assistant to run before automatic termination.</p>
+        <p>Maximum duration in minutes allowed for AI review to run before automatic termination.</p>
         <p><i>Note: This safety limit prevents hung processes and optimizes resource usage.</i></p>''')
       choices(['60', '45', '30', '20', '10', '90', '120'])
     }

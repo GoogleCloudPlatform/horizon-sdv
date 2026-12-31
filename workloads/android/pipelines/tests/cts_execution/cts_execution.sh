@@ -139,7 +139,7 @@ function cts_store_results() {
     cp -f "${rdir}/latest/invocation_summary.txt" "${WORKSPACE}"/android-cts-results
 
     # Tradefed leaves results/latest as a symlink (often absolute under /opt/android-cts).
-    # Argo artifact init rejects those when prepare-gemini loads cvd-argo-artifacts.
+    # Argo artifact init rejects those when prepare-ai-review loads cvd-argo-artifacts.
     rm -f "${WORKSPACE}/android-cts-results/latest" 2>/dev/null || true
 
     # Publish HTML failures

@@ -15,7 +15,7 @@ limitations under the License.
 
 Description:
 ABFS build step: initialise, build, AI review, storage, cache sync, in one pod.
-Order: 6/10 (replaces init, build, gemini-review and storage).
+Order: 6/10 (replaces init, build, ai-review and storage).
 Dependencies: requires compute-vars output and clean completion.
 
 Why one pod: aaos_initialise.sh starts the cacheman daemon and mounts casfs
@@ -70,33 +70,20 @@ currentBuild.currentResult.
       - name: AAOS_MANIFEST_NAME
         value: "{{ "{{workflow.parameters.manifestName}}" }}"
 {{- include "aaos-builder.manifestUrlAllowEnv" . | nindent 6 }}
-      # AI review. Prompt and skills paths in values start with /workspace;
-      # the script below maps them onto the pipeline checkout of this pod.
-      - name: AI_REVIEW_RUNTIME
-        value: '{{ "{{" }}workflow.parameters.aiReviewRuntime{{ "}}" }}'
-      - name: GEMINI_PROMPT_FILE
-        value: {{ .Values.spec.geminiPromptFile | quote }}
-      - name: GEMINI_PROMPT_FILE_2
-        value: {{ .Values.spec.geminiPromptFile2 | default "" | quote }}
-      - name: GEMINI_PROMPT_FILE_3
-        value: {{ .Values.spec.geminiPromptFile3 | default "" | quote }}
-      - name: GEMINI_SKILLS_YAML
-        value: {{ required "spec.geminiSkillsYaml is required (filesystem path to skills.yaml for Gemini)" .Values.spec.geminiSkillsYaml | quote }}
+      # AI review (Antigravity).
       - name: GEMINI_LOCATION_GLOBAL
         value: {{ .Values.spec.geminiLocationGlobal | quote }}
       - name: GEMINI_PREVIEW_FEATURES
         value: {{ .Values.spec.geminiPreviewFeatures | quote }}
-      - name: GEMINI_COMMAND_LINE
-        value: {{ include "aaos-builder.geminiCommandLineResolved" . | quote }}
-      - name: GEMINI_AI_EXECUTION_TIMEOUT_MINUTES
-        value: {{ .Values.spec.geminiAiExecutionTimeoutMinutes | default "60" | quote }}
-      - name: GEMINI_STEP2_PRIOR_CONTEXT_BYTES
-        value: "131072"
-      # The ABFS workspace: /aaos-cache/abfs when cached, /abfs when not
-      # (aaos_environment.sh); the Jenkins job derives it the same way.
+      - name: GEMINI_MODEL
+        value: {{ .Values.spec.geminiModel | default "" | quote }}
+      - name: AI_EXECUTION_TIMEOUT_MINUTES
+        value: {{ .Values.spec.aiExecutionTimeoutMinutes | default "60" | quote }}
+      # Log-only staging under the ABFS workspace (not the casfs source tree).
+      # Cached: /aaos-cache/abfs/.ai-review/<workflow.name>; uncached: /abfs/.ai-review/...
       - name: GEMINI_ANALYSIS_PATH
-        value: '{{ printf "{{=workflow.parameters.abfsCachedBuild == \"true\" ? \"/aaos-cache/abfs\" : \"/abfs\"}}" }}'
-      # Gemini's own output goes to a plain directory on the PVC, outside the
+        value: '{{ printf "{{= (workflow.parameters.abfsCachedBuild == \"true\" ? \"/aaos-cache/abfs\" : \"/abfs\") + \"/.ai-review/\" + workflow.name }}" }}'
+      # AI review output goes to a plain directory on the PVC, outside the
       # casfs mount, where storage picks it up. Jenkins does not set this.
       - name: GEMINI_ARTIFACT_WRITE_ROOT
         value: "/aaos-cache/aaos_builds"
@@ -154,7 +141,7 @@ currentBuild.currentResult.
           "${SCRIPTS}/aaos_build.sh" || RESULT=FAILURE
         fi
 
-        if [ "${RESULT}" = "FAILURE" ] && [ "${ENABLE_GEMINI_AI_ASSISTANT:-false}" = "true" ]; then
+        if [ "${RESULT}" = "FAILURE" ] && [ "${ENABLE_AI_REVIEW:-false}" = "true" ]; then
           stage "AI Review"
           (
             export PIPELINE_REPO_ROOT="${REPO}"
@@ -162,15 +149,11 @@ currentBuild.currentResult.
             # review only: the build and storage scripts read the same variables.
             export JOB_NAME='{{ "{{" }}workflow.name{{ "}}" }}'
             export BUILD_NUMBER='{{ "{{" }}workflow.uid{{ "}}" }}'
-            export GEMINI_PROMPT_FILE="${GEMINI_PROMPT_FILE/#\/workspace/${REPO}}"
-            export GEMINI_PROMPT_FILE_2="${GEMINI_PROMPT_FILE_2/#\/workspace/${REPO}}"
-            export GEMINI_PROMPT_FILE_3="${GEMINI_PROMPT_FILE_3/#\/workspace/${REPO}}"
-            export GEMINI_SKILLS_YAML="${GEMINI_SKILLS_YAML/#\/workspace/${REPO}}"
-            bash "${REPO}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+            bash "${REPO}/workloads/common/agentic-ai/ai-review/run_ai_review.sh"
           ) || echo "AI review failed; the result is already FAILURE"
         fi
 
-        if [ -n "${AAOS_ARTIFACT_STORAGE_SOLUTION:-}" ] && { [ "${RESULT}" = "SUCCESS" ] || [ "${ENABLE_GEMINI_AI_ASSISTANT:-false}" = "true" ]; }; then
+        if [ -n "${AAOS_ARTIFACT_STORAGE_SOLUTION:-}" ] && { [ "${RESULT}" = "SUCCESS" ] || [ "${ENABLE_AI_REVIEW:-false}" = "true" ]; }; then
           stage "Storage"
           if [ "${RESULT}" = "SUCCESS" ]; then
             export AAOS_BUILD_STAGE_FAILED=false

@@ -124,23 +124,19 @@ This provides the branch/tag revision for the OpenBSW repository.
 ### `NODEJS_VERSION`
 Version of NodeJS to install across workloads.
 
-### `ENABLE_GEMINI_AI_ASSISTANT`
-Enable Gemini AI to support in diagnosis of build and test failures.
+### `ENABLE_AI_REVIEW`
+Enable AI review to support in diagnosis of build and test failures.
 
 ### `GEMINI_PREVIEW_FEATURES`
 Enable preview features to experiment with alternative model versions.
-For known issues and recommended settings, see [Gemini CLI integration](common/agentic-ai/gemini.md#known-issues).
+For known issues and recommended settings, see [AI review](common/agentic-ai/ai-review.md#known-issues).
 
 ### `GEMINI_LOCATION_GLOBAL`
 Change to global endpoint to allow for additional models.
-For known issues and recommended settings, see [Gemini CLI integration](common/agentic-ai/gemini.md#known-issues).
+For known issues and recommended settings, see [AI review](common/agentic-ai/ai-review.md#known-issues).
 
 ### `GEMINI_MODEL`
 Override the model to use.
-
-### `GEMINI_CLI_VERSION`
-The version of gemini-cli to be installed.
-Run `npm view @google/gemini-cli versions` for a full list of valid versions.
 
 ### `ANTIGRAVITY_SDK_VERSION`
 

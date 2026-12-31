@@ -37,7 +37,7 @@ workflow-executor-elevated
 
 {{/*
 True for the ABFS variant (values-abfs.yaml sets variant: abfs). It builds in one pod on the ABFS
-mount (_abfs-build.tpl) instead of the init, build, gemini-review and storage steps.
+mount (_abfs-build.tpl) instead of the init, build, ai-review and storage steps.
 */}}
 {{- define "aaos-builder.isAbfs" -}}
 {{- if eq (.Values.variant | default "aaos") "abfs" }}true{{- end -}}
@@ -71,19 +71,6 @@ Full Artifact Registry reference for the AAOS builder runtime image (tag from sp
 {{- end -}}
 
 {{/*
-Gemini CLI for the AAOS **build** step only (`GEMINI_COMMAND_LINE` in build container).
-When **spec.geminiModel** is set, emits `gemini --model … --yolo --output-format json`; else **spec.geminiCommandLine**.
-The **`gemini-review`** DAG step is an **inline** container template: it sets **`GEMINI_*`** / **`CLOUD_*`** env and runs **`workloads/common/agentic-ai/gemini/run_ai_review.sh`**. **`spec.gemini*`** keys tune both **build** and **inline gemini-review** unless you split them later.
-*/}}
-{{- define "aaos-builder.geminiCommandLineResolved" -}}
-{{- if .Values.spec.geminiModel -}}
-gemini --model {{ .Values.spec.geminiModel }} --yolo --output-format json
-{{- else -}}
-{{- .Values.spec.geminiCommandLine -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 True when using the per-workflow pipeline-workspace PVC (remote repo + sharedPipelineWorkspace).
 */}}
 {{- define "aaos-builder.useSharedPipelineWorkspaceVolume" -}}
@@ -99,10 +86,10 @@ Used by clean|init|build|storage (clean|abfs-build for ABFS) only when sharedPip
 {{- end -}}
 
 {{/*
-True when gemini-review should clone the pipeline repo via Argo git artifact into /workspace in its own pod.
+True when ai-review should clone the pipeline repo via Argo git artifact into /workspace in its own pod.
 Always for remote git (even when other WT steps use shared pipeline-workspace PVC at /horizon).
 */}}
-{{- define "aaos-builder.useGeminiReviewGitArtifact" -}}
+{{- define "aaos-builder.useAiReviewGitArtifact" -}}
 {{- if and (not (or .Values.localRepoHostPath .Values.localRepoPvcName)) }}true{{- end -}}
 {{- end -}}
 
@@ -115,7 +102,7 @@ using shared pipeline-workspace PVC (avoids Argo reserving /workspace for git in
 {{- end -}}
 
 {{/*
-Kubernetes resources block for spec.workflowStepResources.<step> (fetchPipeline, init, clean, storage, geminiReview; ABFS uses fetchPipeline and clean).
+Kubernetes resources block for spec.workflowStepResources.<step> (fetchPipeline, init, clean, storage, aiReview; ABFS uses fetchPipeline and clean).
 */}}
 {{- define "aaos-builder.workflowStepResources" -}}
 {{- $r := index .root.Values.spec.workflowStepResources .step }}
@@ -129,7 +116,7 @@ limits:
 
 {{/*
 Argo git artifact HTTPS credentials: GitHub App (per-workflow Secret) or PAT Secret name from spec.pipelineRepoSecret.
-Indent with nindent from each call site (e.g. nindent 10 under init git:, nindent 16 under gemini-review git:).
+Indent with nindent from each call site (e.g. nindent 10 under init git:, nindent 16 under ai-review git:).
 */}}
 {{- define "aaos-builder.gitArtifactCredsContent" -}}
 {{- $auth := include "aaos-builder.scmAuthMethod" . | trim -}}

@@ -15,8 +15,8 @@
 # limitations under the License.
 #
 # Description:
-#   Shared post-hook for CVD/CTS Argo gemini-review (review-post-cvd.sh / review-post-cts.sh).
-#   Uploads Gemini outputs and test-results via gemini_storage.sh after run_ai_review.sh.
+#   Shared post-hook for CVD/CTS Argo ai-review (review-post-cvd.sh / review-post-cts.sh).
+#   Uploads Gemini outputs and test-results via ai_review_storage.sh after run_ai_review.sh.
 
 set +e
 REPO_ROOT="${PIPELINE_REPO_ROOT:-${REPO_ROOT:-/workspace}}"
@@ -55,7 +55,7 @@ if [[ -n "${GEMINI_ARTIFACT_ROOT_NAME:-}" ]]; then
     done
 
     shopt -s nullglob
-    for _json in "${_results}"/headless_output*.json "${_results}"/gemini-client-error.zip; do
+    for _json in "${_results}"/gemini-client-error.zip; do
       mv "${_json}" "${_stage}/" \
         || echo "WARN: failed to move ${_json} to ${_stage}" >&2
     done
@@ -65,9 +65,9 @@ if [[ -n "${GEMINI_ARTIFACT_ROOT_NAME:-}" ]]; then
   fi
 
   # shellcheck disable=SC1091
-  source "${REPO_ROOT}/workloads/common/agentic-ai/gemini/gemini_environment.sh"
-  "${REPO_ROOT}/workloads/common/agentic-ai/gemini/gemini_storage.sh"
+  source "${REPO_ROOT}/workloads/common/agentic-ai/ai-review/ai_review_environment.sh"
+  "${REPO_ROOT}/workloads/common/agentic-ai/ai-review/ai_review_storage.sh"
   else
-    echo "WARN: GEMINI_ARTIFACT_ROOT_NAME set but no GEMINI_STORAGE_BUCKET_DESTINATION or Jenkins job/build; skipping gemini_storage.sh" >&2
+    echo "WARN: GEMINI_ARTIFACT_ROOT_NAME set but no GEMINI_STORAGE_BUCKET_DESTINATION or Jenkins job/build; skipping ai_review_storage.sh" >&2
   fi
 fi

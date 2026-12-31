@@ -14,12 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 Description:
-Inline Gemini review step (runs workloads/common/agentic-ai/gemini/run_ai_review.sh).
-Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
+Inline AI review step (runs workloads/common/agentic-ai/ai-review/run_ai_review.sh via Antigravity).
+Same pod volume wiring as build; env matches Jenkins AAOS AI review.
 */ -}}
 
-{{- define "aaos-builder.template.gemini-review" -}}
-- name: gemini-review
+{{- define "aaos-builder.template.ai-review" -}}
+- name: ai-review
   metadata:
     labels:
       aaos_pod: "true"
@@ -62,50 +62,22 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
       - name: WORKSPACE
         value: "/workspace"
 {{- end }}
-      - name: AI_REVIEW_RUNTIME
-        value: '{{ "{{" }}workflow.parameters.aiReviewRuntime{{ "}}" }}'
       - name: JOB_NAME
         value: '{{ "{{" }}workflow.name{{ "}}" }}'
       - name: BUILD_NUMBER
         value: '{{ "{{" }}workflow.uid{{ "}}" }}'
-      - name: GEMINI_PROMPT_FILE
-{{- if and (or .Values.localRepoHostPath .Values.localRepoPvcName) (hasPrefix "/workspace" .Values.spec.geminiPromptFile) }}
-        value: {{ printf "%s%s" .Values.localRepoMountPath (trimPrefix "/workspace" .Values.spec.geminiPromptFile) | quote }}
-{{- else }}
-        value: {{ .Values.spec.geminiPromptFile | quote }}
-{{- end }}
-      - name: GEMINI_PROMPT_FILE_2
-{{- if and (or .Values.localRepoHostPath .Values.localRepoPvcName) (hasPrefix "/workspace" (.Values.spec.geminiPromptFile2 | default "")) }}
-        value: {{ printf "%s%s" .Values.localRepoMountPath (trimPrefix "/workspace" .Values.spec.geminiPromptFile2) | quote }}
-{{- else }}
-        value: {{ .Values.spec.geminiPromptFile2 | default "" | quote }}
-{{- end }}
-      - name: GEMINI_PROMPT_FILE_3
-{{- if and (or .Values.localRepoHostPath .Values.localRepoPvcName) (hasPrefix "/workspace" (.Values.spec.geminiPromptFile3 | default "")) }}
-        value: {{ printf "%s%s" .Values.localRepoMountPath (trimPrefix "/workspace" .Values.spec.geminiPromptFile3) | quote }}
-{{- else }}
-        value: {{ .Values.spec.geminiPromptFile3 | default "" | quote }}
-{{- end }}
       - name: GEMINI_LOCATION_GLOBAL
         value: {{ .Values.spec.geminiLocationGlobal | quote }}
       - name: GEMINI_PREVIEW_FEATURES
         value: {{ .Values.spec.geminiPreviewFeatures | quote }}
-      - name: GEMINI_COMMAND_LINE
-        value: {{ include "aaos-builder.geminiCommandLineResolved" . | quote }}
-      - name: GEMINI_AI_EXECUTION_TIMEOUT_MINUTES
-        value: {{ .Values.spec.geminiAiExecutionTimeoutMinutes | default "60" | quote }}
-{{- $geminiSkillsYaml := required "spec.geminiSkillsYaml is required (filesystem path to skills.yaml for Gemini)" .Values.spec.geminiSkillsYaml }}
-      - name: GEMINI_SKILLS_YAML
-{{- if and (or .Values.localRepoHostPath .Values.localRepoPvcName) (hasPrefix "/workspace" $geminiSkillsYaml) }}
-        value: {{ printf "%s%s" .Values.localRepoMountPath (trimPrefix "/workspace" $geminiSkillsYaml) | quote }}
-{{- else }}
-        value: {{ $geminiSkillsYaml | quote }}
-{{- end }}
-      - name: GEMINI_STEP2_PRIOR_CONTEXT_BYTES
-        value: "131072"
+      - name: GEMINI_MODEL
+        value: {{ .Values.spec.geminiModel | default "" | quote }}
+      - name: AI_EXECUTION_TIMEOUT_MINUTES
+        value: {{ .Values.spec.aiExecutionTimeoutMinutes | default "60" | quote }}
+      # Log-only staging dir (no shared out_sdv-* trees from other lunch/jobs).
       - name: GEMINI_ANALYSIS_PATH
-        value: "/aaos-cache/aaos_builds"
-      # Write gemini-assist/ and CLI JSON on the workflow PVC so storage uploads them (not /workspace git clone).
+        value: '/aaos-cache/aaos_builds/.ai-review/{{ "{{" }}workflow.name{{ "}}" }}'
+      # Write gemini-assist/ and traces on the workflow PVC so storage uploads them (not /workspace git clone).
       - name: GEMINI_ARTIFACT_WRITE_ROOT
         value: "/aaos-cache/aaos_builds"
       - name: GEMINI_SKIP_MOVE_ARTIFACTS
@@ -115,7 +87,7 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
       - name: GEMINI_HOOK_DIR
         value: "workloads/android/pipelines/builds/aaos_builder/hooks"
     resources:
-{{- include "aaos-builder.workflowStepResources" (dict "root" . "step" "geminiReview") | nindent 6 }}
+{{- include "aaos-builder.workflowStepResources" (dict "root" . "step" "aiReview") | nindent 6 }}
     securityContext:
       privileged: true
     volumeMounts:
@@ -127,5 +99,5 @@ Same pod volume wiring as build; env matches Jenkins AAOS Gemini review.
         readOnly: true
 {{- end }}
     args:
-      - bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+      - bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/ai-review/run_ai_review.sh"
 {{- end }}

@@ -16,9 +16,9 @@
 #
 # Description:
 #   Upload VM artifact bundle to GEMINI_TEST_RESULTS_STAGING_URI via storage.sh
-#   (same entrypoint as gemini_storage.sh). Stages test-results/ for GCS layout parity.
+#   (same entrypoint as ai_review_storage.sh). Stages test-results/ for GCS layout parity.
 #
-#   Callers: cvd_argo_gce_ephemeral.sh (Gemini off), prepare-gemini MTK skip,
+#   Callers: cvd_argo_gce_ephemeral.sh (Gemini off), prepare-ai-review MTK skip,
 #   DAG sync-vm-staging-if-no-ai-review.
 
 set -euo pipefail

@@ -61,8 +61,7 @@ spec:
   nodejsVersion: "25.2.1"
   gcloudCliVersion: "591.0.0-0"
   kubectlVersion: "1:591.0.0-0"
-  enableGeminiAiAssistant: "true"
-  geminiCliVersion: "latest"
+  enableAiReview: "true"
   antigravitySdkVersion: "0.1.16"
   # Non-local: align with gitops config.workloads.android.url / .branch.
   # Platform GitOps: workloads-android Application (gitops/modules/workloads-android via Module Manager); CWT common-docker-image-build from module workloads-common.

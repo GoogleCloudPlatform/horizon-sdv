@@ -62,31 +62,31 @@ Deployed as an extra Helm source on the **workloads-android** Module Manager chi
 
 ## GCS staging (Argo vs Jenkins)
 
-- **Argo WorkflowTemplate** default **`workflow.parameters.storageBucketDestination`**: parent prefix `gs://<spec.cloudProject>-aaos/Android/Tests/<spec.androidTestsWorkflowArtifactFolder>` (default folder **`CVD_Launcher_Workflows`**). Template **`compute-test-results-staging-uri`** resolves once per run to **`…/<YYYY-MM-DD-HHMMSS>_<workflow.name>`**, matching **aaos-builder** **`storage`** layout; ephemeral sync and **prepare-gemini** use that URI.
+- **Argo WorkflowTemplate** default **`workflow.parameters.storageBucketDestination`**: parent prefix `gs://<spec.cloudProject>-aaos/Android/Tests/<spec.androidTestsWorkflowArtifactFolder>` (default folder **`CVD_Launcher_Workflows`**). Template **`compute-test-results-staging-uri`** resolves once per run to **`…/<YYYY-MM-DD-HHMMSS>_<workflow.name>`**, matching **aaos-builder** **`storage`** layout; ephemeral sync and **prepare-ai-review** use that URI.
 - **Jenkins** CVD Launcher may use **`STORAGE_BUCKET_DESTINATION`** / **`ANDROID_BUILD_BUCKET_ROOT_NAME`** under **`gs://…-aaos/…`** when operators configure it — not the same path as the workflow default.
 
 Override the folder segment via GitOps **`spec.androidTestsWorkflowArtifactFolder`** only (not exposed as a WorkflowTemplate submit parameter).
 
-## Gemini AI Review
+## AI Review
 
-When **`enableGeminiAiAssistant`** is **`true`**, the workflow runs **prepare** then **inline `gemini-review`** after the ephemeral VM stage (same **`run_ai_review.sh`** entrypoint as **aaos-builder** — no cluster **`ai-review`** WorkflowTemplateRef).
+When **`enableAiReview`** is **`true`**, the workflow runs **prepare** then **inline `ai-review`** after the ephemeral VM stage (same **`run_ai_review.sh`** entrypoint as **aaos-builder** — no cluster **`ai-review`** WorkflowTemplateRef).
 
 | DAG step | Template | Role |
 |----------|----------|------|
-| **`prepare-gemini-on-failure`** / **`prepare-gemini-on-success`** | **`prepare-gemini-cvd`** | Copies VM bundle into PVC **`gemini-test-results`** via **`gemini_argo_prepare_staging.sh`** (`GEMINI_PREPARE_MODE=cvd`). |
-| **`gemini-ai-review-on-failure`** / **`gemini-ai-review-on-success`** | **`gemini-review`** | Runs **`workloads/common/agentic-ai/gemini/run_ai_review.sh`** with **`GEMINI_SKIP_MOVE_ARTIFACTS=1`**; post-hook **`cvd_launcher/hooks/review-post-cvd.sh`** uploads via **`gemini_storage.sh`**. |
+| **`prepare-ai-review-on-failure`** / **`prepare-ai-review-on-success`** | **`prepare-ai-review-cvd`** | Copies VM bundle into PVC **`gemini-test-results`** via **`gemini_argo_prepare_staging.sh`** (`GEMINI_PREPARE_MODE=cvd`). Failure-path sets **`allowEmptyStaging=true`** so AI review still runs with no guest logs (Jenkins parity); success-path still skips empty staging. |
+| **`ai-review-on-failure`** / **`ai-review-on-success`** | **`ai-review`** | Runs **`workloads/common/agentic-ai/ai-review/run_ai_review.sh`** with **`GEMINI_SKIP_MOVE_ARTIFACTS=1`**; post-hook **`cvd_launcher/hooks/review-post-cvd.sh`** uploads via **`ai_review_storage.sh`**. |
 
-Success-path steps require workflow parameter **`geminiAnalyseOnSuccess`** (default from Helm **`spec.geminiAnalyseOnSuccess`**; override per submit / webhook **`body.geminiAnalyseOnSuccess`**).
+Success-path steps require workflow parameter **`aiReviewAnalyseOnSuccess`** (default from Helm **`spec.aiReviewAnalyseOnSuccess`**; override per submit / webhook **`body.aiReviewAnalyseOnSuccess`**).
 
 **Shared staging script:** [`../gemini_argo_prepare_staging.sh`](../gemini_argo_prepare_staging.sh) — merge **`cvd-argo-artifacts`**, unzip **`cuttlefish_logs-<BUILD_NUMBER>.zip`**, MTK-skip flag, optional GCS sync when review is skipped. See also [`../README.md`](../README.md).
 
-**`templates/workflow/_gemini.tpl`** defines **`prepare-gemini-cvd`**, **`gemini-review`**, and DAG parameter wiring. PVC size: **`spec.geminiStagingStorageSize`** (default **`5Gi`**). **`Workflow.spec.securityContext.fsGroup: 1000`** keeps the PVC group-writable for the builder image user.
+**`templates/workflow/_ai-review.tpl`** defines **`prepare-ai-review-cvd`**, **`ai-review`**, and DAG parameter wiring. PVC size: **`spec.geminiStagingStorageSize`** (default **`5Gi`**). **`Workflow.spec.securityContext.fsGroup: 1000`** keeps the PVC group-writable for the builder image user.
 
-**MTK vs Gemini:** When MTK Connect **`--start`** fails, the driver mirrors **`mtk_connect_stage_failed`** under **`cvd-argo-artifacts/.meta/`**; prepare writes **`skipGemini=true`** and **`gemini-ai-review-*`** is skipped (no analysis). Full runs **exit non-zero** from the guest when MTK start fails so the ephemeral step fails like Jenkins.
+**MTK vs AI Review:** When MTK Connect **`--start`** fails, the driver mirrors **`mtk_connect_stage_failed`** under **`cvd-argo-artifacts/.meta/`**; prepare writes **`skipAiReview=true`** and **`ai-review-*`** is skipped (no analysis). Full runs **exit non-zero** from the guest when MTK start fails so the ephemeral step fails like Jenkins.
 
-**Gemini uploads (Argo):** **`gemini-review`** receives **`storageBucketDestination`** = **`{{tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri}}/gemini-ai-review`** — same per-run prefix as VM/test staging (**`…-aaos/Android/Tests/CVD_Launcher_Workflows/<YYYY-MM-DD-HHMMSS>_<workflow.name>/`**), with a dedicated subfolder so **`gemini_storage.sh`** pre-upload cleanup does not remove sibling **`gcloud storage rsync`** artifacts. **`geminiArtifactRootName`** remains **`<cloudProject>-aaos`** for env/metadata helpers. Jenkins jobs use **`groovy/job.groovy`** copyArtifacts paths under **`…-aaos/Android/Tests/CVD_Launcher`** when not using this WorkflowTemplate.
+**AI Review uploads (Argo):** **`ai-review`** receives **`storageBucketDestination`** = **`{{tasks.compute-test-results-staging-uri.outputs.parameters.resolvedStagingUri}}/ai-review`** — same per-run prefix as VM/test staging (**`…-aaos/Android/Tests/CVD_Launcher_Workflows/<YYYY-MM-DD-HHMMSS>_<workflow.name>/`**), with a dedicated subfolder so **`ai_review_storage.sh`** pre-upload cleanup does not remove sibling **`gcloud storage rsync`** artifacts. **`geminiArtifactRootName`** remains **`<cloudProject>-aaos`** for env/metadata helpers. Jenkins jobs use **`groovy/job.groovy`** copyArtifacts paths under **`…-aaos/Android/Tests/CVD_Launcher`** when not using this WorkflowTemplate.
 
-**GCS upload (one `storage.sh` per run, Jenkins parity):** When **`enableGeminiAiAssistant`** is **`true`**, **`run-cvd-ephemeral-gce`** does **not** call **`cvd_argo_sync_vm_artifacts_to_staging.sh`** — uploads are **`sync-vm-staging-if-no-ai-review`** (Gemini on, no success review) or **`gemini_storage.sh`** after **`gemini-review`** (failure or **`geminiAnalyseOnSuccess`**). When Gemini is off, only the ephemeral step uploads.
+**GCS upload (one `storage.sh` per run, Jenkins parity):** When **`enableAiReview`** is **`true`**, **`run-cvd-ephemeral-gce`** does **not** call **`cvd_argo_sync_vm_artifacts_to_staging.sh`** — uploads are **`sync-vm-staging-if-no-ai-review`** (AI Review on, no success review) or **`ai_review_storage.sh`** after **`ai-review`** (failure or **`aiReviewAnalyseOnSuccess`**). When AI Review is off, only the ephemeral step uploads.
 
 ## MTK offline cleanup
 
@@ -132,7 +132,7 @@ helm template cvd-test workloads/android/pipelines/tests/cvd_launcher/helm \
 argo submit --from workflowtemplate/cvd-launcher-on-gce -n <prefix>workflows \
   -p instanceTemplateName=instance-template-cuttlefish-vm-main \
   -p cuttlefishDownloadUrl='gs://<bucket>/path/to/cvd-artifacts/' \
-  -p enableGeminiAiAssistant=false
+  -p enableAiReview=false
 ```
 
 **Webhook:** Sensor **`webhook-cvd-launcher-on-gce`** — `workflowTemplateName: cvd-launcher-on-gce` in the dispatch body. Horizon API sets **`horizonSubmittedBy`** (token subject), **`horizonSubmittedFrom`**, and **`submittedBy`** (username). Sensor maps **`body.horizonSubmittedBy`** to annotation **`horizon-sdv.io/submitted-by`**, and **`body.submittedBy`** to workflow parameter **`submittedBy`** and annotation **`horizon-sdv.io/submitted-by-name`**.

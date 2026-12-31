@@ -17,7 +17,7 @@
 Parameters after parallelSyncJobs (index 10), in the same order as
 workflowtemplates.yaml. Each maps to spec.arguments.parameters.<11 + position>.
 The standard job adds postRepoCommand. The ABFS variant adds its own list, which
-already includes postRepoCommand. aiReviewRuntime follows that list.
+already includes postRepoCommand.
 */}}
 {{- $tailParams := list "postRepoCommand" }}
 {{- if eq (include "aaos-builder.isAbfs" .) "true" }}
@@ -73,13 +73,11 @@ spec:
                     - name: buildCtsOnly
                     - name: forceImageBuild
                     - name: storageLabels
-                    - name: enableGeminiAiAssistant
+                    - name: enableAiReview
                     - name: parallelSyncJobs
 {{- range $tailParams }}
                     - name: {{ . }}
 {{- end }}
-                    - name: aiReviewRuntime
-                      value: {{ .Values.spec.aiReviewRuntime | default "agy" | quote }}
           parameters:
             - src:
                 dependencyName: webhook-dep
@@ -132,7 +130,7 @@ spec:
               dest: spec.arguments.parameters.8.value
             - src:
                 dependencyName: webhook-dep
-                dataKey: body.enableGeminiAiAssistant
+                dataKey: body.enableAiReview
               dest: spec.arguments.parameters.9.value
             - src:
                 dependencyName: webhook-dep
@@ -144,8 +142,3 @@ spec:
                 dataKey: body.{{ $p }}
               dest: spec.arguments.parameters.{{ add 11 $i }}.value
 {{- end }}
-            - src:
-                dependencyName: webhook-dep
-                dataKey: body.aiReviewRuntime
-                value: {{ .Values.spec.aiReviewRuntime | default "agy" | quote }}
-              dest: spec.arguments.parameters.{{ add 11 (len $tailParams) }}.value

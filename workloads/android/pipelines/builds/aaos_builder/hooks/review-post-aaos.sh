@@ -14,13 +14,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Review post-hook for geminiHookProfile=aaos (AAOS builder gemini-review step).
+# Review post-hook for geminiHookProfile=aaos (AAOS builder ai-review step).
 # Expects REPO_ROOT and GEMINI_ANALYSIS_PATH; cwd is typically GEMINI_ANALYSIS_PATH.
 
 set +e
 
 cd "${GEMINI_ANALYSIS_PATH%/}" || true
 repo forall -c 'git checkout -- .; git clean -xfd;' >/dev/null 2>&1 || true
-rm -f "${GEMINI_ANALYSIS_PATH%/}"/aaos-build*.* 2>/dev/null || true
+# Remove the staged copies. On Argo ABFS the analysis path holds the build records
+# themselves, which the storage step still has to upload.
+if [[ -n "${JENKINS_URL:-}" || -n "${HUDSON_URL:-}" || "${GEMINI_ANALYSIS_PATH}" == */.ai-review/* ]]; then
+  rm -f "${GEMINI_ANALYSIS_PATH%/}"/aaos-build*.* 2>/dev/null || true
+fi
 rm -f "${GEMINI_ANALYSIS_PATH%/}/aaos-build.log.tail" 2>/dev/null || true
 cd "${REPO_ROOT}" || true

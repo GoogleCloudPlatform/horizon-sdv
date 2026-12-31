@@ -295,6 +295,32 @@ AAOS_BUILD_INFO_FILE="${AAOS_BUILD_RECORDS_DIR}/aaos-build-info.txt"
 AAOS_BUILD_LOG_FILE="${AAOS_BUILD_RECORDS_DIR}/aaos-build.log"
 export AAOS_BUILD_RECORDS_DIR AAOS_BUILD_INFO_FILE AAOS_BUILD_LOG_FILE
 
+# Identity of this run: Argo workflow name, or Jenkins BUILD_TAG (job name and build number).
+# BUILD_NUMBER alone is not enough, two Jenkins jobs can have the same number.
+AAOS_RUN_ID="${WORKFLOW_NAME:-${BUILD_TAG:-}}"
+
+# Cache disks are retained and reused by later jobs, and the records are appended to.
+# The first step of a run removes the build records and AI review output that another
+# run left in the directory. Later steps of the same run find their own marker and keep them.
+function claim_run_directory() {
+    local dir="${1%/}"
+    local marker="${dir}/.aaos-run-id"
+    if [[ -z "${AAOS_RUN_ID}" || -z "${dir}" || ! -d "${dir}" ]]; then
+        return 0
+    fi
+    if [[ -f "${marker}" && "$(cat "${marker}")" == "${AAOS_RUN_ID}" ]]; then
+        return 0
+    fi
+    echo "Removing build records and AI review output of earlier runs from ${dir}"
+    rm -rf "${dir}/.ai-review" "${dir}/gemini-assist" "${dir}/traces" \
+        "${dir}/gemini-client-error.zip" "${dir}"/headless_output*.json \
+        "${dir}/aaos-build-info.txt" "${dir}"/aaos-build.log* \
+        || echo "WARNING: could not remove all files of earlier runs from ${dir}"
+    echo "${AAOS_RUN_ID}" > "${marker}" || echo "WARNING: could not write ${marker}"
+}
+claim_run_directory "${AAOS_BUILD_RECORDS_DIR}"
+claim_run_directory "${AAOS_CACHE_DIRECTORY}/${AAOS_BUILDS_DIRECTORY}"
+
 # Clean commands
 AAOS_CLEAN=${AAOS_CLEAN:-NO_CLEAN}
 
@@ -352,10 +378,10 @@ declare -a AAOS_ARTIFACT_LIST=(
     "${AAOS_BUILD_LOG_FILE}"
 )
 
-# Gemini AI assistant: only upload Gemini artifacts when build failed (AI Review ran)
-ENABLE_GEMINI_AI_ASSISTANT=${ENABLE_GEMINI_AI_ASSISTANT:-false}
+# AI review: only upload Gemini artifacts when build failed (AI Review ran)
+ENABLE_AI_REVIEW=${ENABLE_AI_REVIEW:-false}
 
-if [[ "${ENABLE_GEMINI_AI_ASSISTANT}" == "true" ]] && [[ "${AAOS_BUILD_STAGE_FAILED}" == "true" ]]; then
+if [[ "${ENABLE_AI_REVIEW}" == "true" ]] && [[ "${AAOS_BUILD_STAGE_FAILED}" == "true" ]]; then
     AAOS_ARTIFACT_LIST+=(
       "${ORIG_WORKSPACE}/gemini-assist/"
       "${ORIG_WORKSPACE}/*.json"
@@ -849,7 +875,7 @@ case "$0" in
 
         AAOS_BUILD_CTS=${AAOS_BUILD_CTS}
 
-        ENABLE_GEMINI_AI_ASSISTANT=${ENABLE_GEMINI_AI_ASSISTANT}
+        ENABLE_AI_REVIEW=${ENABLE_AI_REVIEW}
         "
         ;;
     *)
@@ -857,6 +883,7 @@ case "$0" in
 esac
 
 VARIABLES+="
+        AAOS_RUN_ID=${AAOS_RUN_ID}
         ORIG_WORKSPACE=${ORIG_WORKSPACE}
         WORKSPACE=${WORKSPACE}
         AAOS_BUILD_RECORDS_DIR=${AAOS_BUILD_RECORDS_DIR}

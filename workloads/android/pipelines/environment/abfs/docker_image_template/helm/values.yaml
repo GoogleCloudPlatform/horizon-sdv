@@ -62,8 +62,7 @@ spec:
   gcloudCliVersion: "591.0.0-0"
   kubectlVersion: "1:591.0.0-0"
   packerVersion: "1.15.0"
-  enableGeminiAiAssistant: "true"
-  geminiCliVersion: "latest"
+  enableAiReview: "true"
   antigravitySdkVersion: "0.1.16"
   # Non-local: GitOps overrides from config.workloads.android.url / .branch.
   pipelineRepoUrl: ""

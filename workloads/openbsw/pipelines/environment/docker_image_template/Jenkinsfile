@@ -121,8 +121,7 @@ pipeline {
                    --opt build-arg:RUSTUP_PROFILE="${RUSTUP_PROFILE}" \
                    --opt build-arg:RUST_EMBEDDED_TARGET="${RUST_EMBEDDED_TARGET}" \
                    --opt build-arg:CBINDGEN_VERSION="${CBINDGEN_VERSION}" \
-                   --opt build-arg:ENABLE_GEMINI_AI_ASSISTANT="${ENABLE_GEMINI_AI_ASSISTANT}" \
-                   --opt build-arg:GEMINI_CLI_VERSION="${GEMINI_CLI_VERSION}" \
+                   --opt build-arg:ENABLE_AI_REVIEW="${ENABLE_AI_REVIEW}" \
                    --opt build-arg:ANTIGRAVITY_SDK_VERSION="${ANTIGRAVITY_SDK_VERSION}" \
                    --opt platform=linux/amd64 \
                    --registry-auth-tlscontext host=${REGISTRY},insecure=true \

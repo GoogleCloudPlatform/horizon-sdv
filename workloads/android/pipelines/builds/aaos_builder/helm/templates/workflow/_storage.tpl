@@ -16,8 +16,8 @@ limitations under the License.
 Description:
 Artifact collection step for aaos-builder.
 Order: 10/10.
-Dependencies: runs after build tasks and optional gemini-review.
-Storage maps workflow.parameters.enableGeminiAiAssistant → ENABLE_GEMINI_AI_ASSISTANT
+Dependencies: runs after build tasks and optional ai-review.
+Storage maps workflow.parameters.enableAiReview → ENABLE_AI_REVIEW
 (via commonEnv) so aaos_environment.sh / aaos_storage.sh can derive Gemini artifacts.
 */ -}}
 
@@ -61,7 +61,7 @@ Storage maps workflow.parameters.enableGeminiAiAssistant → ENABLE_GEMINI_AI_AS
     command: [bash, -euo, pipefail, -c]
 {{- include "aaos-builder.cloudEnvFrom" . | nindent 4 }}
     env:
-      # commonEnv includes ENABLE_GEMINI_AI_ASSISTANT from workflow.parameters.enableGeminiAiAssistant
+      # commonEnv includes ENABLE_AI_REVIEW from workflow.parameters.enableAiReview
 {{- include "aaos-builder.commonEnv" . | nindent 6 }}
 {{- include "aaos-builder.androidVersionEnv" . | nindent 6 }}
 {{- include "aaos-builder.sdkAndroidVersionEnv" . | nindent 6 }}

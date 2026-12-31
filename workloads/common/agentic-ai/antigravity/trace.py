@@ -315,12 +315,36 @@ class AgentCloudLoggingReporter:
         if usage is None:
             return
 
+        def _count(obj: Any, *names: str) -> int:
+            if isinstance(obj, dict):
+                for name in names:
+                    if name in obj and obj[name] is not None:
+                        try:
+                            return int(obj[name])
+                        except (TypeError, ValueError):
+                            return 0
+                return 0
+            for name in names:
+                val = getattr(obj, name, None)
+                if val is not None:
+                    try:
+                        return int(val)
+                    except (TypeError, ValueError):
+                        return 0
+            return 0
+
         self.token_usage = TokenMetrics(
-            prompt_tokens=getattr(usage, "prompt_token_count", 0) or 0,
-            cached_tokens=getattr(usage, "cached_content_token_count", 0) or 0,
-            output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
-            thought_tokens=getattr(usage, "thoughts_token_count", 0) or 0,
-            total_tokens=getattr(usage, "total_token_count", 0) or 0,
+            prompt_tokens=_count(usage, "prompt_token_count", "prompt_tokens"),
+            cached_tokens=_count(
+                usage, "cached_content_token_count", "cached_tokens"
+            ),
+            output_tokens=_count(
+                usage, "candidates_token_count", "output_tokens"
+            ),
+            thought_tokens=_count(
+                usage, "thoughts_token_count", "thought_tokens"
+            ),
+            total_tokens=_count(usage, "total_token_count", "total_tokens"),
         )
 
     def set_total_turns_and_steps(self, 

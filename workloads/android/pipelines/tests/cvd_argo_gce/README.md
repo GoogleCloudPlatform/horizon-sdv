@@ -22,8 +22,8 @@ Argo workflow pod orchestrates a short-lived Cuttlefish VM via **KCC `ComputeIns
 2. **Guest startup** downloads those files, unpacks the repo into `/tmp/cvd-argo-ws-<vm>`, and runs **`cvd_argo_remote_entry.sh` twice**:
    - **main** — start Cuttlefish, optional MTK Connect, run CTS if applicable, optional keep-alive.
    - **teardown** — stop MTK and Cuttlefish, **gather logs** into `cvd-argo-artifacts.tgz`, upload to GCS.
-3. **Workflow pod** polls `status.json` on GCS, streams guest logs (serial port 2 or Cloud Logging), downloads the artifact tarball into `/tmp/cvd-argo-artifacts`, and deletes the VM CR. It does **not** run **`storage.sh`** when Gemini is enabled (avoids a second upload after **`gemini-review`**).
-4. **If Gemini is enabled**, a later pod runs **`gemini_argo_prepare_staging.sh`**, then **`gemini-review`** uploads via **`gemini_storage.sh`**; or **`sync-vm-staging-if-no-ai-review`** uploads when success review is off.
+3. **Workflow pod** polls `status.json` on GCS, streams guest logs (serial port 2 or Cloud Logging), downloads the artifact tarball into `/tmp/cvd-argo-artifacts`, and deletes the VM CR. It does **not** run **`storage.sh`** when AI Review is enabled (avoids a second upload after **`ai-review`**).
+4. **If AI Review is enabled**, a later pod runs **`gemini_argo_prepare_staging.sh`**, then **`ai-review`** uploads via **`ai_review_storage.sh`**; or **`sync-vm-staging-if-no-ai-review`** uploads when success review is off.
 
 The pod never SSHs to the VM; GCS and serial/Cloud Logging are the only control plane.
 
@@ -134,9 +134,9 @@ On **teardown**, `gather_artifacts` in `cvd_argo_remote_entry.sh` builds `/tmp/c
 - Per-instance logs under `cvd/cvd-*/logs/` (includes `kernel.log` for Gemini)
 - CTS result trees when the run executed CTS
 
-Before tarring, **`gather_artifacts`** removes symlinks from the bundle (Tradefed **`results/latest`** often points at absolute paths under **`/opt/android-cts`**; Argo artifact init rejects those and **`prepare-gemini-on-failure`** init fails with `illegal symlink target`). **`cts_store_results`** also drops **`android-cts-results/latest`** after copying suite files to the workspace root.
+Before tarring, **`gather_artifacts`** removes symlinks from the bundle (Tradefed **`results/latest`** often points at absolute paths under **`/opt/android-cts`**; Argo artifact init rejects those and **`prepare-ai-review-on-failure`** init fails with `illegal symlink target`). **`cts_store_results`** also drops **`android-cts-results/latest`** after copying suite files to the workspace root.
 
-That directory is tarred as `cvd-argo-artifacts.tgz` and uploaded to GCS. The ephemeral-GCE pod extracts it to `/tmp/cvd-argo-artifacts/cvd-argo-out`. **`gemini_argo_prepare_staging.sh`** then merges it into `/workspace/test-results` and unzips Cuttlefish archives before `gemini-review`.
+That directory is tarred as `cvd-argo-artifacts.tgz` and uploaded to GCS. The ephemeral-GCE pod extracts it to `/tmp/cvd-argo-artifacts/cvd-argo-out`. **`gemini_argo_prepare_staging.sh`** then merges it into `/workspace/test-results` and unzips Cuttlefish archives before `ai-review`.
 
 If **`HOME` was unset** on the guest (common for metadata startup), gather used to fail under `set -u`; `cvd_argo_guest_common.sh` sets `HOME` before any gather path runs.
 

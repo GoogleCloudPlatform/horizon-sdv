@@ -21,7 +21,7 @@
 // cloud costs.
 @Library('cvd-pipeline-shared-library') _
 
-// AI Review: preset cvd (Cuttlefish/host artifacts only; prompts in cvd_launcher/prompt/sequenced).
+// AI Review: preset cvd (Cuttlefish/host artifacts only; Antigravity skills/cvd_launcher).
 cvdPipeline(
   aiReview: [
     preset: 'cvd'

@@ -217,26 +217,11 @@ For GCS buckets, these labels can be applied as key=value pairs and can be provi
 
 E.g. `Release=X.Y.Z,Workload=Android`
 
-### `ENABLE_GEMINI_AI_ASSISTANT`
+### `ENABLE_AI_REVIEW`
 
-Enable Gemini AI to support in diagnosis of build and test failures.
+Enable AI review to support in diagnosis of build and test failures. Uses Antigravity skills under `workloads/common/agentic-ai/antigravity/skills/`. The Argo equivalent is WorkflowTemplate `aaos-builder-abfs`.
 
-### Gemini prompts
-
-The job uses the prompt file from the repository only; there is no Jenkins parameter to override it (sequenced: `aaos_builder/prompt/sequenced/step1_triage.txt`, `step2_rca.txt`, `step3_fixes.txt`).
-
-### `GEMINI_COMMAND_LINE`
-
-Interface for the headless [gemini-cli](https://geminicli.com/docs/cli/headless/).
-Use this to specify settings such as the [Gemini model](https://ai.google.dev/gemini-api/docs/models) etc, e.g.
-`--debug` to include debug output.
-Note: Prompts are piped via `stdin` and output is redirected to a JSON file. Antigravity does not read this parameter.
-
-### `AI_REVIEW_RUNTIME`
-
-`agy` (Antigravity, default) or `gemini-cli`. Jenkins lists `agy` first. When the variable is unset, `run_ai_review.sh` uses `agy`. The Argo equivalent is WorkflowTemplate `aaos-builder-abfs`.
-
-### `GEMINI_AI_EXECUTION_TIMEOUT_MINUTES`
+### `AI_EXECUTION_TIMEOUT_MINUTES`
 
 Maximum duration in minutes before the review is terminated. Jenkins choices are `60`, `45`, `30`, `20`, `10`, `90`, and `120` (first choice `60`). When unset, `run_ai_review.sh` uses 60 minutes.
 

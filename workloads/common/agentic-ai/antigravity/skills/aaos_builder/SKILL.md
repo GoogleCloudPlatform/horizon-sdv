@@ -47,6 +47,14 @@ Complete these stages in order in one autonomous session:
     to the specific module directory derived from the error (e.g. `packages/services/Car/...`).
   - If a search times out or returns excessive results, **narrow** the path or
     switch to `VIEW_FILE`—**never widen** search scope.
+- **Single-build binding (mandatory)**:
+  - Read `aaos-build-info.txt` first and treat `AAOS_LUNCH_TARGET` /
+    `AAOS_RUN_ID` as ground truth for **this** job.
+  - Never attribute failures from a different `out_sdv-<other-lunch>/` tree,
+    another build number, or another workflow name to this job.
+  - If a log path or `OUT_DIR` disagrees with `AAOS_LUNCH_TARGET` in
+    `aaos-build-info.txt`, ignore that path—it is contamination from a shared
+    cache / concurrent job.
 
 ## Triage
 - Check the seed log tail first. If absent or truncated, read `aaos-build.log.tail`
@@ -58,7 +66,8 @@ Complete these stages in order in one autonomous session:
 - Ignore generic high-level summary noise; anchor on the initial fatal diagnostic.
 - Differentiate frontend (Soong/Android.bp parsing) vs backend (compiler/linker/kapt)
   issues from log text alone.
-- Use `aaos-build-info.txt` once for product, lunch target, and platform version context.
+- Use `aaos-build-info.txt` once for product, lunch target, and platform version
+  context, and keep that lunch target as the only valid product/OUT_DIR identity.
 
 ## Root-cause analysis
 

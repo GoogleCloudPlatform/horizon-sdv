@@ -29,13 +29,12 @@ ARG GCLOUD_CLI_VERSION="latest"
 ARG KUBECTL_VERSION="latest"
 ARG PACKER_VERSION="1.15.0"
 
-# Install gemini-cli if enabled.
-ARG ENABLE_GEMINI_AI_ASSISTANT="false"
-ARG GEMINI_CLI_VERSION="latest"
+# Install AI review tooling (Antigravity) if enabled.
+ARG ENABLE_AI_REVIEW="false"
 ARG ANTIGRAVITY_SDK_VERSION="0.1.16"
 
 # Install packages required for building AAOSP targets.
-# libsecret-1-0: Secret Service API (libsecret-1.so.0) for gemini-cli / credential helpers in-container.
+# libsecret-1-0: Secret Service API (libsecret-1.so.0) for credential helpers in-container.
 # git-lfs: Git Large File Storage, for repositories that keep large files as LFS objects.
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends apt-utils && \
@@ -112,7 +111,7 @@ RUN git config --global user.email "aaosp.jenkins@dummy.com" && \
     git config --global color.ui false
 
 # Create virtualenv ready for RPi builds (include-system-site-packages=true)
-# Install the required packages. pyyaml required for Gemini skills conversion.
+# Install the required packages (pyyaml used by AAOS/RPi helpers).
 RUN virtualenv --system-site-packages venv && \
     . ${HOME}/venv/bin/activate && pip3 install --user meson==1.3.0 mako \
     jinja2 ply pyyaml dataclasses && deactivate && \
@@ -125,11 +124,9 @@ RUN sudo npm cache clean -f && \
     sudo npm install -g n && \
     sudo n "${NODEJS_VERSION}" && \
     sudo ln -sf /usr/local/bin/node /usr/local/bin/nodejs || true && \
-    if [ "$ENABLE_GEMINI_AI_ASSISTANT" = "true" ]; then \
-      echo "\033[1;32mInstalling gemini-cli@${GEMINI_CLI_VERSION}\033[0m" && \
-      sudo npm install -g @google/gemini-cli@${GEMINI_CLI_VERSION} && \
+    if [ "$ENABLE_AI_REVIEW" = "true" ]; then \
       sudo rm -f /usr/lib/python3*/EXTERNALLY-MANAGED && \
       echo "\033[1;32mInstalling google-antigravity@${ANTIGRAVITY_SDK_VERSION}\033[0m" && \
-      sudo pip3 install "google-antigravity==${ANTIGRAVITY_SDK_VERSION}" && \
+      sudo pip3 install "google-antigravity==${ANTIGRAVITY_SDK_VERSION}" "pydantic>=2" && \
       sudo pip install "google-cloud-logging"; \
     fi

@@ -89,9 +89,12 @@ spec:
       - name: storageLabels
         value: {{ .Values.spec.storageLabels | quote }}
         description: "Labels for storage metadata."
-      - name: enableGeminiAiAssistant
-        value: {{ .Values.spec.enableGeminiAiAssistant | quote }}
-        description: "Enable Gemini AI review on failure (when build fails)."
+      - name: enableAiReview
+        value: {{ .Values.spec.enableAiReview | quote }}
+        enum:
+          - "true"
+          - "false"
+        description: "Enable AI review on failure (when build fails)."
       - name: parallelSyncJobs
         value: {{ .Values.spec.parallelSyncJobs | quote }}
         description: "Parallel repo sync jobs."
@@ -137,18 +140,11 @@ spec:
         description: "Parallel build jobs (-j). Default: 16. Empty lets the build system decide. If the ABFS cacheman socket gets overloaded during the build, the value may be too high."
 {{- else }}
       # Same slot the ABFS variant uses inside its parameter list. sensors.yaml
-      # maps this to index 11; keep it immediately before aiReviewRuntime.
+      # maps this to index 11.
       - name: postRepoCommand
         value: {{ .Values.spec.postRepoCommand | quote }}
         description: "Optional additional commands post repo sync/fetch, git clone and prior to build/make. Single command line only, use logical operators to execute subsequent commands."
 {{- end }}
-      # Appended after the positional ABFS parameters so sensors.yaml can map it to index 11+len(tail params).
-      - name: aiReviewRuntime
-        value: {{ .Values.spec.aiReviewRuntime | default "agy" | quote }}
-        enum:
-          - agy
-          - gemini-cli
-        description: "AI review runtime: agy (Antigravity SDK, default) or gemini-cli."
 {{- if $abfs }}
   templateDefaults:
     metadata:
@@ -181,7 +177,7 @@ spec:
         value: android
         effect: NoSchedule
 {{- end }}
-    # Pod anti-affinity is applied to the build and gemini-review templates.
+    # Pod anti-affinity is applied to the build and ai-review templates.
   # Per-workflow PVC (one per workflow execution).
   # Per-workflow mode keeps different workflows isolated even on same node.
   volumeClaimTemplates:
@@ -220,7 +216,7 @@ spec:
           requests:
             storage: {{ .Values.spec.pipelineWorkspaceStorageSize | quote }}
 {{- end }}
-  # local-repo is always defined so the gemini-review step can mount /workspace-local (PVC, hostPath, or emptyDir).
+  # local-repo is always defined so the ai-review step can mount /workspace-local (PVC, hostPath, or emptyDir).
   volumes:
     - name: local-repo
 {{- if .Values.localRepoHostPath }}
@@ -233,7 +229,7 @@ spec:
       persistentVolumeClaim:
         claimName: {{ .Values.localRepoPvcName | quote }}
 {{- else }}
-      # emptyDir when not using local repo; shared pipeline-workspace mounts at /horizon on WT steps only (not on gemini-review).
+      # emptyDir when not using local repo; shared pipeline-workspace mounts at /horizon on WT steps only (not on ai-review).
       emptyDir: {}
 {{- end }}
   templates:

@@ -14,20 +14,19 @@ limitations under the License. -->
 
 # Antigravity SDK AI review
 
-Antigravity SDK is the replacement for the headless Gemini
-CLI execution loop.
+Antigravity SDK is the AI review backend for Horizon pipelines.
 
-The existing pipeline entrypoint remains:
+Pipeline entrypoint:
 
 ```text
-workloads/common/agentic-ai/gemini/run_ai_review.sh
+workloads/common/agentic-ai/ai-review/run_ai_review.sh
 ```
 
-`run_ai_review.sh` selects this harness when `AI_REVIEW_RUNTIME` is `agy` or unset. That is the default: Jenkins parameters list `agy` first, Helm charts set `spec.aiReviewRuntime` to `agy`, and the AAOS, CTS, and CVD templates fall back to `agy` when the value is empty. Set `AI_REVIEW_RUNTIME=gemini-cli` to use the headless Gemini CLI instead.
+That script always starts `run_agy_ai_review.sh` (this package).
 
 ## Runtime behavior
 
-`run_ai_review.sh` runs `GEMINI_ARTIFACTS_COMMAND` and any configured pre-hook, then starts `run_agy_ai_review.sh` when `AI_REVIEW_RUNTIME` is `agy` or unset. `gemini-cli` runs `gemini_initialise.sh` and `gemini_analysis.sh` instead.
+`run_ai_review.sh` runs `GEMINI_ARTIFACTS_COMMAND` and any configured pre-hook, then starts `run_agy_ai_review.sh`.
 
 The harness:
 
@@ -41,9 +40,9 @@ The harness:
 
 The fix is a recommendation only. The harness does not edit files, run commands, or apply patches.
 
-`GEMINI_MODEL` selects the model when it is set. Otherwise the SDK default is used. `GEMINI_COMMAND_LINE` is not read.
+`GEMINI_MODEL` selects the model when it is set. Otherwise the SDK default is used.
 
-In Utilities->Gemini AI Assistant, uploaded prompt files and `GEMINI_SKILLS_YAML` are used only by `gemini-cli`. AGY does not require these files. It ignores them if provided.
+Utilities → AI Review utility requires `GEMINI_ARTIFACTS_COMMAND` only. Skills come from this package.
 
 A seed log is picked from the workspace, at most two directories deep, in this order: `aaos-build.log.tail`, `aaos-build.log`, `bsw-build.log`, `launcher.log`. At most 16 KB from the tail of that file is copied into the first prompt (`--seed-log-bytes`). If `test-results/` exists, the harness lists at most 80 paths (`.json`, `.log`, `.txt`, `.xml`, `.zip`, and `logcat`); HTML and build-output trees are omitted. The agent can read other workspace files with its tools. When CTS HTML is present, the harness writes `test-results/cts_module_summary.txt` before that inventory and copies it into the artifact directory.
 
@@ -63,7 +62,7 @@ Repeated cascading errors for the same failure are not given a second fix.
 
 `traces/agent_trace_<workflow>_<session>.json` is the local trace (session events, tool calls, token counts). A failure to write this file does not fail the review. When `GOOGLE_CLOUD_PROJECT` is set, the same events are sent to Cloud Logging under the log name `sdlc-agent-runtime`. A Cloud Logging failure does not fail the review.
 
-Jenkins archives `gemini-assist/*` and `traces/*.json`. For `agy`, `headless_output*.json` is not archived. `gemini-cli` still archives that JSON.
+Jenkins archives `gemini-assist/*` and `traces/*.json`.
 
 ## Prerequisites
 
@@ -103,14 +102,10 @@ python3 /path/to/horizon/workloads/common/agentic-ai/antigravity/harness.py \
   --workspace "$PWD" \
   --no-mcp \
   --verbose
-
-python3 /path/to/horizon/workloads/common/agentic-ai/antigravity/harness.py \
-  --workspace "$PWD" \
-  --no-mcp \
-  --verbose
 ```
 
 ## Direct OpenBSW builder test
+
 Run from the build workspace containing the staged bsw-build.log:
 
 ```bash
@@ -123,33 +118,24 @@ python3 /path/to/horizon/workloads/common/agentic-ai/antigravity/harness.py \
 
 ## End-to-end pipeline test
 
-Jenkins jobs default **AI Review runtime** to `agy`. Choose `gemini-cli` on the same job to compare CLI output. From a shell:
+From a shell:
 
 ```bash
-export AI_REVIEW_RUNTIME=agy
 export GEMINI_ANALYSIS_PATH=/path/to/workspace
-bash workloads/common/agentic-ai/gemini/run_ai_review.sh
+bash workloads/common/agentic-ai/ai-review/run_ai_review.sh
 ```
 
-The existing pre/post hooks and artifact movement still run.
+Pre/post hooks and artifact movement still run when configured.
 
-Argo charts already set:
-
-```yaml
-spec:
-  aiReviewRuntime: agy
-```
-
-| Job | Default |
+| Job | Notes |
 | --- | --- |
-| AAOS Builder, CTS Execution, CVD Launcher | Jenkins **AI Review runtime** = `agy`. Helm `aiReviewRuntime: agy`. CTS Execution and CVD Launcher run AI Review from `cvd-pipeline-shared-library`. |
-| AAOS ABFS Builder | Jenkins **AI Review runtime** = `agy`. Helm `aiReviewRuntime: agy` (WorkflowTemplate `aaos-builder-abfs`, same chart as AAOS Builder with `values-abfs.yaml`). |
-| OpenBSW BSW Builder | Jenkins **AI Review runtime** = `agy`. This job has no Argo workflow. |
-| Utilities / Gemini AI Assistant | **AI Review runtime** = `agy`. `GEMINI_ARTIFACTS_COMMAND` is required. Uploaded prompts and `GEMINI_SKILLS_YAML` are not. |
+| AAOS Builder, CTS Execution, CVD Launcher | Enable with **ENABLE_AI_REVIEW**. CTS/CVD use `cvd-pipeline-shared-library`. |
+| AAOS ABFS Builder, OpenBSW BSW Builder | Enable with **ENABLE_AI_REVIEW**. |
+| Utilities / AI Review utility | `GEMINI_ARTIFACTS_COMMAND` is required. |
 
-The utility and CTS/CVD stages set `GEMINI_ANALYSIS_PATH` to the Jenkins workspace and do not move artifacts afterward. The trace file must be at `${WORKSPACE}/traces/*.json` for the build page to show it. The bucket upload uses the same `traces/` directory when `gemini_storage.sh` runs. `headless_output*.json` is archived only when the runtime is not `agy`.
+The utility and CTS/CVD stages set `GEMINI_ANALYSIS_PATH` to the Jenkins workspace and do not move artifacts afterward. The trace file must be at `${WORKSPACE}/traces/*.json` for the build page to show it. The bucket upload uses the same `traces/` directory when `ai_review_storage.sh` runs.
 
-`GEMINI_AI_EXECUTION_TIMEOUT_MINUTES` bounds the run. When unset, `run_ai_review.sh` uses 60 minutes and `timeout --kill-after=1m`. Jenkins choices are 60, 45, 30, 20, 10, 90, and 120. AAOS Builder, CTS Execution, and CVD Launcher Helm charts set `geminiAiExecutionTimeoutMinutes` to `60`.
+`AI_EXECUTION_TIMEOUT_MINUTES` bounds the run. When unset, `run_ai_review.sh` uses 60 minutes and `timeout --kill-after=1m`. Jenkins choices are 60, 45, 30, 20, 10, 90, and 120. AAOS Builder, CTS Execution, and CVD Launcher Helm charts set `aiExecutionTimeoutMinutes` to `60`.
 
 ## MCP status
 
@@ -160,6 +146,4 @@ pipeline image.
 
 ## Exit codes
 
-- `0`: analysis or validation completed and artifacts were written
-- `2`: invalid input/configuration, missing SDK, authentication failure, or
-  Antigravity runtime failure
+`0` after a completed analysis (including when the original build/test failed). Non-zero when the harness cannot start or a hard error artifact is present.

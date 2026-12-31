@@ -17,8 +17,8 @@
 //
 // Optional config.aiReview (Map): enables Diagnostics stage "AI Review" (runCvdGeminiAiReview).
 // Keys: preset "cts"|"cvd" (recommended; canonical copyArtifacts filters) OR copyArtifactsFilter (override),
-// promptSequencedDir (optional; defaults by preset: cts → cts_execution/prompt/sequenced, cvd → cvd_launcher/prompt/sequenced),
 // requireCtsNotListOnly (optional, for CTS: only run when CTS_TEST_LISTS_ONLY is false).
+// Analysis always uses Antigravity via workloads/common/agentic-ai/ai-review/run_ai_review.sh.
 // env.MTK_CONNECT_STAGE_ENTERED: set to 'true' in script only when the "MTK Connect to Virtual Devices" stage runs.
 // Do not put this in pipeline environment{} — Declarative reapplies that each stage and would reset the flag to 'false'
 // after MTK Connect sets it, skipping "MTK Connect Delete Testbench".
@@ -296,12 +296,12 @@ def call(Map config = [:]) {
             when {
               allOf {
                 expression { config.aiReview != null }
-                expression { env.ENABLE_GEMINI_AI_ASSISTANT == 'true' }
+                expression { env.ENABLE_AI_REVIEW == 'true' }
                 expression { env.MTK_CONNECT_STAGE_FAILED != 'true' }
                 expression {
                   // Default: run AI Review only on FAILURE (original behavior).
-                  // Optional: allow AI Review on SUCCESS when GEMINI_ANALYSE_ON_SUCCESS=true.
-                  currentBuild.currentResult == 'FAILURE' || env.GEMINI_ANALYSE_ON_SUCCESS == 'true'
+                  // Optional: allow AI Review on SUCCESS when AI_REVIEW_ANALYSE_ON_SUCCESS=true.
+                  currentBuild.currentResult == 'FAILURE' || env.AI_REVIEW_ANALYSE_ON_SUCCESS == 'true'
                 }
                 expression {
                   def req = config.aiReview.get('requireCtsNotListOnly')
@@ -373,8 +373,7 @@ def aiReviewCopyArtifactsFilterCtsExecution() {
   '**/*.zip,**/invocation_summary.txt,**/test_result*.html,' + aiReviewCopyArtifactsFilterCvdCommon()
 }
 
-// Default sequenced prompts + skills: CTS preset → cts_execution/prompt/sequenced; CVD preset → cvd_launcher/prompt/sequenced.
-// Override with aiReview.promptSequencedDir when needed.
+// AI review via Antigravity: CTS preset → cts copy filter; CVD preset → cvd copy filter.
 def runCvdGeminiAiReview(Map cfg = [:]) {
   def filter = cfg.copyArtifactsFilter
   if (!filter) {
@@ -392,12 +391,7 @@ def runCvdGeminiAiReview(Map cfg = [:]) {
   if (!filter) {
     error 'runCvdGeminiAiReview: set aiReview.preset ("cts" or "cvd") or copyArtifactsFilter'
   }
-  def presetForPrompts = cfg.preset?.toString()
   cfg.remove('preset')
-  def defaultPromptDir = (presetForPrompts == 'cvd')
-    ? 'workloads/android/pipelines/tests/cvd_launcher/prompt/sequenced'
-    : 'workloads/android/pipelines/tests/cts_execution/prompt/sequenced'
-  def promptDir = cfg.promptSequencedDir ?: defaultPromptDir
   // Prefer JOB_NAME so copyArtifacts resolves the running job reliably (same as Copy Artifact UI / permissions).
   def projectName = cfg.projectName ?: env.JOB_NAME
   def flatten = cfg.containsKey('flatten') ? cfg.flatten : true
@@ -411,37 +405,24 @@ def runCvdGeminiAiReview(Map cfg = [:]) {
       optional: true,
       target: 'test-results/'
     )
-    def promptBase = "${env.WORKSPACE}/${promptDir}"
     sh """
     set +x
     export GEMINI_ARTIFACTS_COMMAND='mkdir -p "\${WORKSPACE}/test-results/cvd" "\${WORKSPACE}/test-results/cts" 2>/dev/null || true; for z in "\${WORKSPACE}"/test-results/cuttlefish*.zip "\${WORKSPACE}"/cuttlefish*.zip; do if [ -f "\$z" ]; then echo "[cvdPipeline] Unpacking \$z -> test-results/cvd/"; unzip -q -o "\$z" -d "\${WORKSPACE}/test-results/cvd" 2>/dev/null || true; fi; done; for z in "\${WORKSPACE}"/test-results/android-cts-results/*.zip "\${WORKSPACE}"/android-cts-results/*.zip "\${WORKSPACE}"/test-results/*.zip; do if [ -f "\$z" ] && [[ "\$(basename "\$z")" != cuttlefish* ]]; then echo "[cvdPipeline] Unpacking \$z -> test-results/cts/"; unzip -q -o "\$z" -d "\${WORKSPACE}/test-results/cts" 2>/dev/null || true; for d in "\${WORKSPACE}"/test-results/cts/*; do if [ -d "\$d" ] && { [ -f "\$d/test_result.xml" ] || [ -f "\$d/invocation_summary.txt" ]; }; then echo "[cvdPipeline] Hoisting CTS session artifacts from \$d -> test-results/cts/"; find "\$d" -mindepth 1 -maxdepth 1 -exec mv -f {} "\${WORKSPACE}/test-results/cts/" \\; 2>/dev/null || true; rmdir "\$d" 2>/dev/null || true; fi; done; fi; done; if [ -f "\${WORKSPACE}/test-results/cts/invocation_summary.txt" ] && [ ! -f "\${WORKSPACE}/test-results/invocation_summary.txt" ]; then cp -f "\${WORKSPACE}/test-results/cts/invocation_summary.txt" "\${WORKSPACE}/test-results/invocation_summary.txt"; fi'
     export PIPELINE_REPO_ROOT="\${WORKSPACE}"
     export GEMINI_ANALYSIS_PATH="\${WORKSPACE}"
-    export AI_REVIEW_RUNTIME="\${AI_REVIEW_RUNTIME:-agy}"
     export GEMINI_SKIP_MOVE_ARTIFACTS=1
-    export GEMINI_AI_EXECUTION_TIMEOUT_MINUTES="\${GEMINI_AI_EXECUTION_TIMEOUT_MINUTES:-60}"
+    export AI_EXECUTION_TIMEOUT_MINUTES="\${AI_EXECUTION_TIMEOUT_MINUTES:-60}"
     export GEMINI_PREVIEW_FEATURES="\${GEMINI_PREVIEW_FEATURES}"
     [ "\${GEMINI_LOCATION_GLOBAL}" = "true" ] && export GOOGLE_CLOUD_LOCATION="global" || export GOOGLE_CLOUD_LOCATION="\${CLOUD_REGION}"
     export GOOGLE_CLOUD_PROJECT="\${CLOUD_PROJECT}"
     export GEMINI_MODEL="\${GEMINI_MODEL:-}"
-    export GEMINI_COMMAND_LINE="\${GEMINI_COMMAND_LINE}"
     export GEMINI_ADDITIONAL_ARTIFACTS="\${WORKSPACE}/test-results/"
-    CTS_PROMPT_DIR='${promptBase}'
-    export GEMINI_PROMPT_FILE="\${CTS_PROMPT_DIR}/step1_triage.txt"
-    export GEMINI_PROMPT_FILE_2="\${CTS_PROMPT_DIR}/step2_rca.txt"
-    export GEMINI_PROMPT_FILE_3="\${CTS_PROMPT_DIR}/step3_fixes.txt"
-    export GEMINI_POST_REVIEW_COMMAND='rm -rf "\${WORKSPACE}/test-results/cvd" "\${WORKSPACE}/test-results/cts" 2>/dev/null || true; export GEMINI_ARTIFACT_ROOT_NAME="\${ANDROID_BUILD_BUCKET_ROOT_NAME}"; export GEMINI_ARTIFACT_STORAGE_SOLUTION="\${CTS_ARTIFACT_STORAGE_SOLUTION}"; export STORAGE_LABELS="\${STORAGE_LABELS}"; "\${WORKSPACE}/workloads/common/agentic-ai/gemini/gemini_storage.sh"; find . -type f -name "headless*.json" -size 0 -delete'
-    "\${WORKSPACE}"/workloads/common/agentic-ai/gemini/run_ai_review.sh
+    export GEMINI_POST_REVIEW_COMMAND='rm -rf "\${WORKSPACE}/test-results/cvd" "\${WORKSPACE}/test-results/cts" 2>/dev/null || true; export GEMINI_ARTIFACT_ROOT_NAME="\${ANDROID_BUILD_BUCKET_ROOT_NAME}"; export GEMINI_ARTIFACT_STORAGE_SOLUTION="\${CTS_ARTIFACT_STORAGE_SOLUTION}"; export STORAGE_LABELS="\${STORAGE_LABELS}"; "\${WORKSPACE}/workloads/common/agentic-ai/ai-review/ai_review_storage.sh"'
+    "\${WORKSPACE}"/workloads/common/agentic-ai/ai-review/run_ai_review.sh
   """.stripIndent()
   }
   archiveArtifacts artifacts: 'gemini-assist/*', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
   archiveArtifacts artifacts: 'traces/*.json', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
-  script {
-    def runtime = (params.AI_REVIEW_RUNTIME ?: env.AI_REVIEW_RUNTIME ?: '').toString().trim()
-    if (runtime != 'agy') {
-      archiveArtifacts artifacts: 'headless_output*.json', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: false
-    }
-  }
   archiveArtifacts artifacts: '*artifacts*.txt', followSymlinks: false, onlyIfSuccessful: false, allowEmptyArchive: true
   script {
     if (fileExists('gemini-client-error.zip')) {

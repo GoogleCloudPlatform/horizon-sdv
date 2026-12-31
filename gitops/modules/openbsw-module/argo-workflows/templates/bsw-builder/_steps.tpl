@@ -21,7 +21,7 @@ Templates of openbsw-bsw-builder (port of workloads/openbsw/pipelines/builds/bsw
                         published by openbsw-builder-image with noPush=false
   fetch-pipeline        Horizon checkout onto the bsw-workspace volume
   build                 Jenkins stages Initialise .. Build NXP S32K148 Target
-  ai-review             on build failure: workloads/common/agentic-ai/gemini/run_ai_review.sh (agy by default),
+  ai-review             on build failure: workloads/common/agentic-ai/ai-review/run_ai_review.sh (agy by default),
                         run from its own git checkout of the pipeline repo, not from the shared /horizon volume
                         (it runs as the elevated account)
   storage               bsw_storage.sh
@@ -76,7 +76,7 @@ so storage needs them too.
   (list "BUILD_NXP_S32K148" "buildNxpS32k148")
   (list "NXP_S32K148_BUILD_CMDLINE" "nxpS32k148BuildCmdline")
   (list "NXP_S32K148_ARTIFACT" "nxpS32k148Artifact")
-  (list "ENABLE_GEMINI_AI_ASSISTANT" "enableGeminiAiAssistant")
+  (list "ENABLE_AI_REVIEW" "enableAiReview")
   (list "OPENBSW_ARTIFACT_STORAGE_SOLUTION" "openbswArtifactStorageSolution")
   (list "STORAGE_BUCKET_DESTINATION" "storageBucketDestination")
   (list "STORAGE_LABELS" "storageLabels")
@@ -129,7 +129,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
       # The token minted at the start expires after about an hour, and the build can take longer.
       # ai-review clones the pipeline repo itself, so mint again before it (same Secret name).
       # Only when ai-review will run, so a failed build with the AI assistant off is unchanged.
-{{- $reviewOn := printf "'%sworkflow.parameters.enableGeminiAiAssistant%s' == 'true'" "{{" "}}" }}
+{{- $reviewOn := printf "'%sworkflow.parameters.enableAiReview%s' == 'true'" "{{" "}}" }}
 {{- include "openbsw.prepareGitCredsTask" (dict "root" . "name" "refresh-pipeline-git-creds-after-build" "depends" "build.Failed || build.Errored" "when" $reviewOn) | nindent 6 }}
 {{- end }}
       - name: ai-review
@@ -153,7 +153,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 {{- end }}
           (build.Failed || build.Errored)
         when: >-
-          '{{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}' == "true"
+          '{{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}' == "true"
       - name: storage
         template: storage
 {{- include "openbsw.sameNodeArgument" "fetch-pipeline" | nindent 8 }}
@@ -342,13 +342,12 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
 {{- define "openbsw.bswBuilder.template.ai-review" -}}
 {{- $ws := include "openbsw.bswBuilder.workspacePath" . -}}
 {{- $repo := "/pipeline-repo" -}}
-{{- $prompts := printf "%s/workloads/openbsw/pipelines/builds/bsw_builder/prompt/sequenced" $repo -}}
 - name: ai-review
   serviceAccountName: {{ required "aiReviewServiceAccountName is required" .Values.aiReviewServiceAccountName | quote }}
   # This pod runs as the elevated account, so it must not execute anything from the bsw-workspace
   # volume: the build step writes to it, and runs OpenBSW code and user-supplied commands. The
-  # scripts, prompts and skills come from their own checkout of the pipeline repo instead (as the
-  # AAOS builder gemini-review step does). The volume stays mounted only as data: bsw-build.log
+  # scripts and Antigravity skills come from their own checkout of the pipeline repo instead (as the
+  # AAOS builder ai-review step does). The volume stays mounted only as data: bsw-build.log
   # in, gemini-assist/ and traces/ out.
   inputs:
     parameters:
@@ -376,10 +375,8 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         value: {{ $ws | quote }}
       - name: GEMINI_SKIP_MOVE_ARTIFACTS
         value: "1"
-      - name: AI_REVIEW_RUNTIME
-        value: '{{ "{{" }}workflow.parameters.aiReviewRuntime{{ "}}" }}'
-      - name: GEMINI_AI_EXECUTION_TIMEOUT_MINUTES
-        value: '{{ "{{" }}workflow.parameters.geminiAiExecutionTimeoutMinutes{{ "}}" }}'
+      - name: AI_EXECUTION_TIMEOUT_MINUTES
+        value: '{{ "{{" }}workflow.parameters.aiExecutionTimeoutMinutes{{ "}}" }}'
       - name: JOB_NAME
         value: '{{ "{{" }}workflow.name{{ "}}" }}'
       - name: BUILD_NUMBER
@@ -390,18 +387,6 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         value: {{ .Values.bswBuilder.geminiPreviewFeatures | quote }}
       - name: GEMINI_LOCATION_GLOBAL
         value: {{ .Values.bswBuilder.geminiLocationGlobal | quote }}
-      # gemini-cli only (agy uses workloads/common/agentic-ai/antigravity/skills/openbsw).
-      # gemini-cli also reads GEMINI_MODEL, so the default command line needs no --model.
-      - name: GEMINI_COMMAND_LINE
-        value: '{{ "{{" }}workflow.parameters.geminiCommandLine{{ "}}" }}'
-      - name: GEMINI_PROMPT_FILE
-        value: {{ printf "%s/step1_triage.txt" $prompts | quote }}
-      - name: GEMINI_PROMPT_FILE_2
-        value: {{ printf "%s/step2_rca.txt" $prompts | quote }}
-      - name: GEMINI_PROMPT_FILE_3
-        value: {{ printf "%s/step3_fixes.txt" $prompts | quote }}
-      - name: GEMINI_SKILLS_YAML
-        value: {{ printf "%s/skills.yaml" $prompts | quote }}
     resources:
 {{- include "openbsw.stepResources" (dict "root" . "step" "aiReview") | nindent 6 }}
     volumeMounts:
@@ -416,15 +401,7 @@ bsw-workspace mounts for the builder image (USER builder, HOME /home/builder).
         mountPath: /home/builder/bsw-builds
         readOnly: true
     args:
-      - |
-        # gemini_analysis.sh evals GEMINI_COMMAND_LINE, and this pod runs as the elevated account,
-        # so only a plain gemini invocation is accepted (no shell metacharacters or quoting).
-        gemini_re='^gemini( +[A-Za-z0-9._=:/-]+)*$'
-        if [[ "${AI_REVIEW_RUNTIME}" == "gemini-cli" && ! "${GEMINI_COMMAND_LINE}" =~ ${gemini_re} ]]; then
-          echo "ERROR: geminiCommandLine must be 'gemini' followed by plain options (letters, digits and . _ = : / -)." >&2
-          exit 1
-        fi
-        bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/gemini/run_ai_review.sh"
+      - bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/ai-review/run_ai_review.sh"
 {{- end -}}
 
 {{- define "openbsw.bswBuilder.template.storage" -}}

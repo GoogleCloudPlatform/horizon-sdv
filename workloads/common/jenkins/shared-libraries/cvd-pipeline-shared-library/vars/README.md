@@ -47,7 +47,7 @@ Then **Diagnostics & Teardown** (Kubernetes agent): AI Review, remove VM on fail
 | `postMtkConnectStages` | Same shape, run **after** MTK Connect succeeds (or after launch if MTK skipped). |
 | `customStageOne` / `customStageTwo` | **Legacy** aliases for `preLaunchStages` / `postMtkConnectStages`. |
 | `launcher_condition`, `connect_condition`, `keep_dev_alive_cond`, `stop_devices_cond` | Lists of Groovy expressions evaluated with `evaluate()`; empty list means “always true” for that hook. |
-| `aiReview` | Enables Gemini AI Review on failure in **Diagnostics**. Keys include `preset: 'cvd'` \| `'cts'`, optional `requireCtsNotListOnly`, `promptSequencedDir`, etc. See **`cvdPipeline.groovy`** for behavior and artifact filters. |
+| `aiReview` | Enables AI Review (Antigravity) on failure in **Diagnostics**. Keys include `preset: 'cvd'` \| `'cts'`, optional `requireCtsNotListOnly`. See **`cvdPipeline.groovy`** for behavior and artifact filters. |
 | `mtkConnectTunnelPort` | Overrides `MTK_CONNECT_TUNNEL_PORT` for MTK scripts. |
 | `cleanup_container_timeout` | Hours for the Diagnostics pod `sleep` (default 4). |
 

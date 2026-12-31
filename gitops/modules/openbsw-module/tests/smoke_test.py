@@ -444,8 +444,10 @@ def check_workflows():
         fail(f"fail-workflow must use config.alpine (image:tag) so platform Alpine updates apply, got {fail_step['image']}")
 
     params = {p["name"]: p for p in templates["openbsw-bsw-builder"]["spec"]["arguments"]["parameters"]}
-    if params["aiReviewRuntime"]["value"] != "agy":
-        fail("openbsw-bsw-builder aiReviewRuntime must default to agy")
+    if "aiReviewRuntime" in params:
+        fail("openbsw-bsw-builder must not expose aiReviewRuntime (AGY-only)")
+    if "geminiCommandLine" in params:
+        fail("openbsw-bsw-builder must not expose geminiCommandLine (AGY-only)")
     if steps["ai-review"].get("serviceAccountName") != "workflow-executor-elevated":
         fail("ai-review must run as workflow-executor-elevated (Vertex AI)")
     # The elevated pod must not run scripts from the volume the build step writes to.
@@ -460,9 +462,9 @@ def check_workflows():
         fail(f"ai-review pipeline-repo ({repo_path}) must not be on a volume mount")
     if review_env["PIPELINE_REPO_ROOT"] != repo_path:
         fail("ai-review must run its scripts from the pipeline-repo artifact (PIPELINE_REPO_ROOT)")
-    for key in ("GEMINI_PROMPT_FILE", "GEMINI_PROMPT_FILE_2", "GEMINI_PROMPT_FILE_3", "GEMINI_SKILLS_YAML"):
-        if not review_env[key].startswith(repo_path + "/"):
-            fail(f"ai-review {key} must point into the pipeline-repo artifact, got {review_env[key]}")
+    for key in ("AI_REVIEW_RUNTIME", "GEMINI_COMMAND_LINE", "GEMINI_PROMPT_FILE", "GEMINI_PROMPT_FILE_2", "GEMINI_PROMPT_FILE_3", "GEMINI_SKILLS_YAML"):
+        if key in review_env:
+            fail(f"ai-review must not set CLI-only env {key}")
     refresh = "refresh-pipeline-git-creds-after-build"
     review_depends = main["ai-review"]["depends"]
     if refresh not in review_depends:
@@ -472,7 +474,7 @@ def check_workflows():
     for state in ("Succeeded", "Failed", "Errored", "Skipped"):
         if f"{refresh}.{state}" not in review_depends:
             fail(f"ai-review must not depend on the token refresh succeeding (missing {refresh}.{state})")
-    if "enableGeminiAiAssistant" not in main[refresh].get("when", ""):
+    if "enableAiReview" not in main[refresh].get("when", ""):
         fail("the token refresh must only run when the AI assistant is enabled")
     if main[refresh].get("depends") != "build.Failed || build.Errored":
         fail("the token refresh must only run after a failed build")
@@ -524,7 +526,6 @@ def check_workflows():
             fail(f"rendering without {missing} must fail with a 'required' error")
     check_mtk(templates, creds=True)
     check_jenkins_parameters(templates)
-    check_gemini_command_line(steps["ai-review"]["container"])
     check_storage_destination(steps["storage"]["container"])
     print("WorkflowTemplates and Sensors: ok")
 
@@ -588,34 +589,6 @@ def check_docker_credentials(build, common_docs):
     if rejected.returncode == 0 or "official docker-credential-gcr" not in rejected.stderr:
         fail("a non-official dockerCredentialsUrl must fail helm render")
     print("docker-credential-gcr pin: ok")
-
-
-def check_gemini_command_line(container):
-    """GEMINI_COMMAND_LINE is eval'd in the elevated ai-review pod, so only plain gemini options pass."""
-    if container_env(container)["GEMINI_COMMAND_LINE"].get("value") != "{{workflow.parameters.geminiCommandLine}}":
-        fail("ai-review GEMINI_COMMAND_LINE must come from the geminiCommandLine parameter")
-    script = container["args"][0].replace('bash "${PIPELINE_REPO_ROOT}/workloads/common/agentic-ai/gemini/run_ai_review.sh"', "echo accepted")
-    cases = [
-        ("gemini-cli", "gemini --yolo --output-format json", True),
-        ("gemini-cli", "gemini --model gemini-3.8-flash --yolo --output-format json --debug", True),
-        ("agy", "gemini; id", True),
-        ("gemini-cli", "gemini --yolo; id", False),
-        ("gemini-cli", "gemini $(id)", False),
-        ("gemini-cli", "gemini `id`", False),
-        ("gemini-cli", "gemini --yolo | sh", False),
-        ("gemini-cli", "gemini --yolo\nid", False),
-        ("gemini-cli", "gemini 'x'", False),
-        ("gemini-cli", "sh -c id", False),
-        ("gemini-cli", "", False),
-    ]
-    for runtime, command_line, accepted in cases:
-        result = subprocess.run(
-            ["bash", "-euo", "pipefail", "-c", script],
-            env={"PATH": os.environ["PATH"], "AI_REVIEW_RUNTIME": runtime, "GEMINI_COMMAND_LINE": command_line},
-            text=True, capture_output=True,
-        )
-        if (result.returncode == 0 and "accepted" in result.stdout) != accepted:
-            fail(f"ai-review with {runtime} and geminiCommandLine={command_line!r} must be {'accepted' if accepted else 'rejected'}")
 
 
 def check_storage_destination(container):
@@ -891,7 +864,6 @@ def check_argo():
                         "mtkConnectTestbench": "OpenBSW/Tests/POSIX-x",
                         "mtkConnectEnable": "true",
                         "submittedBy": "dev@example.com",
-                        "geminiCommandLine": "gemini --model m --yolo --output-format json",
                         "openbswArtifactStorageSolution": "",
                     }.items():
                         if key in params:

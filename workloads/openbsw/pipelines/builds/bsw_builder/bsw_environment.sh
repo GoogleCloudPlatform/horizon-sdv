@@ -137,13 +137,14 @@ declare -a OPENBSW_ARTIFACT_LIST=(
     "${BUILD_LOG_FILE}"
 )
 
-# Gemini AI assistant: used to determine storage
-ENABLE_GEMINI_AI_ASSISTANT=${ENABLE_GEMINI_AI_ASSISTANT:-false}
+# AI review: used to determine storage
+ENABLE_AI_REVIEW=${ENABLE_AI_REVIEW:-false}
 
-if [[ "${ENABLE_GEMINI_AI_ASSISTANT}" == "true" ]]; then
+if [[ "${ENABLE_AI_REVIEW}" == "true" ]]; then
+    # Antigravity writes analysis under gemini-assist/ and agent traces under traces/.
     OPENBSW_ARTIFACT_LIST+=(
       "${ORIG_WORKSPACE}/gemini-assist/"
-      "${ORIG_WORKSPACE}/*.json"
+      "${ORIG_WORKSPACE}/traces/"
     )
 fi
 
@@ -287,7 +288,7 @@ case "$0" in
         BUILD_INFO_FILE=${BUILD_INFO_FILE}
         BUILD_LOG_FILE=${BUILD_LOG_FILE}
 
-        ENABLE_GEMINI_AI_ASSISTANT=${ENABLE_GEMINI_AI_ASSISTANT}
+        ENABLE_AI_REVIEW=${ENABLE_AI_REVIEW}
         "
         ;;
     *)

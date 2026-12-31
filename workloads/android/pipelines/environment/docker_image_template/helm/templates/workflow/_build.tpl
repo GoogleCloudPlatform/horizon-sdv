@@ -81,8 +81,7 @@ Dependencies: uses shared ClusterWorkflowTemplate (build template).
                 NODEJS_VERSION={{ "{{" }}workflow.parameters.nodejsVersion{{ "}}" }}
                 GCLOUD_CLI_VERSION={{ "{{" }}workflow.parameters.gcloudCliVersion{{ "}}" }}
                 KUBECTL_VERSION={{ "{{" }}workflow.parameters.kubectlVersion{{ "}}" }}
-                ENABLE_GEMINI_AI_ASSISTANT={{ "{{" }}workflow.parameters.enableGeminiAiAssistant{{ "}}" }}
-                GEMINI_CLI_VERSION={{ "{{" }}workflow.parameters.geminiCliVersion{{ "}}" }}
+                ENABLE_AI_REVIEW={{ "{{" }}workflow.parameters.enableAiReview{{ "}}" }}
                 ANTIGRAVITY_SDK_VERSION={{ "{{" }}workflow.parameters.antigravitySdkVersion{{ "}}" }}
             - name: platform
               value: linux/amd64
@@ -150,8 +149,7 @@ Dependencies: uses shared ClusterWorkflowTemplate (build template).
                 NODEJS_VERSION={{ .Values.spec.nodejsVersion }}
                 GCLOUD_CLI_VERSION={{ .Values.spec.gcloudCliVersion }}
                 KUBECTL_VERSION={{ .Values.spec.kubectlVersion }}
-                ENABLE_GEMINI_AI_ASSISTANT={{ .Values.spec.enableGeminiAiAssistant }}
-                GEMINI_CLI_VERSION={{ .Values.spec.geminiCliVersion }}
+                ENABLE_AI_REVIEW={{ .Values.spec.enableAiReview }}
                 ANTIGRAVITY_SDK_VERSION={{ .Values.spec.antigravitySdkVersion }}
             - name: platform
               value: linux/amd64

@@ -46,18 +46,6 @@ envFrom:
 {{- printf "%s-docker.pkg.dev/%s/%s:%s" .Values.spec.cloudRegion .Values.spec.cloudProject .Values.spec.dockerArtifactPathName .Values.spec.builderImageTag -}}
 {{- end -}}
 
-{{/*
-Gemini CLI for gemini-review: when spec.geminiModel is non-empty, same as aaos-builder —
-gemini --model <name> --yolo --output-format json; otherwise spec.geminiCommandLine.
-*/}}
-{{- define "cvd-launcher.geminiCommandLineResolved" -}}
-{{- if .Values.spec.geminiModel -}}
-gemini --model {{ .Values.spec.geminiModel }} --yolo --output-format json
-{{- else -}}
-{{- .Values.spec.geminiCommandLine | default "gemini --yolo --output-format json" -}}
-{{- end -}}
-{{- end -}}
-
 {{- define "cvd-launcher.podAffinitySameWorkflow" -}}
 affinity:
   podAffinity:
@@ -99,7 +87,7 @@ podAntiAffinity:
 {{- if not .Values.sharedPipelineWorkspace }}true{{- end -}}
 {{- end -}}
 
-{{- define "cvd-launcher.useGeminiReviewGitArtifact" -}}
+{{- define "cvd-launcher.useAiReviewGitArtifact" -}}
 true
 {{- end -}}
 
